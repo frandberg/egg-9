@@ -10,6 +10,7 @@ const asset_manager = @import("asset_manager");
 const asset = @import("asset");
 const pipeline_fixtures = @import("fixtures");
 const OffscreenCanvas = @import("canvas.zig");
+const Mixer = @import("mixer").Mixer;
 
 const math = engine.math;
 const World2D = engine.World2D;
@@ -46,7 +47,7 @@ const Fixture = struct {
         const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
         self.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
         errdefer self.renderer.deinit();
-        self.world = try .init(std.testing.allocator, assets, &self.renderer, scene);
+        self.world = try .init(std.testing.allocator, assets, &self.renderer, null, scene);
     }
 
     fn deinit(self: *Fixture) void {
@@ -239,7 +240,7 @@ test "a world's drawables go with it, and another world's in the same renderer s
     var fixture: Fixture = undefined;
     try fixture.init(&scene);
     defer fixture.deinit();
-    var other: World2D = try .init(std.testing.allocator, no_assets, &fixture.renderer, &scene);
+    var other: World2D = try .init(std.testing.allocator, no_assets, &fixture.renderer, null, &scene);
     const theirs = other.get(other.findByUuid(testUuid(5)).?).?.instance.light.?;
     other.deinit();
     try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = theirs }));
@@ -598,7 +599,7 @@ test "a game's own components are read typed from its scene and its spawned pref
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
     defer renderer.deinit();
-    var world: LanternWorld = try .init(std.testing.allocator, manager.assets(), &renderer, &scene);
+    var world: LanternWorld = try .init(std.testing.allocator, manager.assets(), &renderer, null, &scene);
     defer world.deinit();
     const game = &world.game;
 
@@ -667,7 +668,7 @@ test "a game component its type refuses fails the world's making by name" {
     defer renderer.deinit();
     std.testing.log_level = .err;
     defer std.testing.log_level = .warn;
-    try std.testing.expectError(error.UnexpectedToken, LanternWorld.init(std.testing.allocator, no_assets, &renderer, &scene));
+    try std.testing.expectError(error.UnexpectedToken, LanternWorld.init(std.testing.allocator, no_assets, &renderer, null, &scene));
     // Nothing of it is left in the renderer.
     try std.testing.expectEqual(@as(u32, 0), renderer.lights.entries.count());
 }
@@ -1182,8 +1183,74 @@ test "a world made from a scene requested without blocking loads nothing it did 
     const loaded = manager.loaded.count();
     var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
     defer renderer.deinit();
-    var world: World2D = try .init(std.testing.allocator, manager.assets(), &renderer, scene);
+    var world: World2D = try .init(std.testing.allocator, manager.assets(), &renderer, null, scene);
     defer world.deinit();
     try std.testing.expectEqual(loaded, manager.loaded.count());
     try std.testing.expect(world.findByUuid(testUuid(5)) != null);
+}
+
+test "a scene's sources play where their entities are, at z 0, move and stop with them, and are ignored with no audio" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(std.testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, audio, try asset_manager.testing.makeArtifactRoot(arena.allocator(), &tmp));
+    defer manager.deinit();
+    const chirp = asset_manager.testing.chirp;
+
+    // A cart at depth 0.5 with a horn under it, 1 across and 2 up, at depth 0.25 more; a bell on the
+    // screen layer.
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("cart"), .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0.5 } } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("horn"), .parent = testUuid(1), .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0.25 } }, .source = .{ .sound = chirp, .looping = true } });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("bell"), .transform = at(5, 5), .screen_anchor = .{}, .source = .{ .sound = chirp, .looping = true } });
+
+    var fixture: Fixture = undefined;
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    fixture.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer fixture.renderer.deinit();
+    const bus = try audio.createBus(.{});
+    fixture.world = try .init(std.testing.allocator, manager.assets(), &fixture.renderer, audio.viewAt(bus), &scene);
+    defer fixture.world.deinit();
+    const world = &fixture.world;
+    const sources = &world.sources.?;
+
+    // Heard where its world placement is, its depth no place.
+    const horn = world.get(world.findByUuid(testUuid(2)).?).?.instance.source.?;
+    try std.testing.expectEqual(math.Vec3f{ .x = 11, .y = 2, .z = 0 }, sources.position(horn).?);
+    const voice = sources.voice(horn).?;
+    try std.testing.expect(audio.isPlaying(voice));
+    // On the screen layer, heard unplaced.
+    const bell = world.get(world.findByUuid(testUuid(3)).?).?.instance.source.?;
+    try std.testing.expectEqual(null, sources.position(bell));
+
+    // The cart moved carries the horn with it, and the frame hands the move over.
+    const cart = world.findByUuid(testUuid(1)).?;
+    world.place(cart, .{ .position = .{ .x = 20, .y = 0, .z = 0.5 } });
+    try std.testing.expectEqual(math.Vec3f{ .x = 21, .y = 2, .z = 0 }, sources.position(horn).?);
+    try fixture.renderAt(1);
+
+    // Into the bus the app chose: muted, nothing is heard.
+    var out: [512 * Mixer.channels]f32 = undefined;
+    mixer.render(&out);
+    try std.testing.expect(out[out.len - 2] != 0 or out[out.len - 1] != 0);
+    try audio.setBusMuted(bus, true);
+    mixer.render(&out);
+    try std.testing.expectEqual(0, out[out.len - 2]);
+    try audio.setBusMuted(bus, false);
+
+    // The cart removed takes the horn, its voice stopped.
+    try std.testing.expect(world.remove(cart));
+    try std.testing.expect(!audio.isPlaying(voice));
+
+    // With no audio, a source is no instance and its sound is never loaded.
+    var silent: World2D = try .init(std.testing.allocator, manager.assets(), &fixture.renderer, null, &scene);
+    defer silent.deinit();
+    try std.testing.expectEqual(null, silent.sources);
+    try std.testing.expectEqual(null, silent.get(silent.findByUuid(testUuid(2)).?).?.instance.source);
+    try std.testing.expect(!silent.assets.holds(.{ .sound = chirp }));
 }

@@ -11,6 +11,7 @@ const meshes = @import("../renderer3d/mesh/meshes.zig");
 const lights = @import("../renderer3d/light/lights.zig");
 const cameras = @import("../camera/cameras.zig");
 const physics3d = @import("../physics3d/physics3d.zig");
+const audio = @import("../audio/audio.zig");
 
 comptime {
     // The build reads a 3D scene file's tags by this key without the engine.
@@ -31,6 +32,8 @@ transform: math.Transform3D,
 mesh: meshes.Mesh,
 /// A light at its position — a directional one along its +z, or a point light (`Light.kind`).
 light: lights.Light,
+/// A sound it plays from its position.
+source: audio.Source,
 /// A view of the scene from where the transform puts it; the scene's settings name the one it starts
 /// with (`Settings.camera`).
 camera: cameras.SceneCamera,

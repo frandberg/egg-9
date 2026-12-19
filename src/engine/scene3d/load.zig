@@ -228,6 +228,7 @@ test "every 3D component is written and read back as it was" {
         .transform = origin,
         .light = .{ .intensity = 3, .kind = .{ .directional = .{ .shadow = .{ .distance = 25 } } } },
         .camera = .{ .projection = .{ .perspective = .{ .fov_y = 1 } } },
+        .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000e5), .volume = 0.5, .pitch = 1.5, .looping = true, .autoplay = false, .spatial = .{ .min_distance = 2, .max_distance = 40, .rolloff = .exponential } },
     });
     level.settings.environment.ambient = .{ .r = 0.3, .g = 0.2, .b = 0.1, .a = 1 };
     level.settings.camera = testUuid(2);
@@ -251,6 +252,7 @@ test "every 3D component is written and read back as it was" {
     try testing.expectEqual(@as(f32, 0.6), read.constGet(testUuid(1), .body).?.collider.shape.capsule.half_height);
     try testing.expectEqual(@as(u32, 5), read.constGet(testUuid(1), .body).?.mask.bits);
     try testing.expectEqual(@as(f32, -20), read.settings.gravity.y);
+    try testing.expectEqual(level.constGet(testUuid(2), .source).?.*, read.constGet(testUuid(2), .source).?.*);
 }
 
 test "a 2D scene's file is refused by a 3D scene's parse by name" {

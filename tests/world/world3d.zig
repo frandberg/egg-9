@@ -10,6 +10,7 @@ const asset_manager = @import("asset_manager");
 const asset = @import("asset");
 const pipeline_fixtures = @import("fixtures");
 const OffscreenCanvas = @import("canvas.zig");
+const Mixer = @import("mixer").Mixer;
 
 const math = engine.math;
 const World3D = engine.World3D;
@@ -92,7 +93,7 @@ test "a world takes its scene's settings and places each drawable where its hier
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
 
     // The sign is 2 above the crate, which is at (1, 0, 0); the lamp half above the sign.
@@ -129,7 +130,7 @@ test "a frame between steps draws what the last step moved between where it was 
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
     const crate = world.findByUuid(testUuid(1)).?;
 
@@ -151,7 +152,7 @@ test "a teleport is drawn where it went at once, with what is under it" {
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
     try world.update(1.0 / 60.0);
     world.teleport(world.findByUuid(testUuid(1)).?, at(9, 0, 0));
@@ -184,7 +185,7 @@ test "a draw offset moves what the entity draws itself, never its body or what i
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
     const jumper = world.findByUuid(testUuid(1)).?;
 
@@ -220,7 +221,7 @@ test "a frame between steps draws a draw offset from where it was as the step be
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
     const jumper = world.findByUuid(testUuid(1)).?;
 
@@ -259,7 +260,7 @@ test "moving a parent moves what is under it, their drawables with them" {
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
 
     world.place(world.findByUuid(testUuid(1)).?, at(5, 0, 0));
@@ -279,7 +280,7 @@ test "a removal takes what is under it and their drawables, and a second removal
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
 
     const sign = world.get(world.findByUuid(testUuid(2)).?).?.instance.mesh.?;
@@ -300,9 +301,9 @@ test "a world's drawables go with it, and another's in the same renderer stay" {
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var kept: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var kept: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer kept.deinit();
-    var gone: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var gone: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     const theirs = gone.get(gone.findByUuid(testUuid(1)).?).?.instance.mesh.?;
     gone.deinit();
     try std.testing.expectEqual(null, fixture.renderer.transform(.{ .mesh = theirs }));
@@ -323,7 +324,7 @@ test "a 2D scene's file is refused by name" {
     const level = std.testing.log_level;
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
-    try std.testing.expectError(error.SceneOfAnotherKind, World3D.load(std.testing.allocator, manager.assets(), &renderer, testing_root.demo));
+    try std.testing.expectError(error.SceneOfAnotherKind, World3D.load(std.testing.allocator, manager.assets(), &renderer, null, testing_root.demo));
 }
 
 // The pipeline's fixture cube baked as a collision mesh: a unit cube at (2, 1, 0) by its nodes.
@@ -349,7 +350,7 @@ test "a world's bodies move in its simulation: a platform carries its child, a w
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
     try std.testing.expectEqual(@as(f32, -20), world.physics.gravity.y);
 
@@ -397,7 +398,7 @@ test "a dynamic body falls onto a collision mesh, its entity and mesh with it, a
     var fixture: Fixture = undefined;
     try fixture.init();
     defer fixture.deinit();
-    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, null, &scene);
     defer world.deinit();
     const crate = world.findByUuid(testUuid(5)).?;
     try std.testing.expectEqual(@as(f32, 4), world.get(crate).?.transform.position.y);
@@ -416,4 +417,55 @@ test "a dynamic body falls onto a collision mesh, its entity and mesh with it, a
     try std.testing.expectApproxEqAbs(landed.position.x - 15, world.get(crate).?.local.position.x, 1e-4);
     try world.update(1.0 / 60.0);
     try std.testing.expectApproxEqAbs(landed.position.x, world.get(crate).?.transform.position.x, 1e-3);
+}
+
+test "a scene's sources play where their entities are, move and stop with them, and are ignored with no audio" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(std.testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager: GpuManager = try .init(std.testing.allocator, std.testing.io, backend.gpuContext(), audio, try asset_manager.testing.makeArtifactRoot(arena.allocator(), &tmp));
+    defer manager.deinit();
+    var renderer: Renderer3D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    const chirp = asset_manager.testing.chirp;
+
+    // A mill at (0, 0, 5) turned a quarter about +y, its wheel 1 along the mill's +x: in the world, 1
+    // along -z from the mill.
+    var scene: Scene3D = .init(std.testing.allocator);
+    defer scene.deinit();
+    const turned = math.Quat.fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 2.0);
+    try scene.put(testUuid(1), .{ .tag = try .fromText("mill"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 5 }, .rotation = turned } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("wheel"), .parent = testUuid(1), .transform = at(1, 0, 0), .source = .{ .sound = chirp, .looping = true } });
+    var world: World3D = try .init(std.testing.allocator, manager.assets(), &renderer, audio, &scene);
+    defer world.deinit();
+    const sources = &world.sources.?;
+
+    const wheel_id = world.findByUuid(testUuid(2)).?;
+    const wheel = world.get(wheel_id).?.instance.source.?;
+    const heard = sources.position(wheel).?;
+    // Where the hierarchy puts it, which is where its entity is.
+    try std.testing.expectEqual(world.get(wheel_id).?.transform.position, heard);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), heard.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 4), heard.z, 1e-5);
+    const voice = sources.voice(wheel).?;
+    try std.testing.expect(audio.isPlaying(voice));
+
+    // The mill moved up carries the wheel with it.
+    const mill = world.findByUuid(testUuid(1)).?;
+    world.place(mill, .{ .position = .{ .x = 0, .y = 3, .z = 5 }, .rotation = turned });
+    try std.testing.expectApproxEqAbs(@as(f32, 3), sources.position(wheel).?.y, 1e-5);
+    // The mill removed takes the wheel, its voice stopped.
+    try std.testing.expect(world.remove(mill));
+    try std.testing.expect(!audio.isPlaying(voice));
+
+    // With no audio, a source is no instance.
+    var silent: World3D = try .init(std.testing.allocator, manager.assets(), &renderer, null, &scene);
+    defer silent.deinit();
+    try std.testing.expectEqual(null, silent.sources);
+    try std.testing.expectEqual(null, silent.get(silent.findByUuid(testUuid(2)).?).?.instance.source);
 }

@@ -4,7 +4,8 @@ Module name `egg-9` — higher-level engine features built purely on `core` inte
 goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, a
 component lives under the system that consumes it, and the root holds `root.zig` alone.
 
-The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D`, `Follow2D`, `Fly3D` and
+The systems: `assets/` (`AssetSet`); `audio/` (the `Source` component, a sound an entity plays from
+where it is in either kind of world, and the `SourceSet` that plays them); `camera/` (the camera and the opt-in `PanZoom2D`, `Follow2D`, `Fly3D` and
 `Orbit3D` controllers); `ui/`, a game's own UI on the screen layer (`Ui`, `Style`, the `Layout` it is placed by, and the `Pose`, `Easing`, `Spring` and `Animation` its elements move by); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
@@ -1108,13 +1109,17 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     app does not control, the reason `Assets.revision` is a number (`src/core/CLAUDE.md`); a load the
     app holds is asked when the app decides, and is the app's to drop.
   - **What a scene needs is listed by the component that names it** — `listAssets` on `Sprite`,
-    `Text`, `Tilemap`, `TilemapCollider`, `Animation` and the scene's `Settings` (its backdrops), and
+    `Text`, `Tilemap`, `TilemapCollider`, `Animation`, `audio.Source` and the scene's `Settings` (its backdrops), and
     `renderer2d.tilemap.listMapAssets` for what a read map names — beside the code that loads it,
     rather than a second copy of what each component loads kept in the loader. `findAssets` walks
     them, and a compile-time check makes every component of `scene2d.Components` either list its
     assets or be named in `names_none` (`scene2d/dependencies.zig`), so a component added later cannot
     be forgotten. `tests/world/world2d.zig` checks the lists against what `World2D.init` loads: no entry
     of the manager is added by a world made from a ready load.
+  - **A scene's sounds are loaded with it**, a source's like a sprite's atlas, so a `SceneLoad` of a
+    scene with sources needs an `Assets` with audio (`error.AssetNeedsAudio` otherwise). A world given
+    no audio ignores its sources and loads none of their sounds; one whose scene came ready from a
+    load holds them as the load did.
   - **Not listed by the build into the manifest**: the build cannot import the engine, so it would
     hold a second copy of what each component loads, and the editor serves scenes from their sources,
     which no manifest lists. The steps that run one after another are small JSON reads.
@@ -1415,6 +1420,46 @@ carries and never looks inside.
   turns, a direction the atlas lacks skipped, a machine freeing what it had at every allocation
   failure, and the file round-tripped — directional states and an older file included — with the
   build reading its parameters from the same bytes.
+
+## audio/
+
+**An entity's sound is a component of its own, `audio.Source`, played by the audio system
+(`SourceSet`)** — a sound asset, its volume, pitch, looping, whether it plays at spawn (`autoplay`) and
+how distance is heard (`core.Audio.Voice.Spatial`), placed by its entity's world placement
+(`Source.placeAt`) with no position of its own. Both kinds of scene name it, as both name a camera:
+**no 2D or 3D suffix**, since a position is a `math.Vec3f` either way (`src/core/CLAUDE.md`, audio).
+
+- **The system owns the voices, behind handles** (root `CLAUDE.md`, systems own their data): a world
+  keeps one `SourceSet` (`sources`), adds each entity's source as it spawns it, moves it as it places
+  it (`setPosition`) and removes it — its voice stopped — with the entity. What else a game does with a
+  source is the set's, reached as a field with the entity's `instance.source`: `play`, `stop`, and the
+  voice for the mixer's other calls. An app with a layout of its own uses the set alike.
+- **A world's sources play into the bus of the `Audio` view it is given** (`World*.init`'s `audio`,
+  rooted where the app chose with `Audio.viewAt`): one bus per world, so a menu over a level, or a
+  host over a game, pauses or silences one world whole. **One parameter, the view, not an `Audio`
+  and a bus beside it**: a view already is the mixer rooted at a bus, the shape a host lends what it
+  runs, and a second parameter would be a second way to say which bus. Per-entity buses are code's,
+  not the scene's: no bus is named in a file.
+- **The listener is the app's** (`Audio.setListener`, from its camera — a 2D world's
+  `Transform3D.fromTransform2D`): a world does not follow its camera, since which camera is heard, and
+  from where, is a game's choice (a camera behind a character, a listener at its head).
+- **A 2D entity is heard at its x and y at z 0**: a 2D position's z is its draw depth, which would
+  otherwise move a sprite's sound nearer or farther as it sorts. **An entity on the screen layer is
+  heard unplaced** — its transform is points from a corner, no place in the world — as it is, panned
+  to the center: a HUD's click.
+- **Positions reach the mixer once a frame, at `render`** (`SourceSet.flush`): every source moved since
+  the last frame, where it is now, in batches of `Audio.setPositions` — never a call per move, which
+  would be a command per `place`. **Where things are, not blended**: drawing between steps is the eye's
+  smoothing; the mixer ramps a move over its block, and a sound drawn a step behind would lag its
+  picture's newest state for nothing. A batch refused leaves its moves to the next frame and fails the
+  render by name.
+- **A source's sound is resolved when it plays** (`play` through the `AssetSet` it was added through),
+  so a reload that replaced the sound — stopping the voice playing the old one — plays the new one the
+  next time; a world rebuilt on `revision` starts its autoplayed sources again.
+- **A world given no audio ignores its sources**: no instance, no sound loaded. Not an error: a scene
+  authored with sound plays silent where nothing hears it — a tool, a test, an app that declares none.
+- Tested in a real mixer rendered with no output (`tests/audio/sources.zig`, crossing the engine, the
+  runtime's manager and the mixer), and in both worlds on a device (`tests/world/`).
 
 ## There is no game interface
 
@@ -2379,7 +2424,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
 ## world2d/
 
 **`engine.World2D` is the engine's live world, opt-in: a scene's entities, the systems they move in,
-and their drawables in a renderer it borrows.** It loads a scene (`load`, or `init` on a
+their drawables in a renderer it borrows, and their sources in the `Audio` view it is given (`audio/`).** It loads a scene (`load`, or `init` on a
 `scene2d.Scene2D` the app has), applies its settings — gravity, the starting camera, the bounds, and its
 environment, clear color and backdrops on a renderer group of its own — and spawns every entity into
 the systems. It owns physics (`Simulation`), the animators (`AnimatorSet`) and physics'
@@ -2574,7 +2619,7 @@ clear color and gravity applied. `load`, `init`, `deinit`, `get`, `findByUuid`, 
 it follows, a body with it), `remove` (what is under it goes), `update` (the step, then each body that
 moved carried back to its entity), `moveAndSlide` (the entity put where its body went at once),
 `render` — drawn between steps as `World2D`'s is, `update` beginning the step, `teleport` arriving at
-once (`math.Transform3D.lerp`, `Quat.slerp`) — `setDrawOffset` (`World2D`'s, a `math.Transform3D`, with
+once (`math.Transform3D.lerp`, `Quat.slerp`), its sources' moves then handed to the mixer (`audio/`) — `setDrawOffset` (`World2D`'s, a `math.Transform3D`, with
 no depth to keep) and its `camera` for the app to move (`camera.Fly3D`). A
 body with a mesh shape has its
 collision mesh loaded through the world's `AssetSet`, held while the body is. Its rules are `World2D`'s —

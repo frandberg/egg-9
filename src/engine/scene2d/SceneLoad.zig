@@ -7,7 +7,7 @@
 //! var next = try engine.scene.SceneLoad.start(allocator, assets, asset_names.cave);
 //! // each update, until it answers:
 //! if (try next.poll()) |cave| {
-//!     world = try engine.World2D.init(allocator, assets, &renderer, cave);
+//!     world = try engine.World2D.init(allocator, assets, &renderer, audio, cave);
 //!     next.deinit();
 //! }
 //! ```

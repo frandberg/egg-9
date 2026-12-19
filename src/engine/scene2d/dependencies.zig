@@ -35,6 +35,7 @@ test "a scene's assets are its backdrops' and each component's, and nothing of w
     const drawn: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
     const collided: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c2);
     const animator: asset.AnimatorHandle = .fromInt(0x00000000_0000_4000_8000_0000000000d1);
+    const chime: asset.SoundHandle = .fromInt(0x00000000_0000_4000_8000_0000000000e1);
     level.settings.backdrops.append(.{ .texture = backdrop, .placement = .{} }) catch unreachable;
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{
         .sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = atlas, .name = try .fromText("hero") } } },
@@ -45,6 +46,7 @@ test "a scene's assets are its backdrops' and each component's, and nothing of w
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000003), .{ .text = .{ .font = font, .string = try .fromText("hi") } });
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000004), .{ .tilemap = .{ .map = drawn }, .tilemap_collider = .{ .map = collided } });
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000005), .{ .shape = .{ .kind = .{ .circle = .{ .radius = 1 } } } });
+    try level.put(.fromInt(0x00000000_0000_4000_8000_000000000006), .{ .source = .{ .sound = chime } });
 
     var handles: std.ArrayList(asset.Handle) = .empty;
     defer handles.deinit(allocator);
@@ -53,7 +55,7 @@ test "a scene's assets are its backdrops' and each component's, and nothing of w
     const expected = [_]asset.Handle{
         .{ .texture = backdrop },  .{ .atlas = atlas },   .{ .texture = photo },
         .{ .animator = animator }, .{ .tilemap = drawn }, .{ .tilemap = collided },
-        .{ .font = font },
+        .{ .font = font },         .{ .sound = chime },
     };
     try std.testing.expectEqual(expected.len, handles.items.len);
     for (expected) |wanted| {

@@ -79,6 +79,9 @@ pub const TestRoots = struct {
     /// `tests/assets/asset_set.zig`: the engine's `AssetSet` and scene format against the runtime's
     /// real asset manager — tests that cross modules, so neither module's own test root holds them.
     asset_set: *std.Build.Module,
+    /// `tests/audio/sources.zig`: the engine's audio sources played in a real mixer, their sounds loaded
+    /// through the runtime's real asset manager — the engine, the manager and the mixer at once.
+    audio_sources: *std.Build.Module,
     /// `tests/shaders/committed.zig`: each of the engine's committed shaders against its source compiled
     /// here (`shaders.Internal`).
     committed_shaders: *std.Build.Module,
@@ -360,6 +363,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .imports = &.{ core_import, asset_import, math_import, config_import },
         }) };
 
+        const audio_sources_tests = b.createModule(.{
+            .root_source_file = b.path("tests/audio/sources.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, asset_manager_tests_import, .{ .name = "mixer", .module = mixer } },
+        });
+
         // The pipeline's fixtures, built by the real pipeline — what an app's install does — and
         // handed to the test as paths.
         const fixture_registry = "tests/assets/registry.json";
@@ -480,13 +490,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                     .root_source_file = b.path("tests/world/world2d.zig"),
                     .target = target,
                     .optimize = optimize,
-                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, fixtures_import },
+                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, fixtures_import, .{ .name = "mixer", .module = mixer } },
                 }),
                 .world3d = b.createModule(.{
                     .root_source_file = b.path("tests/world/world3d.zig"),
                     .target = target,
                     .optimize = optimize,
-                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, fixtures_import },
+                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, fixtures_import, .{ .name = "mixer", .module = mixer } },
                 }),
                 // The runtime's own device tests, in a module instance of their own as its headless
                 // tests are: no `egg-9`, which the runtime never names.
@@ -502,6 +512,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .runtime = runtime_tests,
             .asset_pipeline = asset_pipeline_tests,
             .asset_set = asset_set_tests,
+            .audio_sources = audio_sources_tests,
             .committed_shaders = committed_shaders_tests,
             .png = png_tests,
             .bench_physics = bench_physics,

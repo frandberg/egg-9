@@ -8,7 +8,7 @@
 //!   forwarded whole, and the part of `asset` an app reads — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
-//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `renderer3d`, `animation`,
+//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `renderer3d`, `audio`, `animation`,
 //!   `scene`, `scene2d` and `scene3d`, `World2D`, `World3D`, `physics2d` and `physics3d`, `ui`, and what
 //!   several systems are built from, `render_parts` and `physics_parts`.
 //!
@@ -134,6 +134,9 @@ pub const renderer3d = struct {
     /// How a 3D scene is lit: the `Environment`.
     pub const light = @import("renderer3d/light/lights.zig");
 };
+/// Audio in a scene: the `Source` component — a sound an entity plays from where it is, in either kind of
+/// world — and the `SourceSet` that plays entities' sources. See `audio/audio.zig`.
+pub const audio = @import("audio/audio.zig");
 // Grouped here for the same reason as `renderer2d`: `ui.zig` beside `Ui.zig` is one file on a
 // case-insensitive disk.
 /// A game's own UI, immediate-mode, on the screen layer: windows, text, buttons, icons, progress bars,
@@ -218,6 +221,7 @@ test {
     _ = @import("renderer3d/Samplers.zig");
     _ = @import("renderer3d/mesh/meshes.zig");
     _ = @import("renderer3d/light/lights.zig");
+    _ = @import("audio/audio.zig");
     _ = @import("camera/cameras.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("camera/Perspective.zig");
