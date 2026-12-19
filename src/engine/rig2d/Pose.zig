@@ -1,7 +1,8 @@
 //! Where a rig's bones are and what its slots show at one moment: each bone's transform relative to
-//! its parent, each slot's attachment and color, the draw order, and each mesh part's vertices' offsets. Its rest pose is the rig's own
-//! (`reset`); clips are applied over it (`apply`), each mixed in by how much it counts, and the bones'
-//! matrices are made from it (`Skeleton.computeWorlds`).
+//! its parent, each slot's attachment and color, the draw order, each mesh part's vertices' offsets,
+//! and how much of each constraint is applied. Its rest pose is the rig's own (`reset`); clips are
+//! applied over it (`apply`), each mixed in by how much it counts, its constraints applied after
+//! (`constraints.apply`), and the bones' matrices are made from it (`Skeleton.computeWorlds`).
 
 const std = @import("std");
 const math = @import("math");
@@ -19,6 +20,8 @@ order: []u16,
 /// (`Skeleton.deform_starts`, `findDeform`). An offset moves its vertex wherever the part is shown, by
 /// whichever slot.
 deforms: []math.Vec2f,
+/// Each constraint's mixes, in the skeleton's order (`Skeleton.constraints`).
+mixes: []Skeleton.Mixes,
 
 /// A pose for `skeleton`, at its rest.
 pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton) std.mem.Allocator.Error!Pose {
@@ -31,7 +34,9 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton) std.mem.All
     const order = try allocator.alloc(u16, skeleton.slots.len);
     errdefer allocator.free(order);
     const deforms = try allocator.alloc(math.Vec2f, skeleton.deform_count);
-    var pose: Pose = .{ .locals = locals, .attachments = attachments, .colors = colors, .order = order, .deforms = deforms };
+    errdefer allocator.free(deforms);
+    const mixes = try allocator.alloc(Skeleton.Mixes, skeleton.constraints.len);
+    var pose: Pose = .{ .locals = locals, .attachments = attachments, .colors = colors, .order = order, .deforms = deforms, .mixes = mixes };
     pose.reset(skeleton);
     return pose;
 }
@@ -42,6 +47,7 @@ pub fn deinit(self: *Pose, allocator: std.mem.Allocator) void {
     allocator.free(self.colors);
     allocator.free(self.order);
     allocator.free(self.deforms);
+    allocator.free(self.mixes);
 }
 
 /// The offsets of the vertices of the skeleton's attachment at `attachment`: none for a quad, or for an
@@ -54,7 +60,7 @@ pub fn findDeform(self: Pose, skeleton: *const Skeleton, attachment: u16) []math
 }
 
 /// Back to the rig's rest: its bones as the file places them, its slots showing and tinted as it
-/// says, drawn in its order, its meshes undeformed.
+/// says, drawn in its order, its meshes undeformed, its constraints at the file's mixes.
 pub fn reset(self: *Pose, skeleton: *const Skeleton) void {
     for (self.locals, skeleton.bones) |*local, bone| local.* = bone.rest;
     for (self.attachments, self.colors, skeleton.slots) |*attachment, *color, slot| {
@@ -63,12 +69,15 @@ pub fn reset(self: *Pose, skeleton: *const Skeleton) void {
     }
     for (self.order, 0..) |*slot, index| slot.* = @intCast(index);
     @memset(self.deforms, .{ .x = 0, .y = 0 });
+    for (self.mixes, skeleton.constraints) |*mixes, constraint| mixes.* = constraint.mixes;
 }
 
 /// `clip` at `time` seconds laid over this pose, counting for `alpha` from 0 (nothing) to 1 (all of
 /// it): each bone the clip moves eased from where it is toward the rig's rest plus the clip's values —
 /// a turn the short way round — each color and each deformed mesh's offsets likewise, and from half
-/// way, the attachments and draw order the clip shows. What the clip leaves out stays as it is.
+/// way, the attachments and draw order the clip shows. A constraint's mixes are eased toward the
+/// clip's — its values, not relative to the rig's — and an ik chain's bend taken from half way. What
+/// the clip leaves out stays as it is.
 pub fn apply(self: *Pose, skeleton: *const Skeleton, clip: *const Clip, time: f32, alpha: f32) void {
     for (clip.bones) |bone| {
         const rest = skeleton.bones[bone.bone].rest;
@@ -109,6 +118,15 @@ pub fn apply(self: *Pose, skeleton: *const Skeleton, clip: *const Clip, time: f3
         };
     }
     if (alpha >= 0.5) if (clip.sampleDrawOrder(time)) |order| @memcpy(self.order, order);
+    for (clip.constraints) |tracks| {
+        const mixes = &self.mixes[tracks.constraint];
+        inline for (.{ "mix", "rotate", "translate", "scale", "shear" }) |name| {
+            if (Clip.sampleMix(@field(tracks, name), time)) |value| @field(mixes, name) = mix(@field(mixes, name), value, alpha);
+        }
+        if (alpha >= 0.5) if (Clip.sampleBend(tracks.bend, time)) |bend| {
+            mixes.bend = bend;
+        };
+    }
 }
 
 fn mix(from: f32, to: f32, alpha: f32) f32 {
@@ -212,4 +230,62 @@ test "a deform's offsets are laid over the mesh it names, mixed by how much the 
     try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 1 }, pose.deforms[4]);
     // A part past the skeleton's, which no clip names, has none.
     try std.testing.expectEqual(@as(usize, 0), pose.findDeform(&skeleton, 7).len);
+}
+
+test "a clip eases a constraint's mixes toward its values by how much it counts, and its bend from half way" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const asset = @import("asset");
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.constraint_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    const file = try asset.RigClip.parse(arena.allocator(), Clip.testing.constraint_clip_json);
+    var clip = try Clip.init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit();
+    var pose = try init(std.testing.allocator, &skeleton);
+    defer pose.deinit(std.testing.allocator);
+    // At rest, the rig's: `reach` at a mix of 1 bent counterclockwise, `follow` turning not at all.
+    try std.testing.expectEqual(@as(f32, 1), pose.mixes[0].mix);
+    try std.testing.expectEqual(asset.Rig.Constraint.Bend.positive, pose.mixes[0].bend);
+    try std.testing.expectEqual(@as(f32, 0), pose.mixes[1].rotate);
+
+    // At a quarter second, all of it: the mix in-quad a sixteenth of the way from 0 to 1; no bend keyed
+    // yet, nor `follow`'s rotate, so both stay the rig's.
+    pose.apply(&skeleton, &clip, 0.25, 1);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.0625), pose.mixes[0].mix, 1e-6);
+    try std.testing.expectEqual(asset.Rig.Constraint.Bend.positive, pose.mixes[0].bend);
+    try std.testing.expectEqual(@as(f32, 0), pose.mixes[1].rotate);
+    // At three quarters, half of it over the rest: the mix from 1 half way to 0.5625, the rotate from 0 half
+    // way to 0.8, and the bend taken.
+    pose.reset(&skeleton);
+    pose.apply(&skeleton, &clip, 0.75, 0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.78125), pose.mixes[0].mix, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.4), pose.mixes[1].rotate, 1e-6);
+    try std.testing.expectEqual(asset.Rig.Constraint.Bend.negative, pose.mixes[0].bend);
+    // Short of half of it, the bend is not taken.
+    pose.reset(&skeleton);
+    pose.apply(&skeleton, &clip, 0.75, 0.25);
+    try std.testing.expectEqual(asset.Rig.Constraint.Bend.positive, pose.mixes[0].bend);
+    // And reset, the rig's again.
+    pose.apply(&skeleton, &clip, 0.75, 1);
+    pose.reset(&skeleton);
+    try std.testing.expectEqual(skeleton.constraints[0].mixes, pose.mixes[0]);
+}
+
+test "a pose of constraints runs out of memory at every allocation, leaving nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try @import("asset").Rig.parse(arena.allocator(), Skeleton.testing.constraint_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var pose = init(failing.allocator(), &skeleton) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        pose.deinit(failing.allocator());
+        if (!failing.has_induced_failure) break;
+    }
 }

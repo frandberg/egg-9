@@ -1,10 +1,11 @@
 //! The rig clip format: one animation of a rig — its bones moved, turned, scaled and sheared over
-//! time, its slots' parts swapped and tinted, its draw order changed, and named events — an asset of
+//! time, its slots' parts swapped and tinted, its draw order changed, its constraints' mixes eased,
+//! and named events — an asset of
 //! its own that names its rig, so a rig gains moves without its file changing (`Rig.zig`).
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig_clip", "version": 2,
+//!   "format": "egg9.rig_clip", "version": 3,
 //!   "rig": "<rig uuid>",
 //!   "duration": 0.6,
 //!   "bones": [
@@ -20,6 +21,9 @@
 //!                                                    { "time": 0.3, "offsets": [[0, 0], [0, 0], [0, 0]] }] }] }
 //!   ],
 //!   "draw_order": [{ "time": 0.15, "order": ["arm_l", "body", "hand_r_item"] }],
+//!   "constraints": [
+//!     { "constraint": "reach_r", "keys": [{ "time": 0, "mix": 0 }, { "time": 0.2, "mix": 1, "bend": "positive" }] }
+//!   ],
 //!   "events": [{ "time": 0.18, "name": "hit" }]
 //! }
 //! ```
@@ -39,10 +43,17 @@
 //! part's own frame — its pixels, +y up — added to the vertex before any bone moves it. It is keyed
 //! under a slot, and moves the mesh it names wherever it is shown.
 //!
-//! **Versions.** A version-1 file is read as a version-2 file without deforms (`Rig.zig`'s versions).
+//! **A constraint track eases a constraint's mixes** (`ConstraintTrack`): each key gives the values it
+//! names in place of the constraint's own — a mix from 0 to 1, and an ik chain's bend, which steps.
+//! Each value is a track of the keys naming it: a key leaving it out is no key of its, so it eases from
+//! the key before that names it to the one after, and a value no key names stays the constraint's own. A transform constraint's keys name
+//! `rotate`, `translate`, `scale` and `shear`; an ik constraint's `mix` and `bend`.
 //!
-//! What is named — the rig's bones, slots and attachments, and a deform's vertices — is checked against
-//! the rig where both are read (`checkAgainst`): the build, and whatever plays the clip.
+//! **Versions.** A version-1 file is read as a version-2 file without deforms, and either as a
+//! version-3 file without constraint tracks (`Rig.zig`'s versions).
+//!
+//! What is named — the rig's bones, slots, attachments and constraints, and a deform's vertices — is
+//! checked against the rig where both are read (`checkAgainst`): the build, and whatever plays the clip.
 
 const std = @import("std");
 const envelope = @import("envelope.zig");
@@ -55,7 +66,7 @@ const RigClip = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig_clip";
-pub const format_version = 2;
+pub const format_version = 3;
 /// The oldest version read, as a file of this version without what later ones added.
 pub const oldest_format_version = 1;
 
@@ -151,6 +162,41 @@ pub const DrawOrderKey = struct {
     order: []const []const u8,
 };
 
+/// A constraint's values from this key's time, each named in place of the constraint's own. A value left
+/// out is keyed by the keys of the track that name it, before and after this one; one no key names is
+/// the constraint's own.
+pub const ConstraintKey = struct {
+    time: f32,
+    /// An ik constraint's mix, from 0 to 1.
+    mix: ?f32 = null,
+    /// A transform constraint's mixes, each from 0 to 1.
+    rotate: ?f32 = null,
+    translate: ?f32 = null,
+    scale: ?f32 = null,
+    shear: ?f32 = null,
+    /// An ik constraint's bend, which steps: it holds from its key's time to the next key naming one.
+    bend: ?Rig.Constraint.Bend = null,
+    ease: Ease = .linear,
+    curve: Curve = default_curve,
+
+    /// Whether it names a value of a transform constraint's.
+    pub fn hasTransformValue(self: ConstraintKey) bool {
+        return self.rotate != null or self.translate != null or self.scale != null or self.shear != null;
+    }
+
+    /// Whether it names a value of an ik constraint's.
+    pub fn hasIkValue(self: ConstraintKey) bool {
+        return self.mix != null or self.bend != null;
+    }
+};
+
+/// A constraint of the rig's mixes eased over time.
+pub const ConstraintTrack = struct {
+    /// A constraint of the rig.
+    constraint: []const u8,
+    keys: []const ConstraintKey,
+};
+
 pub const EventKey = struct {
     time: f32,
     name: []const u8,
@@ -163,6 +209,7 @@ duration: f32,
 bones: []const BoneTracks = &.{},
 slots: []const SlotTracks = &.{},
 draw_order: []const DrawOrderKey = &.{},
+constraints: []const ConstraintTrack = &.{},
 events: []const EventKey = &.{},
 
 pub const ValidateError = error{
@@ -178,6 +225,10 @@ pub const ValidateError = error{
     RigClipDeformRepeated,
     /// A deform's keys not each an offset for as many vertices as the first's.
     RigClipDeformMiscounted,
+    /// Two tracks of one constraint.
+    RigClipConstraintRepeated,
+    /// A constraint key's mix not from 0 to 1.
+    RigClipConstraintMixInvalid,
     RigNameEmpty,
     RigNameNotUtf8,
 };
@@ -203,8 +254,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!RigClip
 /// Refuses a clip that is not whole by itself: a rig that is not a version-4 uuid, a duration not
 /// positive and finite, a key outside 0 to the duration or before the one ahead of it in its track, a
 /// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, deforms naming
-/// one attachment twice in the clip, a deform's keys of different lengths, and a name empty or not UTF-8.
-/// That what it names is its rig's is `checkAgainst`'s.
+/// one attachment twice in the clip, a deform's keys of different lengths, a constraint given tracks
+/// twice, a constraint key's mix not from 0 to 1, and a name empty or not UTF-8. That what it names is
+/// its rig's is `checkAgainst`'s.
 pub fn validate(self: RigClip) ValidateError!void {
     if (!isUuidText(self.rig)) return error.RigClipRigNotUuid;
     if (!std.math.isFinite(self.duration) or self.duration <= 0) return error.RigClipDurationInvalid;
@@ -243,6 +295,15 @@ pub fn validate(self: RigClip) ValidateError!void {
     }
     try self.checkKeys(DrawOrderKey, self.draw_order);
     for (self.draw_order) |key| for (key.order) |slot| try Rig.checkName(slot);
+    for (self.constraints, 0..) |track, index| {
+        try Rig.checkName(track.constraint);
+        for (self.constraints[0..index]) |earlier| if (std.mem.eql(u8, earlier.constraint, track.constraint)) return error.RigClipConstraintRepeated;
+        try self.checkKeys(ConstraintKey, track.keys);
+        for (track.keys) |key| for ([_]?f32{ key.mix, key.rotate, key.translate, key.scale, key.shear }) |value| {
+            // Not finite is outside 0 to 1 too: NaN compares false.
+            if (value) |mix| if (!(mix >= 0 and mix <= 1)) return error.RigClipConstraintMixInvalid;
+        };
+    }
     try self.checkKeys(EventKey, self.events);
     for (self.events) |key| try Rig.checkName(key.name);
 }
@@ -280,13 +341,19 @@ pub const Mismatch = struct {
         deform_not_mesh,
         /// A deform whose offsets are not one per vertex of its mesh; `name` the attachment.
         deform_miscounted,
+        /// A constraint the rig lacks; `name` the constraint.
+        constraint,
+        /// A key naming a value its constraint's kind lacks — a transform constraint keyed with `mix` or
+        /// `bend`, an ik constraint with `rotate`, `translate`, `scale` or `shear`; `name` the constraint.
+        constraint_key_mismatched,
     };
 };
 
-/// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment — a draw order
-/// that does not name each of its slots once (`what` = `draw_order`, `name` the slot left out or
-/// named twice, or not the rig's), or a deform of an attachment that is no mesh or of another number
-/// of vertices. A value, not an error, so a caller names the clip and the name.
+/// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment, a constraint — a
+/// draw order that does not name each of its slots once (`what` = `draw_order`, `name` the slot left
+/// out or named twice, or not the rig's), a deform of an attachment that is no mesh or of another
+/// number of vertices, or a constraint keyed with a value its kind lacks. A value, not an error, so a
+/// caller names the clip and the name.
 pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
     for (self.bones) |tracks| if (rig.findBone(tracks.bone) == null) return .{ .what = .bone, .name = tracks.bone };
     for (self.slots) |tracks| {
@@ -311,6 +378,16 @@ pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
                 if (std.mem.eql(u8, named, slot.name)) break;
             } else return .{ .what = .draw_order, .name = slot.name };
         };
+    }
+    for (self.constraints) |track| {
+        const index = rig.findConstraint(track.constraint) orelse return .{ .what = .constraint, .name = track.constraint };
+        for (track.keys) |key| {
+            const mismatched = switch (rig.constraints[index].kind()) {
+                .transform => key.hasIkValue(),
+                .ik => key.hasTransformValue(),
+            };
+            if (mismatched) return .{ .what = .constraint_key_mismatched, .name = track.constraint };
+        }
     }
     return null;
 }
@@ -358,7 +435,7 @@ test "a clip that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigClipFileUnrecognized, .json = "{\"format\": \"egg9.rig\", \"version\": 1}" },
-        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 3}" },
+        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 4}" },
         .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}, {\"attachment\": \"m\", \"keys\": []}]}]}" },
         // Deformed from two slots' tracks: a deform is its attachment's, whichever slot shows it.
         .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}, {\"slot\": \"b\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}]}" },
@@ -429,6 +506,97 @@ test "what a clip names is checked against its rig: each bone, slot and attachme
     };
     for (cases) |case| {
         const mismatch = (try parse(allocator, case.json)).checkAgainst(rig).?;
+        try std.testing.expectEqual(case.what, mismatch.what);
+        try std.testing.expectEqualStrings(case.name, mismatch.name);
+    }
+}
+
+test "a clip's constraint tracks are read with their keys' values left out where unnamed, a version-1 or 2 clip with none" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    for ([_][]const u8{ "1", "2" }) |version| {
+        const old = try parse(allocator, try std.mem.concat(allocator, u8, &.{ "{\"format\": \"egg9.rig_clip\", \"version\": ", version, ", \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1}" }));
+        try std.testing.expectEqual(@as(usize, 0), old.constraints.len);
+    }
+    const clip = try parse(allocator,
+        \\{"format": "egg9.rig_clip", "version": 3, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "constraints": [{"constraint": "reach", "keys": [{"time": 0, "mix": 0, "ease": "out_back"}, {"time": 0.5, "mix": 1, "bend": "negative"}]},
+        \\                 {"constraint": "follow", "keys": [{"time": 0.25, "rotate": 0.5, "shear": 1}]}]}
+    );
+    const reach = clip.constraints[0];
+    try std.testing.expectEqualStrings("reach", reach.constraint);
+    try std.testing.expectEqual(@as(?f32, 0), reach.keys[0].mix);
+    try std.testing.expectEqual(@as(?Rig.Constraint.Bend, null), reach.keys[0].bend);
+    try std.testing.expectEqual(Ease.out_back, reach.keys[0].ease);
+    try std.testing.expectEqual(@as(?Rig.Constraint.Bend, .negative), reach.keys[1].bend);
+    try std.testing.expectEqual(Ease.linear, reach.keys[1].ease);
+    try std.testing.expect(reach.keys[1].hasIkValue() and !reach.keys[1].hasTransformValue());
+    const follow = clip.constraints[1].keys[0];
+    try std.testing.expectEqual(@as(?f32, 0.5), follow.rotate);
+    try std.testing.expectEqual(@as(?f32, null), follow.translate);
+    try std.testing.expectEqual(@as(?f32, null), follow.scale);
+    try std.testing.expectEqual(@as(?f32, 1), follow.shear);
+    try std.testing.expectEqual(@as(?f32, null), follow.mix);
+    try std.testing.expect(follow.hasTransformValue() and !follow.hasIkValue());
+}
+
+test "a constraint track that is not whole is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 3, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1, \"constraints\": ";
+    const Case = struct { error_name: anyerror, tracks: []const u8 };
+    const cases = [_]Case{
+        .{ .error_name = error.RigClipConstraintRepeated, .tracks = "[{\"constraint\": \"c\", \"keys\": []}, {\"constraint\": \"c\", \"keys\": []}]" },
+        .{ .error_name = error.RigNameEmpty, .tracks = "[{\"constraint\": \"\", \"keys\": []}]" },
+        .{ .error_name = error.RigClipConstraintMixInvalid, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"mix\": 1.5}]}]" },
+        .{ .error_name = error.RigClipConstraintMixInvalid, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"rotate\": -0.5}]}]" },
+        .{ .error_name = error.RigClipConstraintMixInvalid, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"translate\": 2}]}]" },
+        .{ .error_name = error.RigClipConstraintMixInvalid, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"scale\": -1}]}]" },
+        .{ .error_name = error.RigClipConstraintMixInvalid, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"shear\": 1.01}]}]" },
+        .{ .error_name = error.RigClipKeysUnordered, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0.5, \"mix\": 1}, {\"time\": 0.25, \"mix\": 0}]}]" },
+        .{ .error_name = error.RigClipKeyTimeInvalid, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 2, \"mix\": 1}]}]" },
+        .{ .error_name = error.RigClipCurveInvalid, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"mix\": 1, \"ease\": \"bezier\", \"curve\": [0, 0, 2, 1]}]}]" },
+        .{ .error_name = error.InvalidEnumTag, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"bend\": \"left\"}]}]" },
+        .{ .error_name = error.UnknownField, .tracks = "[{\"constraint\": \"c\", \"keys\": [{\"time\": 0, \"softness\": 1}]}]" },
+    };
+    for (cases) |case| {
+        const json = try std.mem.concat(allocator, u8, &.{ head, case.tracks, "}" });
+        try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, json));
+    }
+    // A mix no JSON number spells.
+    const keys = [_]ConstraintKey{.{ .time = 0, .mix = std.math.nan(f32) }};
+    const tracks = [_]ConstraintTrack{.{ .constraint = "c", .keys = &keys }};
+    try std.testing.expectError(error.RigClipConstraintMixInvalid, (RigClip{ .rig = test_rig_uuid, .duration = 1, .constraints = &tracks }).validate());
+}
+
+test "a clip's constraint tracks are checked against its rig: each constraint its rig's, each key naming its kind's values" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const rig = try Rig.parse(allocator,
+        \\{"format": "egg9.rig", "version": 3, "bones": [{"name": "root"}, {"name": "arm", "parent": "root"}, {"name": "target", "parent": "root"}],
+        \\ "constraints": [{"name": "follow", "transform": {"bone": "arm", "target": "target"}}, {"name": "reach", "ik": {"bones": ["arm"], "target": "target"}}]}
+    );
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 3, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1, \"constraints\": ";
+    const whole = try parse(allocator, head ++ "[{\"constraint\": \"follow\", \"keys\": [{\"time\": 0, \"rotate\": 1, \"translate\": 0.5, \"scale\": 0, \"shear\": 1}]}, " ++
+        "{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"mix\": 0.5, \"bend\": \"negative\"}, {\"time\": 1}]}]}");
+    try std.testing.expectEqual(@as(?Mismatch, null), whole.checkAgainst(rig));
+
+    const Case = struct { what: Mismatch.What, name: []const u8, tracks: []const u8 };
+    const cases = [_]Case{
+        .{ .what = .constraint, .name = "grip", .tracks = "[{\"constraint\": \"grip\", \"keys\": []}]" },
+        .{ .what = .constraint_key_mismatched, .name = "follow", .tracks = "[{\"constraint\": \"follow\", \"keys\": [{\"time\": 0, \"mix\": 1}]}]" },
+        .{ .what = .constraint_key_mismatched, .name = "follow", .tracks = "[{\"constraint\": \"follow\", \"keys\": [{\"time\": 0, \"rotate\": 1}, {\"time\": 1, \"bend\": \"positive\"}]}]" },
+        .{ .what = .constraint_key_mismatched, .name = "reach", .tracks = "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"rotate\": 1}]}]" },
+        .{ .what = .constraint_key_mismatched, .name = "reach", .tracks = "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"translate\": 1}]}]" },
+        .{ .what = .constraint_key_mismatched, .name = "reach", .tracks = "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"scale\": 1}]}]" },
+        .{ .what = .constraint_key_mismatched, .name = "reach", .tracks = "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"shear\": 1}]}]" },
+    };
+    for (cases) |case| {
+        const json = try std.mem.concat(allocator, u8, &.{ head, case.tracks, "}" });
+        const mismatch = (try parse(allocator, json)).checkAgainst(rig).?;
         try std.testing.expectEqual(case.what, mismatch.what);
         try std.testing.expectEqualStrings(case.name, mismatch.name);
     }

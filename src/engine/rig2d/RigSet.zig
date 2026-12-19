@@ -1,11 +1,16 @@
 //! The rigs that run: each a skeleton posed by the clip it plays — cross-faded from the last when asked —
-//! with its bones overridden and its slots' parts swapped by the game, placed in the world as a whole,
-//! reached by a handle. Its results are where each bone is (`boneTransform`, `findPoint`), what each slot
-//! draws (`listDraws`) and the events playback passed (`update`), which whoever owns a renderer hands
-//! on; the set names no renderer.
+//! with its bones overridden and its slots' parts swapped by the game, then its constraints applied,
+//! placed in the world as a whole, reached by a handle. Its results are where each bone is
+//! (`boneTransform`, `findPoint`), what each slot draws (`listDraws`) and the events playback passed
+//! (`update`), which whoever owns a renderer hands on; the set names no renderer.
 //!
 //! **Stepped, never clocked**: `update` advances every rig by the step it is handed, so playback is the
 //! same headless as on screen, run after run, and an event is reported in the step that passes it.
+//!
+//! **A pose is made in one order**: the rig's rest, its clips and their fade, the game's overrides, then
+//! the rig's constraints in its order (`constraints.zig`), then the bones' matrices and the meshes'
+//! vertices. Overrides come before constraints, so a constraint reads an overridden target — a foot planted on a
+//! target bone the game moves — and moves the bones it moves even where the game overrides them.
 
 const std = @import("std");
 const math = @import("math");
@@ -13,6 +18,7 @@ const utils = @import("utils");
 const Skeleton = @import("Skeleton.zig");
 const Clip = @import("Clip.zig");
 const Pose = @import("Pose.zig");
+const constraints = @import("constraints.zig");
 
 const RigSet = @This();
 
@@ -92,6 +98,11 @@ const Instance = struct {
     /// and where each slot's are among them — none for a slot showing a quad or nothing.
     vertices: std.ArrayList(math.Vec2f) = .empty,
     slot_vertices: []Range,
+    /// The point in the world each ik constraint reaches for in place of its target bone, the game's
+    /// (`setIkTarget`); `null` for a transform constraint, and for an ik constraint reaching for its bone.
+    ik_targets: []?math.Vec2f,
+    /// `ik_targets` in the rig's space, as the last pose took them.
+    rig_targets: []?math.Vec2f,
     current: ?Playing = null,
     /// Fading out under `current` while `fade_elapsed` is short of `fade_duration`.
     previous: ?Playing = null,
@@ -149,10 +160,12 @@ fn free(self: *RigSet, instance: *Instance) void {
     self.allocator.free(instance.skinning);
     instance.vertices.deinit(self.allocator);
     self.allocator.free(instance.slot_vertices);
+    self.allocator.free(instance.ik_targets);
+    self.allocator.free(instance.rig_targets);
 }
 
-/// A rig of `skeleton`, at its rest, placed at the origin. `skeleton` must stay where it is while the
-/// rig runs.
+/// A rig of `skeleton`, at its rest with its constraints applied, placed at the origin. `skeleton` must
+/// stay where it is while the rig runs.
 pub fn add(self: *RigSet, skeleton: *const Skeleton) std.mem.Allocator.Error!Handle {
     var pose = try Pose.init(self.allocator, skeleton);
     errdefer pose.deinit(self.allocator);
@@ -168,10 +181,15 @@ pub fn add(self: *RigSet, skeleton: *const Skeleton) std.mem.Allocator.Error!Han
     errdefer self.allocator.free(skinning);
     const slot_vertices = try self.allocator.alloc(Instance.Range, skeleton.slots.len);
     errdefer self.allocator.free(slot_vertices);
-    var instance: Instance = .{ .skeleton = skeleton, .pose = pose, .worlds = worlds, .overrides = overrides, .base_attachments = base_attachments, .skinning = skinning, .slot_vertices = slot_vertices };
+    const ik_targets = try self.allocator.alloc(?math.Vec2f, skeleton.constraints.len);
+    errdefer self.allocator.free(ik_targets);
+    @memset(ik_targets, null);
+    const rig_targets = try self.allocator.alloc(?math.Vec2f, skeleton.constraints.len);
+    errdefer self.allocator.free(rig_targets);
+    var instance: Instance = .{ .skeleton = skeleton, .pose = pose, .worlds = worlds, .overrides = overrides, .base_attachments = base_attachments, .skinning = skinning, .slot_vertices = slot_vertices, .ik_targets = ik_targets, .rig_targets = rig_targets };
     try instance.vertices.ensureTotalCapacity(self.allocator, instance.countVertexCapacity());
     errdefer instance.vertices.deinit(self.allocator);
-    placePose(&instance);
+    posePlaying(&instance);
     return self.rigs.create(instance);
 }
 
@@ -225,6 +243,19 @@ pub fn setOverride(self: *RigSet, handle: Handle, bone: u16, local: ?Skeleton.Lo
     instance.overrides[bone] = local;
 }
 
+/// A point in the world the ik constraint at `constraint` — an index into the skeleton's constraints,
+/// which must be an ik constraint's — reaches for from the next `update`, in place of its rig's target
+/// bone, until set again, or to `null` for the bone again. Taken into the rig's space through its
+/// placement and scale as each update poses it, so it stays where it is in the world as the rig moves; a
+/// placement scaled to nothing takes none, and the rig's target bone stands. A point on another rig — a
+/// bone of it (`boneTransform`), a point of its part (`findPoint`) — handed here each step is how a
+/// chain reaches for one.
+pub fn setIkTarget(self: *RigSet, handle: Handle, constraint: u16, target: ?math.Vec2f) HandleError!void {
+    const instance = try self.rigs.validate(handle);
+    std.debug.assert(instance.skeleton.constraints[constraint].kind == .ik);
+    instance.ik_targets[constraint] = target;
+}
+
 /// What `slot` shows under any clip from the next `update` — a part of the skeleton's or one the game
 /// added, or nothing. A clip keying the slot's attachment still shows its own while it says so.
 pub fn setAttachment(self: *RigSet, handle: Handle, slot: u16, attachment: ?u16) HandleError!void {
@@ -251,10 +282,10 @@ pub fn addAttachment(self: *RigSet, handle: Handle, attachment: Skeleton.Attachm
     return @intCast(instance.skeleton.attachments.len + instance.extra.items.len - 1);
 }
 
-/// Every rig advanced by `dt` seconds and posed: its clips, its fade, then the game's overrides, and its
-/// meshes' vertices placed. The events playback passed, in rig order and time order within a rig, valid
-/// until the next `update`. Whole or not at all: out of memory leaves every rig as it was and reports no
-/// event, so a later step passes them again.
+/// Every rig advanced by `dt` seconds and posed: its clips, its fade, the game's overrides, then its
+/// constraints, and its meshes' vertices placed. The events playback passed, in rig order and time order
+/// within a rig, valid until the next `update`. Whole or not at all: out of memory leaves every rig as it
+/// was and reports no event, so a later step passes them again.
 pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
     self.events.clearRetainingCapacity();
     // Everything that allocates first — room for each rig's meshes, then the events the step passes —
@@ -339,14 +370,15 @@ fn posePlaying(instance: *Instance) void {
     for (pose.locals, instance.overrides) |*local, override| if (override) |own| {
         local.* = own;
     };
+    const to_rig = Skeleton.invertAffine(instance.toWorld());
+    for (instance.rig_targets, instance.ik_targets) |*in_rig, in_world| in_rig.* = if (in_world) |point| if (to_rig) |inverse| Skeleton.placePoint(inverse, point) else null else null;
+    constraints.apply(instance.skeleton, pose, instance.rig_targets, instance.worlds);
     placePose(instance);
 }
 
-/// The bones' matrices from the pose, and each mesh a slot shows placed in the rig's frame, into room
-/// already made.
+/// Each mesh a slot shows placed in the rig's frame by the bones' matrices, into room already made.
 fn placePose(instance: *Instance) void {
     const skeleton = instance.skeleton;
-    skeleton.computeWorlds(instance.pose.locals, instance.worlds);
     const to_frame = instance.toFrame();
     skeleton.computeSkinning(instance.worlds, to_frame, instance.skinning);
     instance.vertices.clearRetainingCapacity();
@@ -708,4 +740,98 @@ test "an update that runs out of memory moves no rig and loses no event: the nex
     try std.testing.expectEqual(@as(usize, 1), events.len);
     try std.testing.expectEqual(@as(u16, 1), events[0].id);
     try std.testing.expectApproxEqAbs(@as(f32, 0.6), (try set.playback(rig)).?.time, 1e-6);
+}
+
+/// The test rig of constraints, made into a skeleton (`Skeleton.testing.constraint_rig_json`): a tenth of
+/// a unit a pixel, its chain bones 1 and 2, its hand 3 and its goal 4.
+const ConstraintFixture = struct {
+    arena: std.heap.ArenaAllocator,
+    skeleton: Skeleton,
+
+    const upper = 1;
+    const lower = 2;
+    const hand = 3;
+    const goal = 4;
+
+    fn init(fixture: *ConstraintFixture) !void {
+        const asset = @import("asset");
+        fixture.arena = .init(std.testing.allocator);
+        errdefer fixture.arena.deinit();
+        const rig = try asset.Rig.parse(fixture.arena.allocator(), Skeleton.testing.constraint_rig_json);
+        fixture.skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    }
+
+    fn deinit(fixture: *ConstraintFixture) void {
+        fixture.skeleton.deinit();
+        fixture.arena.deinit();
+    }
+};
+
+test "a rig stands with its constraints applied, after the game's overrides: an overridden target is reached, an overridden chain bent" {
+    var fixture: ConstraintFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var set: RigSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const rig = try set.add(&fixture.skeleton);
+    // Added, the chain already reaches its goal at (10, 10): a tenth of a unit a pixel.
+    try expectOrigin(.{ 1, 1 }, try set.boneTransform(rig, ConstraintFixture.hand));
+    // The goal moved by the game to (10, -10): the chain follows it, bent counterclockwise — the joint at
+    // (10, 0), the lower bone down. Overriding the upper bone does not hold it against the chain.
+    try set.setOverride(rig, ConstraintFixture.goal, .{ .x = 10, .y = -10 });
+    try set.setOverride(rig, ConstraintFixture.upper, .{ .rotation = 45 });
+    _ = try set.update(0);
+    try expectOrigin(.{ 1, -1 }, try set.boneTransform(rig, ConstraintFixture.hand));
+    try expectOrigin(.{ 1, 0 }, try set.boneTransform(rig, ConstraintFixture.lower));
+}
+
+test "a game's ik target stands in place of the rig's, taken into the rig's space through its placement and scale, until cleared" {
+    var fixture: ConstraintFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var set: RigSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const rig = try set.add(&fixture.skeleton);
+    // Placed at (100, 0) twice its size: a pixel is a fifth of a unit. (100, 3) is 15 pixels straight up
+    // from the chain's start: the hand on it, and the joint where the law of cosines puts it — at
+    // acos((100 + 225 - 100) / (2·10·15)) = acos(0.75) counterclockwise of straight up, 10·0.75 = 7.5
+    // pixels up and 10·√(1 - 0.75²) = √43.75 to the left.
+    try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 2 } }).mat4());
+    try set.setIkTarget(rig, 0, .{ .x = 100, .y = 3 });
+    _ = try set.update(0);
+    try expectOrigin(.{ 100, 3 }, try set.boneTransform(rig, ConstraintFixture.hand));
+    try expectOrigin(.{ 100 - 0.2 * @sqrt(43.75), 1.5 }, try set.boneTransform(rig, ConstraintFixture.lower));
+    // Cleared, the goal bone again: (10, 10) pixels, (102, 2) in the world.
+    try set.setIkTarget(rig, 0, null);
+    _ = try set.update(0);
+    try expectOrigin(.{ 102, 2 }, try set.boneTransform(rig, ConstraintFixture.hand));
+    // A placement scaled to nothing takes no target into the rig: the goal bone stands, the lower bone
+    // pointing right (-90 from the upper) as it does for the goal.
+    try set.setIkTarget(rig, 0, .{ .x = 100, .y = 3 });
+    try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 }, .scale = .{ .x = 0, .y = 0 } }).mat4());
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, -90), set.rigs.get(rig).?.pose.locals[ConstraintFixture.lower].rotation, 1e-3);
+}
+
+test "a rig of constraints runs out of memory at every allocation, leaving nothing" {
+    var fixture: ConstraintFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var set: RigSet = .init(failing.allocator());
+        defer set.deinit();
+        const rig = set.add(&fixture.skeleton) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        try set.setIkTarget(rig, 0, .{ .x = 0, .y = 1.5 });
+        _ = set.update(0) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        try expectOrigin(.{ 0, 1.5 }, try set.boneTransform(rig, ConstraintFixture.hand));
+        if (!failing.has_induced_failure) break;
+    }
 }

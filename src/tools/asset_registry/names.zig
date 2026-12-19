@@ -1,7 +1,7 @@
 //! `names`: the generated `asset_names.zig` — every registry asset as a kind-typed handle, every
 //! atlas's sprites and animations as indices, every scene's named entities as uuids and every
 //! prefab's as `asset.PrefabEntity`, each scene's collections as arrays, each animator's
-//! parameters typed by kind, each rig's bones, slots and attachments and each rig clip's events —
+//! parameters typed by kind, each rig's bones, slots, attachments and constraints and each rig clip's events —
 //! which an app `@import`s so a renamed or removed asset, sprite, entity, parameter or part breaks its
 //! build. A rig clip is checked against its rig here, where the registry's uuids are.
 //!
@@ -139,7 +139,8 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                     .draw_order => return fail("rig clip '{s}' ({s}) has a draw order that does not name each slot of its rig '{s}' once: '{s}'", .{ entry.name, path, rig_entry.name, mismatch.name }),
                     .deform_not_mesh => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}', which its rig '{s}' draws as a quad, not a mesh", .{ entry.name, path, mismatch.name, rig_entry.name }),
                     .deform_miscounted => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}' by offsets that are not one per vertex of its mesh in its rig '{s}'", .{ entry.name, path, mismatch.name, rig_entry.name }),
-                    .bone, .slot, .attachment => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
+                    .constraint_key_mismatched => return fail("rig clip '{s}' ({s}) keys the constraint '{s}' with a value its kind in its rig '{s}' lacks: a transform constraint's are rotate, translate, scale and shear, an ik constraint's mix and bend", .{ entry.name, path, mismatch.name, rig_entry.name }),
+                    .bone, .slot, .attachment, .constraint => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
                 };
                 try renderRigEvents(ctx.allocator, writer, entry.name, entry.uuid.as(asset.RigClipHandle), clip);
             },
@@ -350,9 +351,9 @@ fn renderParameters(
     return null;
 }
 
-/// Three namespaces per rig — its bones, its slots and its attachments, each an id carrying the rig
-/// and the part's index in the file — so code reaches a hand or swaps a sword by a name the build
-/// checks:
+/// Four namespaces per rig — its bones, its slots, its attachments and its constraints, each an id
+/// carrying the rig and the part's index in the file — so code reaches a hand, swaps a sword or sets
+/// where a foot reaches by a name the build checks:
 ///
 ///     pub const hero_bones = struct { pub const arm_r: asset.RigBone = .{ .rig = .fromInt(0x…), .index = 2 }; };
 ///
@@ -368,6 +369,7 @@ fn renderRigParts(
         .{ "bones", "RigBone", "bones" },
         .{ "slots", "RigSlot", "slots" },
         .{ "attachments", "RigAttachment", "attachments (its parts)" },
+        .{ "constraints", "RigConstraint", "constraints" },
     }) |list| {
         try writer.print("/// The " ++ list[2] ++ " of the rig `{s}`, in the order its file lists them.\n", .{name});
         try writer.writeAll("pub const ");
@@ -672,16 +674,17 @@ test "an animator's parameters become ids typed by kind, carrying the animator, 
     try std.testing.expectEqualStrings("", refused.written());
 }
 
-test "a rig's bones, slots and attachments become ids carrying the rig, quoted where they are not identifiers" {
+test "a rig's bones, slots, attachments and constraints become ids carrying the rig, quoted where they are not identifiers" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     const rig = try asset.Rig.parse(arena.allocator(),
-        \\{"format": "egg9.rig", "version": 1, "bones": [{"name": "root"}, {"name": "arm r", "parent": "root"}],
+        \\{"format": "egg9.rig", "version": 3, "bones": [{"name": "root"}, {"name": "arm r", "parent": "root"}],
         \\ "slots": [{"name": "hand", "bone": "arm r", "attachment": "sword"}],
         \\ "attachments": [{"name": "shield", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "shield"},
-        \\                 {"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"}]}
+        \\                 {"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"}],
+        \\ "constraints": [{"name": "reach", "ik": {"bones": ["arm r"]}}, {"name": "follow", "transform": {"bone": "arm r", "target": "root", "rotate": 1}}]}
     );
     try renderRigParts(std.testing.allocator, &out.writer, "hero", .fromInt(0x99999999999949998999999999999999), rig);
     try std.testing.expectEqualStrings(
@@ -698,6 +701,11 @@ test "a rig's bones, slots and attachments become ids carrying the rig, quoted w
         \\pub const hero_attachments = struct {
         \\    pub const shield: asset.RigAttachment = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 0 };
         \\    pub const sword: asset.RigAttachment = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 1 };
+        \\};
+        \\/// The constraints of the rig `hero`, in the order its file lists them.
+        \\pub const hero_constraints = struct {
+        \\    pub const reach: asset.RigConstraint = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 0 };
+        \\    pub const follow: asset.RigConstraint = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 1 };
         \\};
         \\
     , out.written());

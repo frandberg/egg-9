@@ -297,23 +297,48 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     - **What a weight or a skin names is checked in the rig** (`validate`); what a deform names — a
       mesh of the rig, with as many vertices as it has offsets — is `checkAgainst`'s, as every name a
       clip holds is.
-  - **Versions grow by what they add**: a rig and a clip at version 2 are read from version 1
+  - **A rig may hold constraints** (`Rig.Constraint`, applied in file order after clips and the game
+    have posed the bones): a `transform` constraint eases a bone toward another's transform, channel by
+    channel by its mixes, in local or world space — a helper bone keeping a skinned joint from
+    pinching — and an `ik` constraint turns one bone, or a parent and its direct child, so the chain's
+    end reaches a target bone or one the game sets — a planted foot, a two-handed grip. Spine's,
+    DragonBones' and Godot's shape. A clip eases their mixes (`RigClip.ConstraintTrack`), each key's
+    values in place of the constraint's own rather than relative to them, since a mix is a weight, not
+    a pose.
+    - **A struct with two optional kinds, exactly one present** (`Constraint.transform`, `.ik`;
+      `kind()`), not a JSON union: the name sits beside the kind, as every other list's does, and the
+      file reads as an artist's tool writes it. Neither or both is `RigConstraintKindInvalid`.
+    - **The order is checked in the file, not left to a sort at run time**: a constraint reads the
+      bones as those before it left them, so one whose target — or a bone above it — a later
+      constraint moves is refused (`RigConstraintOrderInvalid`), as is one whose target is a bone it
+      moves or under one (`RigConstraintCycle`, a transform's bone its own target included). An order
+      the runtime worked out would make which constraint wins something no file says.
+    - **A world-space transform constraint moves only a bone inheriting `normal`**
+      (`RigConstraintInheritUnsupported`): its local is set from its parent's world so it lands
+      where the constraint says, which a bone ignoring part of its parent cannot be made to.
+    - **What a constraint track keys is checked against the rig's constraint**: one the rig lacks, and
+      a key naming a value of the other kind — a transform constraint keyed with `mix` or `bend`, an ik
+      constraint with a transform's mixes — are `checkAgainst`'s (`Mismatch.What.constraint`,
+      `constraint_key_mismatched`); a track keyed twice and a mix outside 0 to 1 are the clip's own
+      (`validate`).
+  - **Versions grow by what they add**: a rig and a clip at version 3 are read from version 1
     (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without meshes or
-    deforms. The version is bumped so that a reader of version 1 refuses a file that may hold them by
-    its version, not by an unknown field; a file of version 1 that holds them anyway is read, since
-    nothing it means changes.
-  - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot and
-    attachment it names is its rig's, each draw order names each slot once, and each deform names a
-    mesh of as many vertices as its offsets), which the format
+    deforms, and either a version-3 one without constraints or constraint tracks. The version is
+    bumped so that a reader of an older version refuses a file that may hold them by its version, not
+    by an unknown field; an older file that holds them anyway is read, since nothing it means changes.
+  - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,
+    attachment and constraint it names is its rig's, each draw order names each slot once, each
+    deform names a mesh of as many vertices as its offsets, and each constraint key names its kind's
+    values), which the format
     alone cannot: it needs the rig the uuid names, and the build never handles a uuid, so it is
     `asset_registry names`' (`src/tools/asset_registry/CLAUDE.md`), which already reads both files to
     name their parts. A clip naming no registered rig, or an asset of another kind, fails the step the
     same way. What neither checks is that a part's sprite exists in its atlas — that needs the atlas's
     layout, which is for whatever draws the rig to read.
-  - **The ids are this module's** (`handle.zig`): `RigBone`, `RigSlot` and `RigAttachment`, each the
-    rig's handle and an index into its list, and `RigEvent`, the clip's handle and an index into its
-    event names each once (`RigClip.listEventNames`) — what the generated `<rig>_bones`,
-    `<rig>_slots`, `<rig>_attachments` and `<clip>_events` hold, as `BoolParameter` is what
+  - **The ids are this module's** (`handle.zig`): `RigBone`, `RigSlot`, `RigAttachment` and
+    `RigConstraint`, each the rig's handle and an index into its list, and `RigEvent`, the clip's
+    handle and an index into its event names each once (`RigClip.listEventNames`) — what the generated
+    `<rig>_bones`, `<rig>_slots`, `<rig>_attachments`, `<rig>_constraints` and `<clip>_events` hold, as `BoolParameter` is what
     `<animator>_parameters` holds. A `u16`, not the animator's `u8`: a rig carrying several skins'
     parts can have more than 256 of them.
 

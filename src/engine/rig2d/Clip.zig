@@ -1,5 +1,5 @@
-//! A rig clip as it plays on one skeleton: its tracks by bone and slot index, its draw orders as slot
-//! indices and its events as ids — resolved once from the clip file (`asset.RigClip`), a copy of which
+//! A rig clip as it plays on one skeleton: its tracks by bone, slot and constraint index, its draw
+//! orders as slot indices and its events as ids — resolved once from the clip file (`asset.RigClip`), a copy of which
 //! it owns, as a skeleton owns its rig's.
 //!
 //! **Sampling is pure**: a time in, a value out, nothing kept — so a pose sampled twice at one time is
@@ -49,6 +49,34 @@ pub const DeformSample = struct {
     }
 };
 
+/// A constraint's mixes over time, each value a track of the keys that name it (`RigClip.ConstraintKey`),
+/// in their order: a key leaving a value out is no key of that value's track, so the value eases from the
+/// key before that names it to the one after. A value no key names is not touched.
+pub const ConstraintTracks = struct {
+    /// An index into the skeleton's constraints.
+    constraint: u16,
+    mix: []MixKey,
+    rotate: []MixKey,
+    translate: []MixKey,
+    scale: []MixKey,
+    shear: []MixKey,
+    bend: []BendKey,
+};
+
+/// A mix at a time, eased toward the next key of its track.
+pub const MixKey = struct {
+    time: f32,
+    value: f32,
+    ease: RigClip.Ease,
+    curve: RigClip.Curve,
+};
+
+/// An ik chain's bend from a time until the next key of its track.
+pub const BendKey = struct {
+    time: f32,
+    bend: asset.Rig.Constraint.Bend,
+};
+
 pub const DrawOrder = struct {
     time: f32,
     /// Slot indices, first behind.
@@ -67,22 +95,26 @@ arena: std.heap.ArenaAllocator,
 duration: f32,
 bones: []BoneTracks,
 slots: []SlotTracks,
+constraints: []ConstraintTracks,
 draw_orders: []DrawOrder,
 events: []Event,
 
-/// What `init` fails with: what the clip names that the skeleton's rig lacks, and a deform its rig's
-/// part cannot take — logged by the caller, who knows the clip's name — and out of memory.
-pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigClipDeformMismatched };
+/// What `init` fails with: what the clip names that the skeleton's rig lacks, a deform its rig's part
+/// cannot take and a constraint keyed with the other kind's values — logged by the caller, who knows the
+/// clip's name — and out of memory.
+pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigClipDeformMismatched, RigClipConstraintKeyMismatched };
 
-/// `file` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot or an
-/// attachment the skeleton's rig lacks, or a draw order not of its slots;
+/// `file` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot, an
+/// attachment or a constraint the skeleton's rig lacks, or a draw order not of its slots;
 /// `error.RigClipDeformMismatched` when it deforms a part that is no mesh, or by offsets not one per
-/// vertex of its mesh (`RigClip.checkAgainst` says which).
+/// vertex of its mesh; `error.RigClipConstraintKeyMismatched` when it keys a transform constraint with
+/// `mix` or `bend`, or an ik constraint with a transform's mixes (`RigClip.checkAgainst` says which).
 pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *const RigClip) InitError!Clip {
     const rig = &skeleton.rig;
     if (file.checkAgainst(rig.*)) |mismatch| return switch (mismatch.what) {
-        .bone, .slot, .attachment, .draw_order => error.RigClipNameMissing,
+        .bone, .slot, .attachment, .draw_order, .constraint => error.RigClipNameMissing,
         .deform_not_mesh, .deform_miscounted => error.RigClipDeformMismatched,
+        .constraint_key_mismatched => error.RigClipConstraintKeyMismatched,
     };
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
@@ -105,6 +137,30 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *cons
         made.* = .{ .slot = @intCast(rig.findSlot(tracks.slot).?), .color = tracks.color, .attachment_times = times, .attachments = attachments, .deforms = deforms };
     }
 
+    const constraints = try arena.alloc(ConstraintTracks, clip.constraints.len);
+    for (clip.constraints, constraints) |track, *made| {
+        made.constraint = @intCast(rig.findConstraint(track.constraint).?);
+        inline for (.{ "mix", "rotate", "translate", "scale", "shear" }) |name| {
+            var count: usize = 0;
+            for (track.keys) |key| count += @intFromBool(@field(key, name) != null);
+            const keys = try arena.alloc(MixKey, count);
+            var index: usize = 0;
+            for (track.keys) |key| if (@field(key, name)) |value| {
+                keys[index] = .{ .time = key.time, .value = value, .ease = key.ease, .curve = key.curve };
+                index += 1;
+            };
+            @field(made, name) = keys;
+        }
+        var count: usize = 0;
+        for (track.keys) |key| count += @intFromBool(key.bend != null);
+        made.bend = try arena.alloc(BendKey, count);
+        var index: usize = 0;
+        for (track.keys) |key| if (key.bend) |bend| {
+            made.bend[index] = .{ .time = key.time, .bend = bend };
+            index += 1;
+        };
+    }
+
     const draw_orders = try arena.alloc(DrawOrder, clip.draw_order.len);
     for (clip.draw_order, draw_orders) |key, *made| {
         const order = try arena.alloc(u16, key.order.len);
@@ -120,7 +176,7 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *cons
         } else unreachable; // every event's name is listed
         made.* = .{ .time = key.time, .id = @intCast(id) };
     }
-    return .{ .arena = arena_state, .duration = clip.duration, .bones = bones, .slots = slots, .draw_orders = draw_orders, .events = events };
+    return .{ .arena = arena_state, .duration = clip.duration, .bones = bones, .slots = slots, .constraints = constraints, .draw_orders = draw_orders, .events = events };
 }
 
 pub fn deinit(self: *Clip) void {
@@ -192,6 +248,20 @@ pub fn sampleColor(keys: []const RigClip.ColorKey, time: f32) ?math.Color {
     return .{ .r = mixed[0], .g = mixed[1], .b = mixed[2], .a = mixed[3] };
 }
 
+/// A constraint's mix track at `time`; `null` before its first key, or with none.
+pub fn sampleMix(keys: []const MixKey, time: f32) ?f32 {
+    const span = findSpan(MixKey, keys, time) orelse return null;
+    const from = keys[span.index];
+    if (span.fraction == 0) return from.value;
+    return from.value + (keys[span.index + 1].value - from.value) * ease(from, span.fraction);
+}
+
+/// An ik chain's bend at `time`, which steps; `null` before its first key, or with none.
+pub fn sampleBend(keys: []const BendKey, time: f32) ?asset.Rig.Constraint.Bend {
+    const span = findSpan(BendKey, keys, time) orelse return null;
+    return keys[span.index].bend;
+}
+
 /// A deform's offsets at `time`; `null` before its first key, or with none.
 pub fn sampleDeform(keys: []const RigClip.DeformKey, time: f32) ?DeformSample {
     const span = findSpan(RigClip.DeformKey, keys, time) orelse return null;
@@ -227,7 +297,15 @@ pub fn findEvents(self: Clip, from: f32, to: f32, through_end: bool, context: an
     }
 }
 
-const testing = struct {
+/// Clips for tests.
+pub const testing = struct {
+    /// A clip of `Skeleton.testing.constraint_rig_json` keying both its constraints.
+    pub const constraint_clip_json =
+        \\{"format": "egg9.rig_clip", "version": 3, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "constraints": [{"constraint": "follow", "keys": [{"time": 0.5, "rotate": 0.8}]},
+        \\                 {"constraint": "reach", "keys": [{"time": 0, "mix": 0, "ease": "in_quad"}, {"time": 0.5, "bend": "negative"}, {"time": 1, "mix": 1}]}]}
+    ;
+
     const clip_json =
         \\{"format": "egg9.rig_clip", "version": 1, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
         \\ "bones": [{"bone": "arm", "rotate": [{"time": 0, "angle": 0}, {"time": 0.5, "angle": 90, "ease": "stepped"}, {"time": 0.75, "angle": 0}],
@@ -373,4 +451,68 @@ test "attachments and draw orders step, and events are found once each within a 
     clip.findEvents(0.9, 1, true, collect, Collect.add);
     try std.testing.expectEqual(@as(usize, 3), found.items.len);
     try std.testing.expectEqual(@as(f32, 1), found.items[2].time);
+}
+
+test "a constraint track resolves to its constraint's index, each value a track of the keys naming it" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.constraint_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    const file = try RigClip.parse(arena.allocator(), testing.constraint_clip_json);
+    var clip = try init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit();
+    // `follow` is the rig's second constraint, `reach` its first.
+    try std.testing.expectEqual(@as(u16, 1), clip.constraints[0].constraint);
+    try std.testing.expectEqual(@as(u16, 0), clip.constraints[1].constraint);
+    const reach = clip.constraints[1];
+    // The key at 0.5 names no mix: the mix eases from 0 to 1 over the whole second, in-quad — a quarter
+    // of the way at half time, a sixteenth at a quarter.
+    try std.testing.expectEqual(@as(usize, 2), reach.mix.len);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), sampleMix(reach.mix, 0.5).?, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.0625), sampleMix(reach.mix, 0.25).?, 1e-6);
+    try std.testing.expectEqual(@as(?f32, 1), sampleMix(reach.mix, 1));
+    // The bend steps from the one key naming it, nothing before it.
+    try std.testing.expectEqual(@as(?asset.Rig.Constraint.Bend, null), sampleBend(reach.bend, 0.4));
+    try std.testing.expectEqual(@as(?asset.Rig.Constraint.Bend, .negative), sampleBend(reach.bend, 0.5));
+    try std.testing.expectEqual(@as(usize, 0), reach.rotate.len);
+    const follow = clip.constraints[0];
+    try std.testing.expectEqual(@as(?f32, null), sampleMix(follow.rotate, 0.25));
+    try std.testing.expectEqual(@as(?f32, 0.8), sampleMix(follow.rotate, 0.75));
+    try std.testing.expectEqual(@as(usize, 0), follow.mix.len);
+}
+
+test "a clip keying a constraint its rig lacks, or with the other kind's values, is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.constraint_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 3, \"rig\": \"00000000-0000-4000-8000-0000000000a1\", \"duration\": 1, \"constraints\": ";
+    const missing = try RigClip.parse(arena.allocator(), head ++ "[{\"constraint\": \"grip\", \"keys\": [{\"time\": 0, \"mix\": 1}]}]}");
+    try std.testing.expectError(error.RigClipNameMissing, init(std.testing.allocator, &skeleton, &missing));
+    // `reach` is an ik constraint, which has no rotate mix; `follow` a transform one, which has no bend.
+    const rotated = try RigClip.parse(arena.allocator(), head ++ "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"rotate\": 1}]}]}");
+    try std.testing.expectError(error.RigClipConstraintKeyMismatched, init(std.testing.allocator, &skeleton, &rotated));
+    const bent = try RigClip.parse(arena.allocator(), head ++ "[{\"constraint\": \"follow\", \"keys\": [{\"time\": 0, \"bend\": \"negative\"}]}]}");
+    try std.testing.expectError(error.RigClipConstraintKeyMismatched, init(std.testing.allocator, &skeleton, &bent));
+}
+
+test "a clip of constraint tracks resolving runs out of memory at every allocation, leaving nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.constraint_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    const file = try RigClip.parse(arena.allocator(), testing.constraint_clip_json);
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var clip = init(failing.allocator(), &skeleton, &file) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        clip.deinit();
+        if (!failing.has_induced_failure) break;
+    }
 }

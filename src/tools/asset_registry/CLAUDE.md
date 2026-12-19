@@ -40,14 +40,16 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   transitions, which are `engine.animation`'s. A name two parameters share fails the step. Output
   and refusal pinned by a test.
 - **And each rig's parts and each rig clip's events** (`<rig>_bones`, `<rig>_slots`,
-  `<rig>_attachments`, `renderRigParts`; `<clip>_events`, `renderRigEvents`), from `--rig`/`--rig-source`
-  and `--rig-clip`/`--rig-clip-source` pairs: an `asset.RigBone`, `RigSlot` or `RigAttachment` per
-  part, the rig's handle and its index in the file, and an `asset.RigEvent` per event name, each once
-  in the order it first appears. **A clip is checked against its rig here**, since this is where the
-  registry's uuids are and the build has none (`build/CLAUDE.md`): the rig its file names found by
-  uuid (`findClipRig`), and `RigClip.checkAgainst` run on the two — a clip naming no registered asset,
-  an asset of another kind, or a bone, slot or attachment its rig lacks fails the step, naming the
-  clip, the rig and the name. Output pinned by tests, and the rig's lookup.
+  `<rig>_attachments`, `<rig>_constraints`, `renderRigParts`; `<clip>_events`, `renderRigEvents`), from
+  `--rig`/`--rig-source` and `--rig-clip`/`--rig-clip-source` pairs: an `asset.RigBone`, `RigSlot`,
+  `RigAttachment` or `RigConstraint` per part, the rig's handle and its index in the file, and an
+  `asset.RigEvent` per event name, each once in the order it first appears. **A clip is checked
+  against its rig here**, since this is where the registry's uuids are and the build has none
+  (`build/CLAUDE.md`): the rig its file names found by uuid (`findClipRig`), and
+  `RigClip.checkAgainst` run on the two — a clip naming no registered asset, an asset of another
+  kind, a bone, slot, attachment or constraint its rig lacks, or a constraint keyed with a value of
+  the other kind fails the step, naming the clip, the rig and the name. Output pinned by tests, and
+  the rig's lookup.
 - **And each prefab's named entities** (`<prefab>_entities`, `renderEntityNames`), from
   `--prefab`/`--prefab-source` pairs, so renaming one breaks the build as retagging an entity of a
   scene does. **Typed apart from a scene's

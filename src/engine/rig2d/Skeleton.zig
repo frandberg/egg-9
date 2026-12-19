@@ -12,6 +12,9 @@
 //! by a clip's offsets there (`Pose.deforms`), then by its bones: the slot's bone and the part's
 //! placement, as a quad, or each bone it is weighted to, by how far that bone has moved from its rest
 //! (`Skin`) — linear blend skinning (`placeMesh`).
+//!
+//! **A constraint moves bones toward where another says** (`Constraint`), resolved here by index in the
+//! rig's order — the order they are applied in (`constraints.zig`) — with the mixes a pose starts from.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -106,6 +109,55 @@ pub const Influence = struct {
     weight: f32 = 0,
 };
 
+/// How much of what a constraint says is applied, at the rig's rest (`Constraint.mixes`) and as a pose
+/// holds it (`Pose.mixes`): a transform constraint reads `rotate`, `translate`, `scale` and `shear`, an
+/// ik constraint `mix` and `bend`. Each mix from 0 (none of it) to 1 (all of it).
+pub const Mixes = struct {
+    rotate: f32 = 0,
+    translate: f32 = 0,
+    scale: f32 = 0,
+    shear: f32 = 0,
+    mix: f32 = 1,
+    bend: asset.Rig.Constraint.Bend = .positive,
+};
+
+/// A constraint of the rig by index (`asset.Rig.Constraint`).
+pub const Constraint = struct {
+    /// Its mixes at rest, the rig file's.
+    mixes: Mixes,
+    /// The first bone it moves: once it has moved them, every bone from it on is placed again, which
+    /// reaches everything under what it moves, since a bone's parent comes before it.
+    first_moved: u16,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        transform: Transform,
+        ik: Ik,
+    };
+
+    /// A bone eased toward another's transform (`asset.Rig.Constraint.Transform`).
+    pub const Transform = struct {
+        bone: u16,
+        target: u16,
+        space: asset.Rig.Constraint.Space,
+        offset: asset.Rig.Constraint.Offset,
+    };
+
+    /// One bone turned toward a target, or a parent and its direct child bent to reach it
+    /// (`asset.Rig.Constraint.Ik`).
+    pub const Ik = struct {
+        /// The chain's first bone: the one bone, or the parent.
+        parent: u16,
+        /// A two-bone chain's second, a direct child of `parent`.
+        child: ?u16,
+        /// The bone it reaches for; none reaches only a target the game sets.
+        target: ?u16,
+        stretch: bool,
+        /// In the rig's pixels.
+        softness: f32,
+    };
+};
+
 /// What everything here is in, the rig's copy included.
 arena: std.heap.ArenaAllocator,
 /// The rig file, its own copy.
@@ -113,6 +165,8 @@ rig: asset.Rig,
 bones: []Bone,
 slots: []Slot,
 attachments: []Attachment,
+/// In the rig's order, the order they are applied in.
+constraints: []Constraint,
 /// World units a pixel of the rig is: what its placement is scaled by.
 scale: f32,
 /// Each bone's matrix in the rig's space at rest, and its inverse: what a weighted mesh's vertices are
@@ -165,6 +219,7 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
         .bones = bones,
         .slots = &.{},
         .attachments = &.{},
+        .constraints = try arena.alloc(Constraint, rig.constraints.len),
         .scale = 1 / rig.pixels_per_unit,
         .rest_worlds = try arena.alloc(math.Mat4f, bones.len),
         .rest_inverses = try arena.alloc(math.Mat4f, bones.len),
@@ -205,6 +260,32 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
         }
     }
     skeleton.attachments = attachments;
+    for (rig.constraints, skeleton.constraints) |constraint, *made| made.* = switch (constraint.kind()) {
+        .transform => transform: {
+            const given = constraint.transform.?;
+            const bone: u16 = @intCast(rig.findBone(given.bone).?);
+            break :transform .{
+                .mixes = .{ .rotate = given.rotate, .translate = given.translate, .scale = given.scale, .shear = given.shear },
+                .first_moved = bone,
+                .kind = .{ .transform = .{ .bone = bone, .target = @intCast(rig.findBone(given.target).?), .space = given.space, .offset = given.offset } },
+            };
+        },
+        .ik => ik: {
+            const given = constraint.ik.?;
+            const parent: u16 = @intCast(rig.findBone(given.bones[0]).?);
+            break :ik .{
+                .mixes = .{ .mix = given.mix, .bend = given.bend },
+                .first_moved = parent,
+                .kind = .{ .ik = .{
+                    .parent = parent,
+                    .child = if (given.bones.len == 2) @intCast(rig.findBone(given.bones[1]).?) else null,
+                    .target = if (given.target) |target| @intCast(rig.findBone(target).?) else null,
+                    .stretch = given.stretch,
+                    .softness = given.softness,
+                } },
+            };
+        },
+    };
     skeleton.arena = arena_state;
     return skeleton;
 }
@@ -327,7 +408,7 @@ fn measureSegmentDistanceSquared(point: math.Vec2f, start: math.Vec2f, end: math
 }
 
 /// A 2D point through an affine matrix's x and y.
-fn placePoint(matrix: math.Mat4f, point: math.Vec2f) math.Vec2f {
+pub fn placePoint(matrix: math.Mat4f, point: math.Vec2f) math.Vec2f {
     return .{
         .x = matrix[0][0] * point.x + matrix[1][0] * point.y + matrix[3][0],
         .y = matrix[0][1] * point.x + matrix[1][1] * point.y + matrix[3][1],
@@ -336,7 +417,7 @@ fn placePoint(matrix: math.Mat4f, point: math.Vec2f) math.Vec2f {
 
 /// The inverse of a 2D affine matrix — its x and y axes and its move — or `null` when its axes span
 /// no area.
-fn invertAffine(matrix: math.Mat4f) ?math.Mat4f {
+pub fn invertAffine(matrix: math.Mat4f) ?math.Mat4f {
     const a = matrix[0][0];
     const b = matrix[0][1];
     const c = matrix[1][0];
@@ -392,8 +473,14 @@ pub fn deinit(self: *Skeleton) void {
 /// Each bone's matrix in the rig's space from `locals`, one per bone, into `worlds`: its parent's
 /// composed with its own, by what it inherits — in bone order, which puts every parent first.
 pub fn computeWorlds(self: Skeleton, locals: []const Local, worlds: []math.Mat4f) void {
+    self.computeWorldsFrom(locals, worlds, 0);
+}
+
+/// `computeWorlds` for the bones from `first` on, the ones before it left as `worlds` holds them: what
+/// places a bone again, and everything under it, once it has moved.
+pub fn computeWorldsFrom(self: Skeleton, locals: []const Local, worlds: []math.Mat4f, first: usize) void {
     std.debug.assert(locals.len == self.bones.len and worlds.len == self.bones.len);
-    for (self.bones, locals, worlds) |bone, local, *world| {
+    for (self.bones[first..], locals[first..], worlds[first..]) |bone, local, *world| {
         const own = local.mat4();
         const parent = if (bone.parent) |index| worlds[index] else {
             world.* = own;
@@ -405,7 +492,7 @@ pub fn computeWorlds(self: Skeleton, locals: []const Local, worlds: []math.Mat4f
 
 /// `own` under `parent`, taking of `parent` what `inherit` says. Its position is always placed by the
 /// whole of its parent.
-fn composeInherited(parent: math.Mat4f, own: math.Mat4f, inherit: asset.Rig.Inherit) math.Mat4f {
+pub fn composeInherited(parent: math.Mat4f, own: math.Mat4f, inherit: asset.Rig.Inherit) math.Mat4f {
     const whole = math.Matrix.mulMat(parent, own);
     if (inherit == .normal) return whole;
     var linear: math.Mat4f = math.Matrix.identity(4, f32);
@@ -469,6 +556,18 @@ pub const testing = struct {
         \\   "mesh": {"grid": {"columns": 2, "rows": 1}}}]}
     ;
     pub const mesh_sizes = [_][2]f32{ .{ 20, 20 }, .{ 20, 20 }, .{ 8, 4 } };
+
+    /// A chain of two bones ten pixels long along x from the origin — `upper`, then `lower` at its end —
+    /// with a hand at the chain's end, a goal at (10, 10), and a cap at the origin; an ik constraint
+    /// reaching the chain for the goal, then a world-space transform constraint easing the cap toward the
+    /// lower bone, at no mix. No parts.
+    pub const constraint_rig_json =
+        \\{"format": "egg9.rig", "version": 3, "pixels_per_unit": 10,
+        \\ "bones": [{"name": "root"}, {"name": "upper", "parent": "root", "length": 10}, {"name": "lower", "parent": "upper", "x": 10, "length": 10},
+        \\           {"name": "hand", "parent": "lower", "x": 10}, {"name": "goal", "parent": "root", "x": 10, "y": 10}, {"name": "cap", "parent": "root"}],
+        \\ "constraints": [{"name": "reach", "ik": {"bones": ["upper", "lower"], "target": "goal"}},
+        \\                 {"name": "follow", "transform": {"bone": "cap", "target": "lower", "space": "world", "offset": {"rotation": 5}}}]}
+    ;
 };
 
 fn expectPoint(expected: [2]f32, matrix: math.Mat4f, local: [2]f32) !void {
@@ -782,4 +881,68 @@ test "a skin keeps the four nearest bones, and a vertex where two bones meet is 
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), shared[0].weight, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), shared[1].weight, 1e-6);
     try std.testing.expect(shared[0].bone != shared[1].bone);
+}
+
+test "a rig's constraints are resolved by index in its order, with the mixes a pose starts from" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.constraint_rig_json);
+    var skeleton = try init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    try std.testing.expectEqual(@as(usize, 2), skeleton.constraints.len);
+    // The chain from `upper`, bone 1, to `lower`, bone 2, reaching for `goal`, bone 4, at the defaults.
+    const reach = skeleton.constraints[0];
+    try std.testing.expectEqual(Constraint.Kind{ .ik = .{ .parent = 1, .child = 2, .target = 4, .stretch = false, .softness = 0 } }, reach.kind);
+    try std.testing.expectEqual(@as(u16, 1), reach.first_moved);
+    try std.testing.expectEqual(@as(f32, 1), reach.mixes.mix);
+    try std.testing.expectEqual(asset.Rig.Constraint.Bend.positive, reach.mixes.bend);
+    // The cap, bone 5, toward `lower`, every mix 0.
+    const follow = skeleton.constraints[1];
+    try std.testing.expectEqual(@as(u16, 5), follow.kind.transform.bone);
+    try std.testing.expectEqual(@as(u16, 2), follow.kind.transform.target);
+    try std.testing.expectEqual(asset.Rig.Constraint.Space.world, follow.kind.transform.space);
+    try std.testing.expectEqual(@as(f32, 5), follow.kind.transform.offset.rotation);
+    try std.testing.expectEqual(@as(u16, 5), follow.first_moved);
+    try std.testing.expectEqual(Mixes{ .rotate = 0, .translate = 0, .scale = 0, .shear = 0 }, follow.mixes);
+
+    // A rig of a version before constraints has none.
+    const old = try asset.Rig.parse(arena.allocator(), testing.rig_json);
+    var old_skeleton = try init(std.testing.allocator, &old, &testing.sizes, null);
+    defer old_skeleton.deinit();
+    try std.testing.expectEqual(@as(usize, 0), old_skeleton.constraints.len);
+}
+
+test "a skeleton of constraints runs out of memory at every allocation, leaving nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.constraint_rig_json);
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var skeleton = init(failing.allocator(), &rig, &.{}, null) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        skeleton.deinit();
+        if (!failing.has_induced_failure) break;
+    }
+}
+
+test "the bones from one on are placed again, the ones before it left as they were" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.rig_json);
+    var skeleton = try init(std.testing.allocator, &rig, &testing.sizes, null);
+    defer skeleton.deinit();
+    var locals: [3]Local = .{ skeleton.bones[0].rest, skeleton.bones[1].rest, skeleton.bones[2].rest };
+    var worlds: [3]math.Mat4f = undefined;
+    skeleton.computeWorlds(&locals, &worlds);
+    // The root and the arm turned a quarter, placed again from the arm: the root's matrix is as it was,
+    // the arm turned at (10, 0), and the hand 5 up from it.
+    locals[0].rotation = 90;
+    locals[1].rotation = 90;
+    skeleton.computeWorldsFrom(&locals, &worlds, 1);
+    try expectPoint(.{ 1, 0 }, worlds[0], .{ 1, 0 });
+    try expectPoint(.{ 10, 0 }, worlds[1], .{ 0, 0 });
+    try expectPoint(.{ 10, 5 }, worlds[2], .{ 0, 0 });
 }

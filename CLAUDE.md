@@ -157,7 +157,14 @@ At the root:
     following its bones from their rest and blended between two, a deform's offsets mixed by an alpha
     onto the mesh it names, a mesh drawn as its vertices in the rig's frame, placed whole or not at all
     when out of memory, a vertex outside its sprite, a bone scaled to nothing and a sprite its atlas
-    lacks refused by name; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
+    lacks refused by name, its constraints derived by hand — a local transform eased channel by channel
+    the short way round, a world one landing a sheared bone under a turned parent and leaving it under a
+    parent of no size, a bone aimed under a turned parent by its mix, a two-bone chain reaching exactly
+    bent either way and off its parent's axis, straight or stretched past its reach, a softness easing
+    it never straight before the reach and with no jump, zero reach and zero length without NaN, the
+    order each reads, overrides before them, a game's target taken through the rig's placement and
+    cleared, mixes and a bend keyed by a clip, a clip keying a constraint's other kind refused by name,
+    out of memory everywhere it allocates; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
     face's two points solved together, a turning platform carrying what stands on it — bouncing — a box
     as high as a ball, across a tile seam as on a flat floor, the threshold the app's — `moveAndSlide`
@@ -1319,7 +1326,9 @@ live`).
   naming it, eased keys per bone and slot, deform keys and events, the build checking a clip against its
   rig; mesh parts skinned by up to four bones a vertex, weights given or worked out from a skin at rest,
   bent further by deform keys; played by `rig2d.RigSet` — looped or once, fitted to a duration, faded —
-  events reported per step, bones overridden, parts swapped or added by the game and their points read;
+  events reported per step, bones overridden, parts swapped or added by the game and their points read,
+  then transform and ik constraints applied in the rig's order, their mixes keyed by clips and an ik
+  target set by the game;
   drawn by `Renderer2D` as a figure of quads and triangles; a `rig` component in 2D scenes, driven
   through `World2D`'s rig calls by the ids the build generates.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `world2d/`): authored entities as
