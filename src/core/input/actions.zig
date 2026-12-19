@@ -247,11 +247,14 @@ pub fn Actions(comptime Action: type) type {
             }
         }
 
-        /// The pads the actions read: every one connected, or the player's.
-        fn pads(self: Self) []const Gamepad.Handle {
+        /// The pads the actions read: every one connected, or the player's, held in `one`.
+        fn pads(self: Self, one: *[1]Gamepad.Handle) []const Gamepad.Handle {
             return switch (self.devices) {
                 .every => self.input.gamepads(),
-                .player => |*player| if (player.gamepad) |*pad| pad[0..1] else &.{},
+                .player => |player| if (player.gamepad) |pad| {
+                    one[0] = pad;
+                    return one;
+                } else &.{},
             };
         }
 
@@ -270,7 +273,8 @@ pub fn Actions(comptime Action: type) type {
             const stick = directions.stick orelse return .{ .x = 0, .y = 0 };
             const axes = stick.axes();
             var furthest: math.Vec2f = .{ .x = 0, .y = 0 };
-            for (self.pads()) |handle| {
+            var one: [1]Gamepad.Handle = undefined;
+            for (self.pads(&one)) |handle| {
                 const pad = self.input.state.findPad(handle) orelse continue;
                 const values = switch (when) {
                     .now => pad.axes,
@@ -288,30 +292,33 @@ pub fn Actions(comptime Action: type) type {
         }
 
         fn isDown(self: Self, binding: Binding) bool {
+            var one: [1]Gamepad.Handle = undefined;
             return switch (binding) {
                 .keyboard => |key| self.readsKeyboardAndMouse() and self.input.isKeyDown(key),
                 .mouse_button => |button| self.readsKeyboardAndMouse() and self.input.isMouseButtonDown(button),
-                .gamepad_button => |button| for (self.pads()) |pad| {
+                .gamepad_button => |button| for (self.pads(&one)) |pad| {
                     if (self.input.isGamepadButtonDown(pad, button)) break true;
                 } else false,
             };
         }
 
         fn wentDown(self: Self, binding: Binding) bool {
+            var one: [1]Gamepad.Handle = undefined;
             return switch (binding) {
                 .keyboard => |key| self.readsKeyboardAndMouse() and self.input.wasKeyPressed(key),
                 .mouse_button => |button| self.readsKeyboardAndMouse() and self.input.wasMouseButtonPressed(button),
-                .gamepad_button => |button| for (self.pads()) |pad| {
+                .gamepad_button => |button| for (self.pads(&one)) |pad| {
                     if (self.input.wasGamepadButtonPressed(pad, button)) break true;
                 } else false,
             };
         }
 
         fn cameUp(self: Self, binding: Binding) bool {
+            var one: [1]Gamepad.Handle = undefined;
             return switch (binding) {
                 .keyboard => |key| self.readsKeyboardAndMouse() and self.input.wasKeyReleased(key),
                 .mouse_button => |button| self.readsKeyboardAndMouse() and self.input.wasMouseButtonReleased(button),
-                .gamepad_button => |button| for (self.pads()) |pad| {
+                .gamepad_button => |button| for (self.pads(&one)) |pad| {
                     if (self.input.wasGamepadButtonReleased(pad, button)) break true;
                 } else false,
             };
