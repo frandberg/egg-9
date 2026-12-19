@@ -449,6 +449,13 @@ compile error: each is an invariant a copied line silently violates.
   with undefined `__sanitizer_cov_*` symbols. A library is built once, uninstrumented, and linked as
   it is. A `root_module.addCSourceFile` beside tests compiles and passes `zig build test`; only the
   fuzz run fails.
+- **Generated files one module embeds have names of their own** (`shaders.zig`'s `Internal.compile`
+  and `make`: each shader's output named by its embed name and variant, `post_2d_frag.debug.spv`).
+  Under `zig build test --fuzz`, a test module embedding two generated files of one basename from
+  two cache directories — `post.frag.spv` of each renderer, or one shader's debug and release
+  variants — reads one of them for both, a different one each run, so `tests/shaders/committed.zig`
+  reports a scattered half of the committed shaders stale. Plain `zig build test` and
+  `--release=safe` read each, so only the fuzz run fails.
 - **The app's target and optimize mode come off `exe.root_module`, never from fields beside it.**
   A `target` on `App` or an `optimize` on `AssetInfo` would be a second copy of what the executable
   is built for, free to disagree — shaders compiled `--debug` against a `ReleaseFast` binary. Read
