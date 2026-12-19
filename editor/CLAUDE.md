@@ -17,8 +17,8 @@ the ImGui integration's rules.
 ## An app, in parts
 
 - **The editor is an app like any other** (`application`, `src/application/CLAUDE.md`). It declares
-  one canvas, `.main`, which its UI draws to, the device, audio — which it makes no sound with of its
-  own, and lends the game it plays a bus of — `on_close = .ask` and `reload_assets`; its program
+  one canvas, `.main`, which its UI draws to, the device, audio — which it lends the game it plays a bus
+  of, and previews a sound through on a bus of its own — `on_close = .ask` and `reload_assets`; its program
   (`root.zig`) makes that canvas a 1280×800 window, "egg-9 Editor", and the runtime makes the
   window and its surface, and its mixer and output. It plays its game the way the runtime runs one — as an app it hosts
   (`play/`, below). It owns one `Renderer2D` of its own, which draws the edit view into the viewport's
@@ -47,7 +47,8 @@ the ImGui integration's rules.
     projects made and others opened, each a `zig build` it watches (below);
   - `panels/` — the `Hierarchy` tree, the `Inspector` with its widgets, the `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (which rows are closed and a rename under way; the
-    sprite filter; the log's lines and its debug toggle; the unregistered files and the form);
+    sprite filter; the log's lines and its debug toggle; the unregistered files, the form and the sound
+    previewed);
   - `ui/` — the UI over every part, and so the only code that takes `*Application`: `Commands`, every
     action the editor offers with its state each frame (below); `Palette`, the command palette;
     `menus.zig`, the menu, the toolbar, the status bar and the confirm dialog, drawn from the commands;
@@ -72,7 +73,7 @@ the ImGui integration's rules.
   hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
   `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`, and `GameLibraries` — the one loaded and those a play still runs on), `project/`
   (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `inspector2d` and `inspector3d`, what it shows of one kind alone; `game_components`, a 2D entity's own game components drawn by the game's description of them; `ScenePanel`, what it shows with nothing selected; `MetaDataForm`, the registration
-  form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
+  form; `SoundPreview`, a sound heard from the Assets panel; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
   and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
   `AnimatorEdits`, `ServedScene` and `SourceAssets` alike); `settings/` — what the editor remembers between runs:
@@ -327,7 +328,8 @@ play stopped first drops it with a warning.
     `onUpdate`, playing or not) — one kept at most, since only an output that stopped calling keeps the
     queue full across two plays' ends, and then nothing is heard.
   - **The game's listener is its bus's** (`setListener` places the view's root's), so a placed voice
-    of the game's is heard from the game's camera, and the editor's own sounds keep the editor's.
+    of the game's is heard from the game's camera, and the editor's own sounds — a preview — keep the
+    editor's.
   - **A code reload keeps its voices**: the mixer is the editor's, not the library's, so a swap
     (`swap`) leaves the bus and what plays under it alone.
 - **Stop is `onDeinit`.** Ownership is explicit and nothing is global, so there is no state to reset by
@@ -699,6 +701,17 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   the editor's `AssetSet`, so the editor holds one reference per atlas and texture it has shown. A
   texture that cannot be loaded — not built yet, or not decodable — says why and is tried again only
   once the assets reload (`AssetBrowser.loadTexture`), as a refused backdrop is.
+  - **A sound is heard from its row** (`panels/SoundPreview.zig`): a Play button before its name plays it
+    once through the editor's own mixer — Stop while it plays — loaded through the editor's `AssetSet`,
+    as a texture shown is, so the editor holds a reference to each sound it has played. One plays at a
+    time. It plays on a bus of the preview's under the mixer's root, made the first time something
+    plays, never the bus a played game is lent: pausing or stopping the game, which pauses or
+    destroys that bus, leaves a preview playing, and closing the project destroys the preview's bus
+    with the panel. A press that cannot play or stop — a sound not built yet, the mixer's queue full —
+    says why under its row until one succeeds; out of memory fails the frame, as anywhere. **Headless,
+    or with no output device, it plays silently**, ending when it would, through the runtime's silent
+    output (`src/runtime/CLAUDE.md`); a device that stops calling mid-run holds it, showing Stop until
+    it is stopped (`src/mixer/CLAUDE.md`).
   - **Its assets are dragged, not clicked into place**: a sprite, a texture, a tilemap, a prefab or a
     font dropped on the viewport becomes an entity under the cursor — a texture, a sprite of the whole
     texture — (snapped to the grid while snapping is on), named
