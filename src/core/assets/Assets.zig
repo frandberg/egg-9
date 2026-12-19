@@ -376,8 +376,7 @@ pub const VTab = struct {
     loadMeshTriangles: *const fn (*anyopaque, asset.MeshHandle) Error!void,
     meshTriangles: *const fn (*anyopaque, asset.MeshHandle) ?MeshTriangles,
     unloadMeshTriangles: *const fn (*anyopaque, asset.MeshHandle) void,
-    /// Without audio the implementation fills these with a function failing `error.AssetNeedsAudio` and
-    /// one returning `null`.
+    /// Without audio, `loadSound` fails with `error.AssetNeedsAudio` and `sound` returns `null`.
     loadSound: *const fn (*anyopaque, asset.SoundHandle) Error!void,
     sound: *const fn (*anyopaque, asset.SoundHandle) ?Sound,
     loadShader: *const fn (*anyopaque, asset.ShaderHandle) Error!void,

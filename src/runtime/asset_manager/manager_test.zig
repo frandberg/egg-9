@@ -766,7 +766,7 @@ test "a sound is made in the mixer on load, counted, and destroyed with its last
     try testing.expectEqual(std.Io.Duration.fromMilliseconds(100), made.duration);
 
     // The mixer plays the file's frames: every sample half of full scale, an unplaced mono voice at its
-    // centre by the equal-power law, √½ to each side.
+    // center by the equal-power law, √½ to each side.
     const voice = try audio.play(.{ .sound = made.handle, .looping = true });
     try testing.expectApproxEqAbs(0.5 * @sqrt(0.5), renderLastLeft(&mixer), 1e-4);
 

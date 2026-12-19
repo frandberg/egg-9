@@ -251,7 +251,7 @@ test "the pipeline's baked sounds load through the real manager into a real mixe
     try testing.expectEqual(1, blip.channels);
     try testing.expectEqual(1000 * std.time.ns_per_s / 22_050, blip.duration.toNanoseconds());
     // `tone.ogg`: 4410 stereo frames at 44.1 kHz of a sine at 12000 of full scale, the right channel the
-    // left's negative — kept apart by the mixer, which plays a stereo voice at its centre as it is.
+    // left's negative — kept apart by the mixer, which plays a stereo voice at its center as it is.
     const tone_handle: asset.SoundHandle = .fromInt(0xd07c3a51_2e8b_4c94_a6f1_58b9e0c2d4a3);
     const tone = try set.loadSound(tone_handle);
     try testing.expectEqual(2, tone.channels);
