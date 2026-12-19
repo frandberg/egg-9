@@ -1377,6 +1377,12 @@ decision changes it.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
+- **`zig build test --fuzz --release=safe` fails `tests/shaders/committed.zig` on the MSL alone**:
+  every committed `.metal` differs from what the build converts by its debug names — `out_texcoord`
+  becomes `m_24`, `uv` becomes `_22` — while the SPIR-V matches, and plain `zig build test` and
+  `zig build test --release=safe` pass. So the SPIRV-Cross converter, built from source as a build
+  tool, drops the SPIR-V's names when a fuzz build compiles it. Not looked into: why the fuzz build
+  changes how the converter is compiled, and whether a fuzz run should build the tools at all.
 - **Two of `GameLibrary`'s refusals have no test**: a library that is no game library
   (`error.GameLibraryUnrecognized`) and one built with another fingerprint (`error.FingerprintMismatch`).
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
