@@ -61,6 +61,7 @@ test "a scene breaking a scene's rules is refused by name: an entity untagged, o
     try testing.expectError(error.EntityUntagged, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.demo));
     try testing.expectError(error.EntityUntransformed, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.nowhere));
     try testing.expectError(error.ScreenEntityNotDrawable, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.lit_hud));
+    try testing.expectError(error.SourceVolumeOutOfRange, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.shrill));
     // Logged at `.warn`, as bad input: a 3D scene is a file a 2D load is handed by mistake.
     try testing.expectError(error.SceneOfAnotherKind, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.deep));
 }

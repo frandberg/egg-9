@@ -1463,6 +1463,11 @@ how distance is heard (`core.Audio.Voice.Spatial`), placed by its entity's world
 - **A source's sound is resolved when it plays** (`play` through the `AssetSet` it was added through),
   so a reload that replaced the sound — stopping the voice playing the old one — plays the new one the
   next time; a world rebuilt on `revision` starts its autoplayed sources again.
+- **What a source says is held to the mixer's bounds by both scenes' loads** (`Source.check`: its
+  volume, its pitch, its spatial range), each refused by name with the entity, as a turn that is no
+  turn is: a value no voice takes is the file's fault, found when the scene is read rather than when
+  its entity spawns. A 3D document refuses to save one, as it refuses whatever its load would; a 2D
+  document saves its scene as its load's other rules leave it.
 - **A world given no audio ignores its sources**: no instance, no sound loaded. Not an error: a scene
   authored with sound plays silent where nothing hears it — a tool, a test, an app that declares none.
 - Tested in a real mixer rendered with no output (`tests/audio/sources.zig`, crossing the engine, the

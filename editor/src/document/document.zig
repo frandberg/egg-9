@@ -1765,6 +1765,11 @@ test "a 3D save refuses what a 3D scene's load would, keeping the file and the e
                 doc.scene.settings.camera = Scene3DFixture.ground;
             }
         }.edit },
+        .{ .name = "SourceVolumeOutOfRange", .edit = struct {
+            fn edit(doc: *Document3D) !void {
+                try doc.add(.{ .transform = .identity, .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000e5), .volume = -1 } }, "siren");
+            }
+        }.edit },
     };
     for (refusals) |refusal| {
         try document.revert();

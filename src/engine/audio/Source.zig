@@ -25,6 +25,26 @@ autoplay: bool = true,
 /// How it is heard by its distance from the listener.
 spatial: Voice.Spatial = .{},
 
+/// What `check` refuses: a value the mixer would refuse to play.
+pub const CheckError = error{
+    /// A volume below 0, past `Voice.max_volume`, or not a number.
+    SourceVolumeOutOfRange,
+    /// A pitch outside `Voice.min_pitch` to `Voice.max_pitch`.
+    SourcePitchOutOfRange,
+    /// A spatial range whose `min_distance` is not greater than zero, or whose `max_distance` is less
+    /// than it or not finite.
+    SourceSpatialRangeInvalid,
+};
+
+/// Whether the mixer would play this source as it says: what a scene's load holds every source to, so a
+/// value no voice takes is refused with the scene that holds it rather than when its entity spawns.
+pub fn check(self: Source) CheckError!void {
+    if (!(self.volume >= 0 and self.volume <= Voice.max_volume)) return error.SourceVolumeOutOfRange;
+    if (!(self.pitch >= Voice.min_pitch and self.pitch <= Voice.max_pitch)) return error.SourcePitchOutOfRange;
+    const spatial = self.spatial;
+    if (!(spatial.min_distance > 0 and spatial.max_distance >= spatial.min_distance and std.math.isFinite(spatial.max_distance))) return error.SourceSpatialRangeInvalid;
+}
+
 /// The voice this source plays from its entity: `sound`, the mixer's sound its asset was made into, at
 /// `position` — its entity's place in the world, a 2D entity's x and y at z 0, since a 2D position's z
 /// is its draw depth — or heard unplaced where its entity has no place in the world (`null`, the screen
@@ -43,6 +63,23 @@ pub fn placeAt(self: Source, sound: core.Audio.Sound.Handle, position: ?math.Vec
 /// What playing this loads, appended to `handles`: its sound (`scene2d.findAssets`, `scene3d.findAssets`).
 pub fn listAssets(self: Source, allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     try handles.append(allocator, .{ .sound = self.sound });
+}
+
+test "a source is refused each value the mixer would refuse, by name, and passes at each bound" {
+    const sound: asset.SoundHandle = .fromInt(0x00000000_0000_4000_8000_000000000001);
+    try (Source{ .sound = sound, .volume = 0, .pitch = Voice.min_pitch }).check();
+    try (Source{ .sound = sound, .volume = Voice.max_volume, .pitch = Voice.max_pitch, .spatial = .{ .min_distance = 0.5, .max_distance = 0.5 } }).check();
+    const refused = [_]struct { Source, CheckError }{
+        .{ .{ .sound = sound, .volume = -0.01 }, error.SourceVolumeOutOfRange },
+        .{ .{ .sound = sound, .volume = Voice.max_volume * 1.01 }, error.SourceVolumeOutOfRange },
+        .{ .{ .sound = sound, .volume = std.math.nan(f32) }, error.SourceVolumeOutOfRange },
+        .{ .{ .sound = sound, .pitch = Voice.min_pitch * 0.99 }, error.SourcePitchOutOfRange },
+        .{ .{ .sound = sound, .pitch = Voice.max_pitch * 1.01 }, error.SourcePitchOutOfRange },
+        .{ .{ .sound = sound, .spatial = .{ .min_distance = 0 } }, error.SourceSpatialRangeInvalid },
+        .{ .{ .sound = sound, .spatial = .{ .min_distance = 2, .max_distance = 1 } }, error.SourceSpatialRangeInvalid },
+        .{ .{ .sound = sound, .spatial = .{ .max_distance = std.math.inf(f32) } }, error.SourceSpatialRangeInvalid },
+    };
+    for (refused) |case| try std.testing.expectError(case[1], case[0].check());
 }
 
 test "a source's voice is its sound at its entity's place, as loud, as high and as heard by distance as it says" {

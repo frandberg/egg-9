@@ -158,9 +158,9 @@ At the root:
     only when it changes, the animator file round-tripped with its parameters read by the build;
     a 3D scene's rules — an entity untagged or placed nowhere, a parent naming nothing or a cycle, a
     starting camera that is none, two suns, a rotation not unit length, a mesh body that moves, a static
-    one that turns, a dynamic one with no mass — each refused by name, every 3D
+    one that turns, a dynamic one with no mass, a source the mixer would not play — each refused by name, every 3D
     component written and read back to the byte, a 2D file refused, and its assets its meshes and their detail maps' textures
-    and its sources' sounds; an audio source's voice its sound at its entity's place, or heard unplaced
+    and its sources' sounds; an audio source's values each refused by name past the mixer's bounds and passed at them, its voice its sound at its entity's place, or heard unplaced
     with none, as loud, as high and as heard by distance as it says, and saved and read back in a 2D
     scene, a file naming its sound alone read at its defaults, its sound among a 2D scene's assets;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
@@ -224,7 +224,7 @@ At the root:
     exactly and an Ogg Vorbis tone to within a bound of its sine, each at its own rate), and the
     engine's `AssetSet` — a failed wait giving back its own reference alone, a sound refused by name without audio, the
     pipeline's baked WAV and Ogg loaded into a real mixer at their channels and lengths and the Ogg
-    played with its channels apart — scene loading, a scene's kind
+    played with its channels apart — scene loading, a 2D scene's source the mixer would not play refused by name, a scene's kind
     read from its file, a 3D scene's file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, a missing prefab or asset failing the
     poll by name, and its sources' sounds loaded for a world with audio and none for one without — and drawn bounds against the real manager;

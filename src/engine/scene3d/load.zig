@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const physics3d = @import("../physics3d/physics3d.zig");
+const Source = @import("../audio/Source.zig");
 const core = @import("core");
 const asset = @import("asset");
 const storage = @import("../scene/storage/storage.zig");
@@ -16,11 +17,11 @@ const log = std.log.scoped(.engine);
 
 /// What `load` fails with: loading the file, reading it, and the scene's rules — an entity untagged or
 /// placed nowhere, a parent or a starting camera naming nothing, two directional lights, a turn that is
-/// no turn.
+/// no turn, a body or a source the simulation or the mixer would refuse.
 pub const LoadError = core.Assets.Error || storage.LoadError || Hierarchy.BuildError || CheckError;
 
 /// What `check` fails with.
-pub const CheckError = physics3d.BodyDesc.CheckError || error{ EntityUntagged, EntityUntransformed, CameraUnknown, DirectionalLightRepeated, RotationNotUnit };
+pub const CheckError = physics3d.BodyDesc.CheckError || Source.CheckError || error{ EntityUntagged, EntityUntransformed, CameraUnknown, DirectionalLightRepeated, RotationNotUnit };
 
 /// The 3D scene asset `handle`, deserialized and checked. Nothing is spawned: what its entities become
 /// is the app's, or `engine.World3D`'s. The caller owns the result; the file is unloaded on every path.
@@ -32,7 +33,9 @@ pub const CheckError = physics3d.BodyDesc.CheckError || error{ EntityUntagged, E
 /// a scene has one sun), a rotation that is not unit length (`error.RotationNotUnit`, which would
 /// stretch what it turns), a body whose mesh shape moves (`error.MeshBodyMoving` — a surface has no
 /// inside to push), a static body that turns (`error.StaticBodyTurning`) or a dynamic one with no mass
-/// (`error.DynamicBodyMassless`, a density of zero or less), a 2D scene's file
+/// (`error.DynamicBodyMassless`, a density of zero or less), a source the mixer would not play — its
+/// volume, its pitch, its spatial range (`error.SourceVolumeOutOfRange`, `SourcePitchOutOfRange`,
+/// `SourceSpatialRangeInvalid`) — a 2D scene's file
 /// (`error.SceneOfAnotherKind`), and the loader's and
 /// `Scene3D.parse`'s own errors. Each is logged with what it is about: the field and entity, or the
 /// entity and the rule.
@@ -60,6 +63,7 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
             error.MeshBodyMoving => "has a mesh shape on a body that moves; a surface has no inside to push",
             error.StaticBodyTurning => "is a static body that turns; a static body never moves",
             error.DynamicBodyMassless => "is a dynamic body with no mass; give its collider a density",
+            error.SourceVolumeOutOfRange, error.SourcePitchOutOfRange, error.SourceSpatialRangeInvalid => "has a source the mixer would not play: a volume, pitch or spatial range out of its bounds",
         };
         if (culprit) |uuid| {
             log.warn("scene {f}: entity {f} {s}", .{ handle, uuid, rule });
@@ -71,7 +75,8 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
 
 /// The rules a 3D scene keeps, as `load` checks them, and a tool before saving: every entity tagged and
 /// placed, its parents naming entities of it with no cycle, its starting camera a camera, one
-/// directional light at most, every rotation unit length, and no body the simulation would refuse.
+/// directional light at most, every rotation unit length, and no body or source the simulation or the
+/// mixer would refuse.
 /// `culprit`, when given, is set to the entity a refusal is about — `null` for one about the scene's
 /// settings or its parents as a whole.
 pub fn check(allocator: std.mem.Allocator, of: *const Scene3D, culprit: ?*?asset.EntityUuid) (CheckError || Hierarchy.BuildError)!void {
@@ -109,6 +114,11 @@ pub fn check(allocator: std.mem.Allocator, of: *const Scene3D, culprit: ?*?asset
     while (bodies.next()) |entity| {
         about = entity.uuid;
         try entity.body.check();
+    }
+    var sources = of.constQuery(&.{.source});
+    while (sources.next()) |entity| {
+        about = entity.uuid;
+        try entity.source.check();
     }
     about = null;
 }
@@ -188,6 +198,14 @@ test "a 3D scene breaking a rule is refused by name, and one keeping them all pa
     defer moving_mesh.deinit();
     try moving_mesh.put(testUuid(3), .{ .tag = try .fromText("ground"), .transform = origin, .body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_0000000000e2) } } }, .kind = .kinematic } });
     try testing.expectError(error.MeshBodyMoving, check(testing.allocator, &moving_mesh, null));
+
+    // Each of a source's refusals is the component's (`Source.check`); the rule refuses by it, naming the
+    // entity.
+    var shrill = try makeKeptScene();
+    defer shrill.deinit();
+    try shrill.put(testUuid(3), .{ .tag = try .fromText("siren"), .transform = origin, .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000e5), .pitch = 100 } });
+    try testing.expectError(error.SourcePitchOutOfRange, check(testing.allocator, &shrill, &culprit));
+    try testing.expect(culprit.?.eql(testUuid(3)));
 
     var turning = try makeKeptScene();
     defer turning.deinit();
