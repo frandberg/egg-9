@@ -348,7 +348,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
             // the engine into the manager is `asset_set_tests`, under `tests/`.
-            .imports = &.{ core_import, asset_import, math_import, config_import, application_import },
+            .imports = &.{ core_import, asset_import, math_import, config_import, application_import, .{ .name = "mixer", .module = mixer } },
         });
 
         // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —

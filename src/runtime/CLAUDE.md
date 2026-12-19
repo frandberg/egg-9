@@ -196,16 +196,39 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   - **Made before the asset manager, freed after it**: `init` makes the mixer, the output for it and
     starts it, into `runtime` with `errdefer`s on its fields as for every subsystem; the mixer and the
     output are fields because each holds the other's address — the output the mixer's, the app's
-    `Audio` the mixer's — so neither may move. The asset manager is between them because what it loads
-    may play.
+    `Audio` the mixer's, a device's unit the output's once started — so neither may move. The asset
+    manager is between them because what it loads may play.
   - **Teardown is the app's `onDeinit`, then the output stopped, then the asset manager, then the
-    mixer.** `Output.deinit` stops the unit first and returns once no render runs, which is what lets
+    mixer.** A device's `Output.deinit` stops the unit first and returns once no render runs, which lets
     the mixer go; the mixer drains what its queues still hold — a sound destroyed and not yet let go —
     so nothing the app made outlives it.
   - **One thread for every call**: the mixer is made on the thread `init` runs on, which is the one the
     frames run on under every driver, and it asserts every call is made there (`src/mixer/CLAUDE.md`).
-  - **A machine with no output fails `init`** (`error.OutputDeviceMissing`), as a machine with no GPU
-    fails an app declaring the device.
+  - **The silent output** (`platform/audio/SilentOutput.zig`, every target's): the mixer rendered on
+    the program's own thread, at the start of each frame before `pump`, for the time since the last
+    frame — the `shown_at` the frame is handed — into a scratch buffer it discards. Voices advance and
+    end, the command ring is drained and `pump` collects, so every audio call the app makes behaves as
+    it does with a device, its slots coming back as they would; nothing is heard. The runtime holds an
+    `AudioOutput`, a device or the silent output, chosen at `init`; other errors of the device's
+    output still fail `init`.
+    - **Every headless run plays through it, and opens no device even where there is one**: a
+      headless run is for CI, tests and agents, and must never make a sound. Under `EGG9_HEADLESS=fast`
+      the time is the simulated clock's, one step a frame, so the audio is as deterministic as the rest
+      of the run.
+    - **A machine with no output device plays through it** (`error.OutputDeviceMissing`, which the
+      runtime's part of the output turns into `null`, `audio/coreaudio.zig`'s `initOutput`), logged
+      once at `.warn`, and the program runs on. **Not a failed `init`, as a machine with no GPU is for an
+      app declaring the device**: a game with no sound is still the game, where one with no device
+      draws nothing. The fallback is logged, since nobody else knows it was taken.
+    - **The time is counted from the first frame** and the frames' remainder carried, so the frames
+      rendered keep to the time passed however finely frames cut it; a time before the latest renders
+      nothing, as `FixedStep` owes nothing for one. **At most a second a frame** (`max_gap`): a program
+      stopped in a debugger does not spend its next frame mixing what nobody hears. Not the device's own
+      clock or a thread of its own: a thread would be a device with no output, and the frame's time is
+      what a simulated clock makes deterministic.
+    - **Its tests** run a real mixer with no device: a one-shot ending by the time passed and its slot
+      coming back, exactly a step's frames a frame on a clock a step a frame, fractions of a frame
+      added up, a time before the latest and a gap past the most.
 - **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` flips `is_running`,
   which the driver reads after each frame — what the
   smoke test under `### Verifying changes` in the root `CLAUDE.md` relies on.
@@ -249,7 +272,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     it — an app driving itself through its own `InputState`. **A clipboard of its own**
     (`presentation/MemoryClipboard.zig`): an app declaring a canvas is promised one
     (`Context.init`'s assertion, `library`'s `MissingClipboard`), and with no window system there is
-    no system clipboard to own — nor one an automated run should write over.
+    no system clipboard to own — nor one an automated run should write over. **No sound**: an app
+    declaring audio plays through the silent output, never the device (above).
   - **Its tests**: the environment's values and the simulated clock are unit tests
     (`platform/headless.zig`, `platform/loop.zig`); the canvas and a frame captured from it on a real
     device are `presentation/headless_test.zig`, rooted at `device_tests.zig` in `zig build test-gpu`.

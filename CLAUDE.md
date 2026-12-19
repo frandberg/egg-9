@@ -199,6 +199,9 @@ At the root:
     clipboard holding its own copy and, out of memory, what it held; and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
     its directory made, none and a warning for one alone or a count that is no whole number from 1, a
     frame due every Nth presented or when the app asked, written to each, its files numbered from 1;
+    and the silent output rendering a real mixer by the time passed — a one-shot ending and its slot
+    coming back, exactly a step's frames a frame on a clock a step a frame, fractions of a frame added
+    up, a time before the latest rendering nothing and a gap past a second rendering a second;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every

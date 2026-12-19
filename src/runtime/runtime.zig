@@ -4,6 +4,7 @@ const config_module = @import("config");
 const application = @import("application");
 const gpu_backend = @import("platform/gpu_backend.zig");
 const audio_backend = @import("platform/audio_backend.zig");
+const SilentOutput = @import("platform/audio/SilentOutput.zig");
 const Mixer = @import("mixer").Mixer;
 const install_root = @import("asset_manager/install_root.zig");
 const AssetManager = @import("asset_manager/manager.zig").Manager;
@@ -82,8 +83,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// that renders it, freed after. Where the output and the app's `Audio` point, so it never
         /// moves while either holds it.
         mixer: if (declaration.audio) Mixer else void,
-        /// The platform's audio output, rendering `mixer` on its audio thread while it is started.
-        audio_output: if (declaration.audio) audio_backend.Output else void,
+        /// What renders `mixer`: the platform's output on its audio thread, or the silent output on
+        /// this one, each frame — headless, or on a machine with no output device.
+        audio_output: if (declaration.audio) AudioOutput else void,
         /// Steps since the manifest was last looked at, for an app that declared `reload_assets`.
         reload_watch: u32 = 0,
         /// Each canvas the app declared: a window, and the surface made for it — the canvas the app is
@@ -112,7 +114,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// What `init` fails with: memory, the signal handler, the executable's path, the asset
         /// manifest and the app's `onInit` — and each service the platform configures starting: the
         /// GPU library and backend, the window system, a window and surface per canvas, or headless an
-        /// offscreen target, and the audio output for an app declaring audio.
+        /// offscreen target, and the audio output for an app declaring audio on a machine that has an
+        /// output device.
         pub const InitError = std.mem.Allocator.Error || shutdown.InstallError || std.process.ExecutablePathError || AssetManager(config).ManifestError || Hosted.StartError ||
             (if (config.hasGpu()) gpu_backend.OpenError || gpu_backend.StartError(gpu_config) else error{}) ||
             (if (declaration.audio) audio_backend.InitError || audio_backend.StartError else error{}) ||
@@ -126,9 +129,10 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         /// Start the program: the GPU library, the window system, the GPU backend, the mixer and the
         /// audio output for an app declaring audio, the asset manager, a window and surface per
-        /// declared canvas, then the app. `headless`, no window system starts, and each canvas is an
-        /// offscreen target the size of its window; a platform with no window system is headless
-        /// whatever it says. A failure unwinds what was made.
+        /// declared canvas, then the app. `headless`, no window system starts, each canvas is an
+        /// offscreen target the size of its window, and audio plays through the silent output; a
+        /// platform with no window system is headless whatever it says. A machine with no output device
+        /// plays through the silent output too, with a warning. A failure unwinds what was made.
         pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, args: []const [:0]const u8, headless: bool) InitError!*Self {
             // Every subsystem is built straight into `runtime`, and every `errdefer` names
             // `runtime.<field>`, never a local: the backends hold their maps by value, so a local stops
@@ -197,16 +201,23 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 runtime.mixer = try Mixer.init(allocator, config.audio.?);
             }
             errdefer if (comptime declaration.audio) runtime.mixer.deinit();
+            // Headless, never a device: a run for a script, a test or an agent makes no sound.
             if (comptime declaration.audio) {
-                runtime.audio_output = try audio_backend.Output.init(.{
+                const device = if (runtime.headless) null else try audio_backend.initOutput(.{
                     .rate = Mixer.rate,
                     .channels = Mixer.channels,
                     .render = .{ .ctx = &runtime.mixer, .call = renderMixer },
                 });
+                if (device == null and !runtime.headless) log.warn("no audio output device: the program's audio is silent", .{});
+                runtime.audio_output = if (device) |made| .{ .device = made } else .{ .silent = .init(&runtime.mixer) };
             }
-            // Stops it first, so the mixer is freed only once no render runs.
+            // Stops a device first, so the mixer is freed only once no render runs.
             errdefer if (comptime declaration.audio) runtime.audio_output.deinit();
-            if (comptime declaration.audio) try runtime.audio_output.start();
+            // Started where it stays: the unit calls back through its address.
+            if (comptime declaration.audio) switch (runtime.audio_output) {
+                .device => |*device| try device.start(),
+                .silent => {},
+            };
 
             {
                 const asset_root = try install_root.findInstallRoot(allocator, io);
@@ -291,8 +302,15 @@ pub fn Runtime(comptime desc: application.Desc) type {
             // Loads whose work finished since the last frame reach the device here, on this thread,
             // so the update sees them ready.
             _ = self.asset_manager.finishLoads();
-            // What the audio thread reported since the last frame: voices ended, sounds let go.
-            if (comptime declaration.audio) self.mixer.pump();
+            // What the audio thread reported since the last frame: voices ended, sounds let go. The
+            // silent output renders the time since the last frame first, on this thread.
+            if (comptime declaration.audio) {
+                switch (self.audio_output) {
+                    .device => {},
+                    .silent => |*silent| silent.advance(shown_at),
+                }
+                self.mixer.pump();
+            }
 
             const steps = self.fixed_step.advance(shown_at);
             for (0..steps) |_| {
@@ -517,6 +535,22 @@ pub fn Runtime(comptime desc: application.Desc) type {
         }
     };
 }
+
+/// What renders a program's mixer (`src/runtime/CLAUDE.md`, the silent output).
+const AudioOutput = union(enum) {
+    /// The platform's output, rendering on its audio thread while started.
+    device: audio_backend.Output,
+    /// The output nothing hears, rendering on the program's thread each frame.
+    silent: SilentOutput,
+
+    /// A device's output stopped — returning once no render runs — and let go.
+    fn deinit(self: *AudioOutput) void {
+        switch (self.*) {
+            .device => |*device| device.deinit(),
+            .silent => {},
+        }
+    }
+};
 
 /// An app with no canvases and no device: what a headless program runs.
 const Headless = struct {
