@@ -25,6 +25,10 @@ pub const animator = @import("animator.zig");
 pub const prefab = @import("prefab.zig");
 /// A grid of atlas sprites, with a palette and per-tile collision.
 pub const Tilemap = @import("Tilemap.zig");
+/// A 2D skeleton of bones, the slots its parts are drawn in and the parts, in `Rig.zig`'s format.
+pub const Rig = @import("Rig.zig");
+/// One animation of a rig, in `RigClip.zig`'s format.
+pub const RigClip = @import("RigClip.zig");
 /// How a font is baked: its registry metadata.
 pub const font = @import("font.zig");
 /// A baked font: its glyphs in a distance-field page, their advances and kerning, its vertical metrics.
@@ -103,6 +107,8 @@ test {
     _ = @import("envelope.zig");
     _ = @import("Collections.zig");
     _ = @import("animator.zig");
+    _ = @import("Rig.zig");
+    _ = @import("RigClip.zig");
     _ = @import("uuid_text.zig");
     _ = @import("game_components.zig");
 }

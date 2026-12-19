@@ -1,0 +1,339 @@
+//! The rig clip format: one animation of a rig — its bones moved, turned, scaled and sheared over
+//! time, its slots' parts swapped and tinted, its draw order changed, and named events — an asset of
+//! its own that names its rig, so a rig gains moves without its file changing (`Rig.zig`).
+//!
+//! ```json
+//! {
+//!   "format": "egg9.rig_clip", "version": 1,
+//!   "rig": "<rig uuid>",
+//!   "duration": 0.6,
+//!   "bones": [
+//!     { "bone": "arm_r",
+//!       "rotate": [{ "time": 0, "angle": 0, "ease": "out_back" }, { "time": 0.2, "angle": -120 }],
+//!       "scale": [{ "time": 0.2, "x": 1.2, "y": 0.8, "ease": "bezier", "curve": [0.3, 0, 0.2, 1] }] }
+//!   ],
+//!   "slots": [
+//!     { "slot": "hand_r_item", "attachment": [{ "time": 0.1, "name": "sword_smear" }, { "time": 0.3, "name": "sword" }],
+//!       "color": [{ "time": 0, "color": [1, 1, 1, 1] }] }
+//!   ],
+//!   "draw_order": [{ "time": 0.15, "order": ["arm_l", "body", "hand_r_item"] }],
+//!   "events": [{ "time": 0.18, "name": "hit" }]
+//! }
+//! ```
+//!
+//! **Values are relative to the rig's own pose**, so a clip plays on any rig of the same bones however
+//! each stands at rest: a rotation and a translation are added to the bone's, a scale multiplies it, a
+//! shear is added. A bone, a slot or a channel a clip leaves out stays at the rig's pose — or wherever
+//! another clip mixed over it leaves it.
+//!
+//! **Each key holds from its time, easing toward the next** by its `ease` — `linear`, `stepped` (no
+//! change until the next), a named curve, or `bezier` by its `curve`'s two control points
+//! (x1, y1, x2, y2, CSS's `cubic-bezier`) — and the last holds to the end. Keys are in time order, from
+//! 0 to `duration` seconds. An attachment key and a draw-order key step; a draw order names every slot
+//! of the rig once, first behind. An event is reported each time playback passes it.
+//!
+//! What is named — the rig's bones, slots and attachments — is checked against the rig where both are
+//! read (`checkAgainst`): the build, and whatever plays the clip.
+
+const std = @import("std");
+const envelope = @import("envelope.zig");
+const isUuidText = @import("uuid_text.zig").isUuidText;
+const Rig = @import("Rig.zig");
+
+const RigClip = @This();
+
+/// What `registry.json` stores for a rig clip: nothing (`src/assets/CLAUDE.md`).
+pub const MetaData = struct {};
+
+pub const format_name = "egg9.rig_clip";
+pub const format_version = 1;
+
+/// How a key eases toward the next.
+pub const Ease = enum {
+    linear,
+    /// Holds its value until the next key.
+    stepped,
+    /// By the key's `curve`.
+    bezier,
+    in_quad,
+    out_quad,
+    in_out_quad,
+    in_cubic,
+    out_cubic,
+    in_out_cubic,
+    /// Pulls back before going: a wind-up.
+    in_back,
+    /// Overshoots and settles: a hit landing.
+    out_back,
+    in_out_back,
+};
+
+/// A `bezier` key's control points, x1, y1, x2, y2: each x from 0 to 1, each y any value — past 0 or
+/// 1 overshooting. CSS's `ease`, unless said.
+pub const Curve = [4]f32;
+pub const default_curve: Curve = .{ 0.25, 0.1, 0.25, 1 };
+
+pub const RotateKey = struct {
+    time: f32,
+    /// Degrees, counterclockwise, added to the bone's own.
+    angle: f32,
+    ease: Ease = .linear,
+    curve: Curve = default_curve,
+};
+
+/// A translation (added), a scale (multiplying) or a shear (degrees, added) key.
+pub const PairKey = struct {
+    time: f32,
+    x: f32,
+    y: f32,
+    ease: Ease = .linear,
+    curve: Curve = default_curve,
+};
+
+pub const BoneTracks = struct {
+    bone: []const u8,
+    rotate: []const RotateKey = &.{},
+    translate: []const PairKey = &.{},
+    scale: []const PairKey = &.{},
+    shear: []const PairKey = &.{},
+};
+
+pub const AttachmentKey = struct {
+    time: f32,
+    /// An attachment of the rig, or none to show nothing.
+    name: ?[]const u8,
+};
+
+pub const ColorKey = struct {
+    time: f32,
+    /// Linear RGBA, in place of the slot's own.
+    color: [4]f32,
+    ease: Ease = .linear,
+    curve: Curve = default_curve,
+};
+
+pub const SlotTracks = struct {
+    slot: []const u8,
+    attachment: []const AttachmentKey = &.{},
+    color: []const ColorKey = &.{},
+};
+
+pub const DrawOrderKey = struct {
+    time: f32,
+    /// Every slot of the rig, once each, first behind.
+    order: []const []const u8,
+};
+
+pub const EventKey = struct {
+    time: f32,
+    name: []const u8,
+};
+
+/// The rig's uuid, as text.
+rig: []const u8,
+/// Seconds: where a loop wraps and a clip played once ends.
+duration: f32,
+bones: []const BoneTracks = &.{},
+slots: []const SlotTracks = &.{},
+draw_order: []const DrawOrderKey = &.{},
+events: []const EventKey = &.{},
+
+pub const ValidateError = error{
+    RigClipRigNotUuid,
+    RigClipDurationInvalid,
+    RigClipKeyTimeInvalid,
+    RigClipKeysUnordered,
+    RigClipValueNotFinite,
+    RigClipCurveInvalid,
+    RigClipBoneRepeated,
+    RigClipSlotRepeated,
+    RigNameEmpty,
+    RigNameNotUtf8,
+};
+
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ RigClipFileUnrecognized, RigClipVersionUnsupported } || ValidateError;
+
+/// A clip from its file. Every string and slice is owned by `allocator` — pass an arena. The envelope
+/// first (`RigClipFileUnrecognized`, `RigClipVersionUnsupported`), then `validate`'s errors.
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!RigClip {
+    const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
+    var object = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+        error.OtherFormat => error.RigClipFileUnrecognized,
+        error.VersionUnsupported => error.RigClipVersionUnsupported,
+    };
+    _ = object.swapRemove("format");
+    _ = object.swapRemove("version");
+    const clip = try std.json.parseFromValueLeaky(RigClip, allocator, .{ .object = object }, .{});
+    try clip.validate();
+    return clip;
+}
+
+/// Refuses a clip that is not whole by itself: a rig that is not a version-4 uuid, a duration not
+/// positive and finite, a key outside 0 to the duration or before the one ahead of it in its track, a
+/// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, and a name empty
+/// or not UTF-8. That what it names is its rig's is `checkAgainst`'s.
+pub fn validate(self: RigClip) ValidateError!void {
+    if (!isUuidText(self.rig)) return error.RigClipRigNotUuid;
+    if (!std.math.isFinite(self.duration) or self.duration <= 0) return error.RigClipDurationInvalid;
+    for (self.bones, 0..) |tracks, index| {
+        try Rig.checkName(tracks.bone);
+        for (self.bones[0..index]) |earlier| if (std.mem.eql(u8, earlier.bone, tracks.bone)) return error.RigClipBoneRepeated;
+        try self.checkKeys(RotateKey, tracks.rotate);
+        for (tracks.rotate) |key| try checkFinite(&.{key.angle});
+        inline for (.{ "translate", "scale", "shear" }) |channel| {
+            const keys = @field(tracks, channel);
+            try self.checkKeys(PairKey, keys);
+            for (keys) |key| try checkFinite(&.{ key.x, key.y });
+        }
+    }
+    for (self.slots, 0..) |tracks, index| {
+        try Rig.checkName(tracks.slot);
+        for (self.slots[0..index]) |earlier| if (std.mem.eql(u8, earlier.slot, tracks.slot)) return error.RigClipSlotRepeated;
+        try self.checkKeys(AttachmentKey, tracks.attachment);
+        for (tracks.attachment) |key| if (key.name) |name| try Rig.checkName(name);
+        try self.checkKeys(ColorKey, tracks.color);
+        for (tracks.color) |key| try checkFinite(&key.color);
+    }
+    try self.checkKeys(DrawOrderKey, self.draw_order);
+    for (self.draw_order) |key| for (key.order) |slot| try Rig.checkName(slot);
+    try self.checkKeys(EventKey, self.events);
+    for (self.events) |key| try Rig.checkName(key.name);
+}
+
+/// Each key within the clip and no earlier than the one before it; a curve's control points finite,
+/// their x from 0 to 1.
+fn checkKeys(self: RigClip, comptime Key: type, keys: []const Key) ValidateError!void {
+    var last: f32 = 0;
+    for (keys) |key| {
+        if (!std.math.isFinite(key.time) or key.time < 0 or key.time > self.duration) return error.RigClipKeyTimeInvalid;
+        if (key.time < last) return error.RigClipKeysUnordered;
+        last = key.time;
+        if (@hasField(Key, "curve")) {
+            try checkFinite(&key.curve);
+            if (key.curve[0] < 0 or key.curve[0] > 1 or key.curve[2] < 0 or key.curve[2] > 1) return error.RigClipCurveInvalid;
+        }
+    }
+}
+
+fn checkFinite(values: []const f32) error{RigClipValueNotFinite}!void {
+    for (values) |value| if (!std.math.isFinite(value)) return error.RigClipValueNotFinite;
+}
+
+/// What a clip names that its rig lacks, and the name.
+pub const Mismatch = struct {
+    what: What,
+    name: []const u8,
+
+    pub const What = enum { bone, slot, attachment, draw_order };
+};
+
+/// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment — or a draw order
+/// that does not name each of its slots once (`what` = `draw_order`, `name` the slot left out or
+/// named twice, or not the rig's). A value, not an error, so a caller names the clip and the name.
+pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
+    for (self.bones) |tracks| if (rig.findBone(tracks.bone) == null) return .{ .what = .bone, .name = tracks.bone };
+    for (self.slots) |tracks| {
+        if (rig.findSlot(tracks.slot) == null) return .{ .what = .slot, .name = tracks.slot };
+        for (tracks.attachment) |key| if (key.name) |name| {
+            if (rig.findAttachment(name) == null) return .{ .what = .attachment, .name = name };
+        };
+    }
+    for (self.draw_order) |key| {
+        for (key.order, 0..) |slot, index| {
+            if (rig.findSlot(slot) == null) return .{ .what = .draw_order, .name = slot };
+            for (key.order[0..index]) |earlier| if (std.mem.eql(u8, earlier, slot)) return .{ .what = .draw_order, .name = slot };
+        }
+        if (key.order.len != rig.slots.len) for (rig.slots) |slot| {
+            for (key.order) |named| {
+                if (std.mem.eql(u8, named, slot.name)) break;
+            } else return .{ .what = .draw_order, .name = slot.name };
+        };
+    }
+    return null;
+}
+
+/// The names of the clip's events, each once, in the order they first appear: what the build makes an
+/// id of each. Owned by `allocator`.
+pub fn listEventNames(self: RigClip, allocator: std.mem.Allocator) std.mem.Allocator.Error![]const []const u8 {
+    var names: std.ArrayList([]const u8) = .empty;
+    errdefer names.deinit(allocator);
+    outer: for (self.events) |key| {
+        for (names.items) |named| if (std.mem.eql(u8, named, key.name)) continue :outer;
+        try names.append(allocator, key.name);
+    }
+    return names.toOwnedSlice(allocator);
+}
+
+const test_rig_uuid = "00000000-0000-4000-8000-0000000000a1";
+
+test "a clip is read with its keys' defaults and its events named once each" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const clip = try parse(arena.allocator(),
+        \\{"format": "egg9.rig_clip", "version": 1, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "bones": [{"bone": "arm", "rotate": [{"time": 0, "angle": 0, "ease": "out_back"}, {"time": 0.5, "angle": 90}],
+        \\            "scale": [{"time": 0, "x": 1, "y": 1, "ease": "bezier", "curve": [0, 0, 1, 1]}]}],
+        \\ "slots": [{"slot": "hand", "attachment": [{"time": 0.25, "name": null}]}],
+        \\ "events": [{"time": 0.1, "name": "step"}, {"time": 0.4, "name": "hit"}, {"time": 0.6, "name": "step"}]}
+    );
+    try std.testing.expectEqual(Ease.out_back, clip.bones[0].rotate[0].ease);
+    try std.testing.expectEqual(Ease.linear, clip.bones[0].rotate[1].ease);
+    try std.testing.expectEqual(default_curve, clip.bones[0].rotate[1].curve);
+    try std.testing.expectEqual(@as(usize, 0), clip.bones[0].translate.len);
+    try std.testing.expectEqual(@as(?[]const u8, null), clip.slots[0].attachment[0].name);
+    const names = try clip.listEventNames(arena.allocator());
+    try std.testing.expectEqual(@as(usize, 2), names.len);
+    try std.testing.expectEqualStrings("step", names[0]);
+    try std.testing.expectEqualStrings("hit", names[1]);
+}
+
+test "a clip that is not whole is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1";
+    const Case = struct { error_name: anyerror, json: []const u8 };
+    const cases = [_]Case{
+        .{ .error_name = error.RigClipFileUnrecognized, .json = "{\"format\": \"egg9.rig\", \"version\": 1}" },
+        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 9}" },
+        .{ .error_name = error.RigClipRigNotUuid, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"hero\", \"duration\": 1}" },
+        .{ .error_name = error.RigClipDurationInvalid, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 0}" },
+        .{ .error_name = error.RigClipKeyTimeInvalid, .json = head ++ ", \"events\": [{\"time\": 1.5, \"name\": \"x\"}]}" },
+        .{ .error_name = error.RigClipKeysUnordered, .json = head ++ ", \"bones\": [{\"bone\": \"a\", \"rotate\": [{\"time\": 0.5, \"angle\": 0}, {\"time\": 0.2, \"angle\": 1}]}]}" },
+        .{ .error_name = error.RigClipCurveInvalid, .json = head ++ ", \"bones\": [{\"bone\": \"a\", \"rotate\": [{\"time\": 0, \"angle\": 0, \"ease\": \"bezier\", \"curve\": [1.5, 0, 0, 1]}]}]}" },
+        .{ .error_name = error.RigClipBoneRepeated, .json = head ++ ", \"bones\": [{\"bone\": \"a\"}, {\"bone\": \"a\"}]}" },
+        .{ .error_name = error.RigClipSlotRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\"}, {\"slot\": \"a\"}]}" },
+        .{ .error_name = error.RigNameEmpty, .json = head ++ ", \"events\": [{\"time\": 0, \"name\": \"\"}]}" },
+        .{ .error_name = error.InvalidEnumTag, .json = head ++ ", \"bones\": [{\"bone\": \"a\", \"rotate\": [{\"time\": 0, \"angle\": 0, \"ease\": \"springy\"}]}]}" },
+    };
+    for (cases) |case| try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, case.json));
+}
+
+test "what a clip names is checked against its rig: each bone, slot and attachment, and a whole draw order" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const rig = try Rig.parse(allocator,
+        \\{"format": "egg9.rig", "version": 1, "bones": [{"name": "root"}, {"name": "arm", "parent": "root"}],
+        \\ "slots": [{"name": "body", "bone": "root"}, {"name": "hand", "bone": "arm"}],
+        \\ "attachments": [{"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"}]}
+    );
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1";
+    const whole = try parse(allocator, head ++ ", \"bones\": [{\"bone\": \"arm\"}], \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"sword\"}]}], \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"body\"]}]}");
+    try std.testing.expectEqual(@as(?Mismatch, null), whole.checkAgainst(rig));
+
+    const Case = struct { what: Mismatch.What, name: []const u8, json: []const u8 };
+    const cases = [_]Case{
+        .{ .what = .bone, .name = "leg", .json = head ++ ", \"bones\": [{\"bone\": \"leg\"}]}" },
+        .{ .what = .slot, .name = "hat", .json = head ++ ", \"slots\": [{\"slot\": \"hat\"}]}" },
+        .{ .what = .attachment, .name = "axe", .json = head ++ ", \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"axe\"}]}]}" },
+        .{ .what = .draw_order, .name = "body", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\"]}]}" },
+        .{ .what = .draw_order, .name = "hand", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"hand\"]}]}" },
+        .{ .what = .draw_order, .name = "hat", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"hat\"]}]}" },
+    };
+    for (cases) |case| {
+        const mismatch = (try parse(allocator, case.json)).checkAgainst(rig).?;
+        try std.testing.expectEqual(case.what, mismatch.what);
+        try std.testing.expectEqualStrings(case.name, mismatch.name);
+    }
+}

@@ -21,6 +21,10 @@ pub const scene = format.scene;
 pub const Collections = format.Collections;
 /// A grid of atlas sprites — format, parser and writer.
 pub const Tilemap = format.Tilemap;
+/// A 2D skeleton: its bones, slots and parts (`format/Rig.zig`).
+pub const Rig = format.Rig;
+/// One animation of a rig (`format/RigClip.zig`).
+pub const RigClip = format.RigClip;
 /// A tree of entities without a place. Only the empty metadata; a prefab is a scene file of its
 /// entities, read by `engine.scene2d`.
 pub const prefab = format.prefab;
