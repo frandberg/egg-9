@@ -27,9 +27,6 @@ const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
 const ServedScene = @import("ServedScene.zig");
-/// The real mixer, which the editor's runtime lends it: imported by the tests' module alone, and named
-/// only by tests, which are all that analyze it.
-const Mixer = @import("mixer").Mixer;
 
 const ig = imgui.ig;
 const log = std.log.scoped(.editor);
@@ -743,11 +740,12 @@ test "a game starts on a 3D scene being edited, served its save" {
 }
 
 /// A host that declares audio, as the editor does, lending a game a bus of a real mixer with no output:
-/// the test renders the mixer itself, as an output's audio thread would.
+/// the test renders the mixer itself, as an output's audio thread would. The mixer is imported inside
+/// each test, the only code its module names it in (`editor/build.zig`'s test root).
 const audio_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = true, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 const AudioSession = PlaySession(audio_host);
 
-fn testAudioHostContext(environ: *const std.process.Environ.Map, mixer: *Mixer) AudioSession.HostContext {
+fn testAudioHostContext(environ: *const std.process.Environ.Map, mixer: engine.Audio) AudioSession.HostContext {
     return .init(.{
         .allocator = std.testing.allocator,
         .io = std.testing.io,
@@ -755,7 +753,7 @@ fn testAudioHostContext(environ: *const std.process.Environ.Map, mixer: *Mixer) 
         .environ = environ,
         .args = &.{},
         .device = null,
-        .mixer = mixer.audio(),
+        .mixer = mixer,
         .system_clipboard = null,
         .canvases = .initUndefined(),
     });
@@ -786,9 +784,9 @@ const Noisy = struct {
     }
 };
 
-/// The largest magnitude in two blocks the mixer renders: the second block's alone, past any ramp the
-/// first ends.
-fn renderLoudness(mixer: *Mixer) f32 {
+/// The largest magnitude in two blocks `mixer` — a `*Mixer` — renders: the second block's alone, past
+/// any ramp the first ends.
+fn renderLoudness(mixer: anytype) f32 {
     var out: [2 * 2 * 128]f32 = undefined;
     mixer.render(&out);
     var loudest: f32 = 0;
@@ -797,6 +795,7 @@ fn renderLoudness(mixer: *Mixer) f32 {
 }
 
 test "a game's audio is a bus of the host's mixer: paused with it, left paused by a step, and taken whole when it stops" {
+    const Mixer = @import("mixer").Mixer;
     var mixer: Mixer = try .init(std.testing.allocator, .{});
     defer mixer.deinit();
     var authored = AudioSession.Scene2D.init(std.testing.allocator);
@@ -806,7 +805,7 @@ test "a game's audio is a bus of the host's mixer: paused with it, left paused b
     var session: AudioSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const host = mixer.audio();
-    try session.start(testAudioHostContext(&environ, &mixer), application.library.Library(Noisy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testAudioHostContext(&environ, mixer.audio()), application.library.Library(Noisy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
     var stopped = false;
     defer if (!stopped) session.stop(std.testing.allocator);
 
@@ -849,6 +848,7 @@ const Busy = struct {
 };
 
 test "a game's bus its mixer has no room to pause stays as it was, and one it has no room to destroy goes once there is room" {
+    const Mixer = @import("mixer").Mixer;
     // Room for two commands: the game's bus, and the bus the game makes under it.
     var mixer: Mixer = try .init(std.testing.allocator, .{ .command_capacity = 2 });
     defer mixer.deinit();
@@ -859,7 +859,7 @@ test "a game's bus its mixer has no room to pause stays as it was, and one it ha
     var session: AudioSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const host = mixer.audio();
-    try session.start(testAudioHostContext(&environ, &mixer), application.library.Library(Busy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testAudioHostContext(&environ, mixer.audio()), application.library.Library(Busy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
 
     try std.testing.expectError(error.CommandQueueFull, session.togglePause());
     try std.testing.expect(!session.paused);

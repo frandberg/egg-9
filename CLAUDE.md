@@ -750,6 +750,14 @@ immediate-mode, drawn on `renderer2d`'s screen layer and above it as the worlds 
 - **Layering is enforced by the module graph, not by convention.** What needs two modules neither may
   see sits above both (the `*_integration` modules; an app, above the engine and the contract). A test that crosses modules lives under
   `tests/`; no module's test root imports a module its own code may not.
+  - **Recorded exception: the editor's test root imports `mixer`** (`editor/build.zig`), which the
+    editor's own code never names. The play session's bus — made, paused, destroyed with what the
+    game left under it, kept when the mixer has no room — is tested on the real mixer rather than a
+    fake `core.Audio`, for the reason the GPU's interfaces are not faked (`### Testing`): a fake agrees
+    with itself, not with the mixer. A root under `tests/` cannot reach the session's state —
+    `PlaySession` is the editor's, and its tests read the play's bus and its kept bus. So
+    `@import("mixer")` is written inside those tests alone, never at a file's top level, and the
+    editor's own module still cannot name it.
 
 **Namespaces**
 
