@@ -1268,6 +1268,20 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   bar, a box the game opens with one — under a root that takes it; the topmost of those under the
   pointer in the last step decides the root a widget must answer to (`hovered_root`), so a window drawn
   over another takes the pointer from it, and the empty canvas between windows takes none.
+- **Any box the game opens may be interactive** (`Element.interact`): a button's or a slot's
+  interaction — hovered, pressed, clicked, by where it was the step before — on a box of the game's
+  design, in its shape, moving by its state as a slot does (`Element.motion`, eased by the same
+  `moveWidget`). A level-up card is then a box holding what the game draws in it, not a widget of
+  its own.
+  - **An interactive box takes the pointer whether it draws a background or not** (`Decl.interactive`):
+    a card may be all art its children draw, and what answers is the shape the game named, so it must
+    decide the root a widget answers to as a background does — without it, the canvas beneath has no
+    taker, nothing is hovered and a press on the card is the game's. Not a background demanded of it,
+    which would draw a quad of nothing to say what the game already said.
+  - **Its state is read after `close`** (`lastState`), computed when `open` opened it: a question about
+    the element declared last, as `isHovered`, a tooltip, `animate` and `lastBounds` are. Not `open`
+    returning it: Zig refuses an unused result, so every box opened — interactive or not — would be
+    written `_ = ui.open(…)`.
 - **A scroll area is a box that clips along y, its offset kept by id** (`scrollArea`): the wheel over
   it, found in the last step's places as a widget is — the innermost under the pointer that has more to
   show — moves its offset, clamped to what it held when it is next declared; an area not declared for a
