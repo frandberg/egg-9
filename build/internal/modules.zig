@@ -616,7 +616,7 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     });
     gltf.root_module.addIncludePath(cgltf.path(""));
     gltf.root_module.addIncludePath(mikktspace.path(""));
-    gltf.root_module.addCSourceFile(.{ .file = patchMikkTSpace(b, mikktspace) });
+    gltf.root_module.addCSourceFile(.{ .file = patchSource(b, mikktspace, "mikktspace.c", &mikktspace_fixes) });
     gltf.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/model/gltf_shim.c") });
     const vorbis = b.addLibrary(.{
         .name = "vorbis",
@@ -671,22 +671,32 @@ const meshoptimizer_sources = [_][]const u8{
     "vfetchoptimizer.cpp",
 };
 
-/// MikkTSpace's source as pinned, but for one fix: its quicksorts rotate their seed by
-/// `seed >> (32 - t)`, a shift by 32 when `t` is 0 — undefined in C, and a trap under the sanitizer on
-/// meshes whose seed reaches it (a cube does). Masked to `(32 - t) & 31`, the shift x86 and arm64 make
-/// of it anyway. Read from the package at configure time; the build fails if the line is not there
-/// twice, so an upstream change is seen rather than compiled unpatched.
-fn patchMikkTSpace(b: *std.Build, mikktspace: *std.Build.Dependency) std.Build.LazyPath {
-    const root = mikktspace.builder.root;
-    const path = b.pathJoin(&.{ root.sub_path, "mikktspace.c" });
-    const source = root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(1 << 20)) catch |err| {
-        std.debug.panic("failed to read MikkTSpace's source '{s}': {t}", .{ path, err });
+/// A fix to a pinned C source: `broken`, there `count` times, each made `fixed`.
+const SourceFix = struct { broken: []const u8, fixed: []const u8, count: usize = 1 };
+
+/// `file` of the pinned `dependency` with `fixes` made, in order, read from the package at configure
+/// time. The build fails if a fix's `broken` is not there `count` times, so an upstream change is seen
+/// rather than compiled unpatched.
+fn patchSource(b: *std.Build, dependency: *std.Build.Dependency, file: []const u8, fixes: []const SourceFix) std.Build.LazyPath {
+    const root = dependency.builder.root;
+    const path = b.pathJoin(&.{ root.sub_path, file });
+    var source = root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(1 << 20)) catch |err| {
+        std.debug.panic("failed to read the pinned source '{s}': {t}", .{ path, err });
     };
-    const broken = "t=(uSeed<<t)|(uSeed>>(32-t));";
-    if (std.mem.count(u8, source, broken) != 2) std.debug.panic("MikkTSpace's source no longer rotates its seed as patchMikkTSpace fixes; look again", .{});
-    const fixed = std.mem.replaceOwned(u8, b.allocator, source, broken, "t=(uSeed<<t)|(uSeed>>((32-t)&31));") catch @panic("OOM");
-    return b.addWriteFiles().add("mikktspace.c", fixed);
+    for (fixes) |fix| {
+        const count = std.mem.count(u8, source, fix.broken);
+        if (count != fix.count) std.debug.panic("'{s}' holds {d}, not {d}, of what patchSource fixes; look again:\n{s}", .{ path, count, fix.count, fix.broken });
+        source = std.mem.replaceOwned(u8, b.allocator, source, fix.broken, fix.fixed) catch @panic("OOM");
+    }
+    return b.addWriteFiles().add(file, source);
 }
+
+/// MikkTSpace's one fix: its quicksorts rotate their seed by `seed >> (32 - t)`, a shift by 32 when `t`
+/// is 0 — undefined in C, and a trap under the sanitizer on meshes whose seed reaches it (a cube does).
+/// Masked to `(32 - t) & 31`, the shift x86 and arm64 make of it anyway.
+const mikktspace_fixes = [_]SourceFix{
+    .{ .broken = "t=(uSeed<<t)|(uSeed>>(32-t));", .fixed = "t=(uSeed<<t)|(uSeed>>((32-t)&31));", .count = 2 },
+};
 
 /// The fingerprint tool (`src/tools/fingerprint/`), which `fingerprint.zig`'s `makeFingerprint` runs.
 fn createFingerprint(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
