@@ -3,6 +3,7 @@
 //! started again from where it is whenever its target changes.
 
 const std = @import("std");
+const math = @import("math");
 const Spring = @import("Spring.zig");
 
 pub const Easing = union(enum) {
@@ -32,16 +33,10 @@ pub const Easing = union(enum) {
             const u = std.math.clamp(t, 0, 1);
             return switch (self) {
                 .linear => u,
-                .ease_in => u * u * u,
-                .ease_out => 1 - (1 - u) * (1 - u) * (1 - u),
+                .ease_in => math.easing.inCubic(u),
+                .ease_out => math.easing.outCubic(u),
                 .ease_in_out => u * u * (3 - 2 * u),
-                .ease_out_back => back: {
-                    // Robert Penner's back curve at its usual 1.70158, which overshoots by a tenth.
-                    const c1: f32 = 1.70158;
-                    const c3 = c1 + 1;
-                    const v = u - 1;
-                    break :back 1 + c3 * v * v * v + c1 * v * v;
-                },
+                .ease_out_back => math.easing.outBack(u),
             };
         }
     };

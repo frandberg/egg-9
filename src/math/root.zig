@@ -25,6 +25,8 @@ pub const Transform3D = @import("Transform3D.zig");
 pub const Grid = @import("Grid.zig");
 /// A 2D vector turned counterclockwise by an angle in radians — the one place a turn is written.
 pub const rotate = Transform.rotate;
+/// Easing curves from 0 at 0 to 1 at 1: Penner's family and CSS's cubic Bézier. See `easing.zig`.
+pub const easing = @import("easing.zig");
 /// View space onto clip space, orthographic or perspective. See `projection.zig`.
 pub const makeOrthographic = @import("projection.zig").makeOrthographic;
 pub const makePerspective = @import("projection.zig").makePerspective;
@@ -69,4 +71,5 @@ test {
     _ = @import("Quat.zig");
     _ = @import("Transform3D.zig");
     _ = @import("projection.zig");
+    _ = @import("easing.zig");
 }
