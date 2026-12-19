@@ -31,6 +31,11 @@ there is to learn here.
   with the display; text with shadows; sprites animated by an animator — an asset shared by every
   entity of a kind, Aseprite frame tags as its states, transitions on bool, float and trigger
   parameters your game sets by ids generated typed by kind.
+- **Rigs** — 2D cutout animation, as Spine and DragonBones do it: bones with sprite parts on them,
+  stretched, squashed and sheared; mesh parts bent by up to four bones a vertex, their weights given
+  or worked out from the bones; clips of their own with eased keys, deform keys and events, fitted to
+  your game's timings and faded into each other; weapons swapped or added in code, a blade's tip read
+  where it is drawn. Drawn batched with sprites.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
 - **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map

@@ -366,7 +366,7 @@ At the root:
   move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
   is — a scene's prefab
   instances spawned over the real asset
-  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name, a mesh part skinned by its bones each step and drawn where they bend it, moved with its entity; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
@@ -1290,7 +1290,7 @@ live`).
   each ready to draw and reached by a handle, plus what is drawn for one frame alone: tiled parallax
   background layers, then depth-sorted sprites (per-quad filter and `sort_order`, view culling,
   growing capacity, solid quads, lines, distance-field quads, quads cut to an ellipse, quads clipped to
-  a rectangle by the scissor), into scene
+  a rectangle by the scissor, textured triangles in the same depth-sorted stream), into scene
   images it owns, drawn by a post pass onto whatever output it is handed, then a screen layer over it in the output's
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
@@ -1314,6 +1314,14 @@ live`).
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
   `Text` component the editor draws, picks and edits.
+- **Rigs** (`src/engine/CLAUDE.md`, `rig2d/`; `src/assets/CLAUDE.md`, Rigs): 2D cutout animation — a
+  rig asset of bones, slots and parts (atlas sprites, or meshes over them), and clip assets of their own
+  naming it, eased keys per bone and slot, deform keys and events, the build checking a clip against its
+  rig; mesh parts skinned by up to four bones a vertex, weights given or worked out from a skin at rest,
+  bent further by deform keys; played by `rig2d.RigSet` — looped or once, fitted to a duration, faded —
+  events reported per step, bones overridden, parts swapped or added by the game and their points read;
+  drawn by `Renderer2D` as a figure of quads and triangles; a `rig` component in 2D scenes, driven
+  through `World2D`'s rig calls by the ids the build generates.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `world2d/`): authored entities as
   components in a uuid-keyed `scene.storage.Store`, saved as JSON by reflection; a scene holds the engine's
   components only, and settings it has exactly one of — its environment, clear color, backdrops,

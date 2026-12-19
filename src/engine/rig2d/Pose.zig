@@ -128,7 +128,7 @@ test "a clip is laid over the rest: turns and moves added, scales multiplied, sl
     defer arena.deinit();
     const asset = @import("asset");
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes, null);
     defer skeleton.deinit();
     const file = try asset.RigClip.parse(arena.allocator(), clip_json);
     var clip = try Clip.init(std.testing.allocator, &skeleton, &file);
@@ -162,7 +162,7 @@ test "a clip counting for part mixes from where the pose is, and shows its slots
     defer arena.deinit();
     const asset = @import("asset");
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes, null);
     defer skeleton.deinit();
     const file = try asset.RigClip.parse(arena.allocator(), clip_json);
     var clip = try Clip.init(std.testing.allocator, &skeleton, &file);
@@ -185,7 +185,7 @@ test "a deform's offsets are laid over the mesh it names, mixed by how much the 
     defer arena.deinit();
     const asset = @import("asset");
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.mesh_rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.mesh_sizes);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.mesh_sizes, null);
     defer skeleton.deinit();
     const file = try asset.RigClip.parse(arena.allocator(),
         \\{"format": "egg9.rig_clip", "version": 2, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
@@ -197,7 +197,8 @@ test "a deform's offsets are laid over the mesh it names, mixed by how much the 
     defer pose.deinit(std.testing.allocator);
     for (pose.deforms) |offset| try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, offset);
 
-    // Keyed under the cloth's slot, it moves the mesh it names — the body's, at its offsets 3 to 5.
+    // Keyed under the cloth's slot, it moves the mesh it names — `weighted`, which no slot shows, at its
+    // offsets 3 to 5.
     pose.apply(&skeleton, &clip, 0, 1);
     try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 4 }, pose.findDeform(&skeleton, 1)[1]);
     try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 4 }, pose.deforms[4]);

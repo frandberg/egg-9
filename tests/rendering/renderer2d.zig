@@ -895,7 +895,7 @@ test "a triangle sorts between quads by its depth, and blends between them in th
     });
 }
 
-test "a triangle wholly off screen is not drawn, and one covering it with every corner off it is" {
+test "culled triangles leave the drawn ones' records in place, and one covering the view with every corner off it is drawn" {
     // Handed over first, a triangle far right of the view, culled; between quads and triangles drawn,
     // another. Then a red quad at depth 0.5 on columns 0..15 and, behind it at 0.75, a green triangle
     // whose corners are all far outside the view on three sides of it, covering all of it. The quad

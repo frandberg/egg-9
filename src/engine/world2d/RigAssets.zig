@@ -12,9 +12,10 @@ const RigAssets = @This();
 
 const log = std.log.scoped(.engine);
 
-/// A clip and the asset it was made from, which the events it plays name.
+/// A clip and the asset it was made from, which the events it plays name, and the rig it plays on.
 const Loaded = struct {
     handle: asset.RigClipHandle,
+    rig: asset.RigHandle,
     clip: rig2d.Clip,
 };
 
@@ -69,11 +70,12 @@ pub fn findSkeleton(self: *RigAssets, assets: *AssetSet, handle: asset.RigHandle
     try self.skeletons.ensureUnusedCapacity(self.allocator, 1);
     const skeleton = try self.allocator.create(rig2d.Skeleton);
     errdefer self.allocator.destroy(skeleton);
-    skeleton.* = rig2d.Skeleton.init(self.allocator, file, sizes) catch |err| {
+    var problem: rig2d.Skeleton.Problem = .{};
+    skeleton.* = rig2d.Skeleton.init(self.allocator, file, sizes, &problem) catch |err| {
         switch (err) {
             error.OutOfMemory => {},
-            error.RigMeshVertexOutOfBounds => log.warn("rig {f} has a mesh vertex outside its sprite", .{handle}),
-            error.RigMeshBoneDegenerate => log.warn("rig {f} weights a mesh to a bone scaled to nothing at rest", .{handle}),
+            error.RigMeshVertexOutOfBounds => log.warn("rig {f}: the mesh of '{s}' has vertex {d} outside its sprite", .{ handle, problem.attachment, problem.vertex.? }),
+            error.RigMeshBoneDegenerate => log.warn("rig {f}: the mesh of '{s}' is weighted to the bone '{s}', scaled to nothing at rest", .{ handle, problem.attachment, problem.bone }),
         }
         return err;
     };
@@ -81,14 +83,23 @@ pub fn findSkeleton(self: *RigAssets, assets: *AssetSet, handle: asset.RigHandle
     return skeleton;
 }
 
-/// What `findClip` fails with: its load, a clip of another rig — logged with both — and what it names
-/// that its rig lacks, logged with the name.
+/// What `findClip` fails with: its load and its rig's skeleton's (`FindSkeletonError`), a clip of another
+/// rig — logged with both — and what it names that its rig lacks or deforms that is no mesh of as many
+/// vertices (`rig2d.Clip.InitError`), logged with the name.
 pub const FindClipError = FindSkeletonError || rig2d.Clip.InitError || error{RigClipOfAnotherRig};
 
 /// The clip `handle` resolved against the skeleton of `rig`, made the first time. A clip whose file names
 /// another rig is `error.RigClipOfAnotherRig`.
 pub fn findClip(self: *RigAssets, assets: *AssetSet, rig: asset.RigHandle, handle: asset.RigClipHandle) FindClipError!*const rig2d.Clip {
-    if (self.clips.get(handle)) |loaded| return &loaded.clip;
+    if (self.clips.get(handle)) |loaded| {
+        // Resolved against its own rig's skeleton: on another's, its indices name other bones, slots and
+        // parts.
+        if (!loaded.rig.eql(rig)) {
+            log.warn("rig clip {f} is a clip of the rig {f}, not of {f}", .{ handle, loaded.rig, rig });
+            return error.RigClipOfAnotherRig;
+        }
+        return &loaded.clip;
+    }
     const skeleton = try self.findSkeleton(assets, rig);
     const file = try assets.loadRigClip(handle);
     // The clip's own validation checked the uuid's text.
@@ -100,7 +111,7 @@ pub fn findClip(self: *RigAssets, assets: *AssetSet, rig: asset.RigHandle, handl
     try self.clips.ensureUnusedCapacity(self.allocator, 1);
     const loaded = try self.allocator.create(Loaded);
     errdefer self.allocator.destroy(loaded);
-    loaded.* = .{ .handle = handle, .clip = rig2d.Clip.init(self.allocator, skeleton, file) catch |err| {
+    loaded.* = .{ .handle = handle, .rig = rig, .clip = rig2d.Clip.init(self.allocator, skeleton, file) catch |err| {
         if (err != error.OutOfMemory) {
             const mismatch = file.checkAgainst(skeleton.rig).?;
             switch (mismatch.what) {
@@ -191,6 +202,8 @@ test "a clip of another rig, or naming what its rig lacks, is refused by name; a
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
     try std.testing.expectError(error.RigClipOfAnotherRig, rigs.findClip(&set, rig_handle, .fromInt(0x00000000_0000_4000_8000_000000000c01)));
+    // A clip found once for its rig is still refused for another: the cache answers for its own rig alone.
+    try std.testing.expectError(error.RigClipOfAnotherRig, rigs.findClip(&set, .fromInt(0x00000000_0000_4000_8000_0000000000a9), clip_handle));
     try std.testing.expectError(error.RigClipNameMissing, rigs.findClip(&set, rig_handle, .fromInt(0x00000000_0000_4000_8000_000000000c02)));
 }
 

@@ -243,7 +243,7 @@ test "a clip resolves its names to the skeleton's indices, and refuses one the r
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes, null);
     defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var clip = try init(std.testing.allocator, &skeleton, &file);
@@ -267,7 +267,7 @@ test "a deform resolves to its mesh's index, refuses offsets not one per vertex,
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.mesh_rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.mesh_sizes);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.mesh_sizes, null);
     defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(),
         \\{"format": "egg9.rig_clip", "version": 2, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
@@ -294,7 +294,7 @@ test "a clip resolving runs out of memory at every allocation, leaving nothing" 
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes, null);
     defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var index: usize = 0;
@@ -344,7 +344,7 @@ test "attachments and draw orders step, and events are found once each within a 
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes, null);
     defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var clip = try init(std.testing.allocator, &skeleton, &file);

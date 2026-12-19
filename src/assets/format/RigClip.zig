@@ -174,7 +174,7 @@ pub const ValidateError = error{
     RigClipCurveInvalid,
     RigClipBoneRepeated,
     RigClipSlotRepeated,
-    /// One slot's deforms naming one attachment twice.
+    /// Deforms naming one attachment twice in the clip, from one slot's tracks or two.
     RigClipDeformRepeated,
     /// A deform's keys not each an offset for as many vertices as the first's.
     RigClipDeformMiscounted,
@@ -202,8 +202,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!RigClip
 
 /// Refuses a clip that is not whole by itself: a rig that is not a version-4 uuid, a duration not
 /// positive and finite, a key outside 0 to the duration or before the one ahead of it in its track, a
-/// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, a slot's deforms
-/// naming one attachment twice, a deform's keys of different lengths, and a name empty or not UTF-8.
+/// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, deforms naming
+/// one attachment twice in the clip, a deform's keys of different lengths, and a name empty or not UTF-8.
 /// That what it names is its rig's is `checkAgainst`'s.
 pub fn validate(self: RigClip) ValidateError!void {
     if (!isUuidText(self.rig)) return error.RigClipRigNotUuid;
@@ -228,7 +228,12 @@ pub fn validate(self: RigClip) ValidateError!void {
         for (tracks.color) |key| try checkFinite(&key.color);
         for (tracks.deform, 0..) |deform, deform_index| {
             try Rig.checkName(deform.attachment);
+            // A deform moves its attachment whichever slot shows it, so one attachment is deformed once
+            // in the clip, from whichever slot's tracks.
             for (tracks.deform[0..deform_index]) |earlier| if (std.mem.eql(u8, earlier.attachment, deform.attachment)) return error.RigClipDeformRepeated;
+            for (self.slots[0..index]) |earlier_slot| for (earlier_slot.deform) |earlier| {
+                if (std.mem.eql(u8, earlier.attachment, deform.attachment)) return error.RigClipDeformRepeated;
+            };
             try self.checkKeys(DeformKey, deform.keys);
             for (deform.keys) |key| {
                 if (key.offsets.len != deform.keys[0].offsets.len) return error.RigClipDeformMiscounted;
@@ -355,6 +360,8 @@ test "a clip that is not whole is refused by name" {
         .{ .error_name = error.RigClipFileUnrecognized, .json = "{\"format\": \"egg9.rig\", \"version\": 1}" },
         .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 3}" },
         .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}, {\"attachment\": \"m\", \"keys\": []}]}]}" },
+        // Deformed from two slots' tracks: a deform is its attachment's, whichever slot shows it.
+        .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}, {\"slot\": \"b\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}]}" },
         .{ .error_name = error.RigClipDeformMiscounted, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0]]}, {\"time\": 1, \"offsets\": [[0, 0], [1, 1]]}]}]}]}" },
         .{ .error_name = error.RigClipKeysUnordered, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": [{\"time\": 0.5, \"offsets\": []}, {\"time\": 0, \"offsets\": []}]}]}]}" },
         .{ .error_name = error.RigClipRigNotUuid, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"hero\", \"duration\": 1}" },

@@ -387,7 +387,7 @@ fn testPass() SpritePass {
 }
 
 test "a mesh part samples its sprite's rect in the page, and draws its triangles where the pose put its vertices, placed with the rig" {
-    OneAtlas.atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .nearest };
+    OneAtlas.atlas = .{ .page = .next(), .normal_page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .nearest };
     var context: u8 = 0;
     var assets: AssetSet = .init(std.testing.allocator, .{ .ctx = &context, .vtab = &OneAtlas.vtab });
     defer assets.deinit();
@@ -430,6 +430,8 @@ test "a mesh part samples its sprite's rect in the page, and draws its triangles
     try std.testing.expectEqual(math.Vec2f{ .x = 0.75, .y = 0.75 }, first.texcoords[2]);
     try std.testing.expectEqual(math.Vec2f{ .x = 0.75, .y = 0.5 }, second.texcoords[1]);
     try std.testing.expectEqual(OneAtlas.atlas.page, pass.draws.items(.texture)[0].?);
+    // Lit by its atlas's normal page, as a region part is: every triangle carries it.
+    for (pass.draws.items(.normal_map)) |normal_map| try std.testing.expectEqual(OneAtlas.atlas.normal_page.?, normal_map.?);
 
     // Covered where the bent corner reaches, which the rectangle did not, and at its depth.
     try std.testing.expectEqual(@as(f32, 2), set.findDepthAt(handle, .{ .x = 10.9, .y = 1.2 }).?);

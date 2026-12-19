@@ -237,6 +237,13 @@ pub fn setAttachment(self: *RigSet, handle: Handle, slot: u16, attachment: ?u16)
 /// returns, which `setAttachment` takes. Its sprite name, points and mesh must stay where they are
 /// while the rig runs. A mesh is placed by the bone of the slot showing it unless it has a skin, whose
 /// bones are the skeleton's; no clip deforms it.
+/// Room for one more part on the rig, so the `addAttachment` after it cannot run out of memory: for a
+/// caller that keeps the part somewhere else too, and must not have one side hold it without the other.
+pub fn reserveAttachment(self: *RigSet, handle: Handle) (HandleError || std.mem.Allocator.Error)!void {
+    const instance = try self.rigs.validate(handle);
+    try instance.extra.ensureUnusedCapacity(self.allocator, 1);
+}
+
 pub fn addAttachment(self: *RigSet, handle: Handle, attachment: Skeleton.Attachment) (HandleError || std.mem.Allocator.Error)!u16 {
     const instance = try self.rigs.validate(handle);
     try instance.extra.append(self.allocator, attachment);
@@ -246,16 +253,29 @@ pub fn addAttachment(self: *RigSet, handle: Handle, attachment: Skeleton.Attachm
 
 /// Every rig advanced by `dt` seconds and posed: its clips, its fade, then the game's overrides, and its
 /// meshes' vertices placed. The events playback passed, in rig order and time order within a rig, valid
-/// until the next `update`. Out of memory leaves the rig it was reached at, and those after it, as they
-/// were.
+/// until the next `update`. Whole or not at all: out of memory leaves every rig as it was and reports no
+/// event, so a later step passes them again.
 pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
     self.events.clearRetainingCapacity();
+    // Everything that allocates first — room for each rig's meshes, then the events the step passes —
+    // and only then anything moved.
     var it = self.rigs.iterator();
+    while (it.next()) |entry| try entry.value.vertices.ensureTotalCapacity(self.allocator, entry.value.countVertexCapacity());
+    it = self.rigs.iterator();
+    while (it.next()) |entry| {
+        if (entry.value.current) |current| self.collectEvents(entry.handle, current, dt) catch |err| {
+            self.events.clearRetainingCapacity();
+            return err;
+        };
+    }
+    it = self.rigs.iterator();
     while (it.next()) |entry| {
         const instance = entry.value;
-        // Room for its meshes before anything moves, so a rig is posed and placed whole or not at all.
-        try instance.vertices.ensureTotalCapacity(self.allocator, instance.countVertexCapacity());
-        if (instance.current) |*current| try self.advance(entry.handle, current, dt);
+        if (instance.current) |*current| if (!current.ended) {
+            const moved = advanceTime(current.*, dt);
+            current.time = moved.time;
+            current.ended = moved.ended;
+        };
         if (instance.previous) |*previous| {
             // A clip fading out keeps its pace but reports nothing: its events are the one replacing it's.
             previous.time = advanceTime(previous.*, dt).time;
@@ -267,11 +287,10 @@ pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
     return self.events.items;
 }
 
-/// `playing` moved on by `dt`, the events it passed collected.
-fn advance(self: *RigSet, rig: Handle, playing: *Playing, dt: f32) std.mem.Allocator.Error!void {
+/// The events `playing` passes moving on by `dt`, collected; nothing of it changed.
+fn collectEvents(self: *RigSet, rig: Handle, playing: Playing, dt: f32) std.mem.Allocator.Error!void {
     if (playing.ended) return;
-    const from = playing.time;
-    const moved = advanceTime(playing.*, dt);
+    const moved = advanceTime(playing, dt);
     const Collect = struct {
         set: *RigSet,
         rig: Handle,
@@ -287,16 +306,14 @@ fn advance(self: *RigSet, rig: Handle, playing: *Playing, dt: f32) std.mem.Alloc
     const collect: Collect = .{ .set = self, .rig = rig, .clip = playing.clip, .failed = &failed };
     const clip = playing.clip;
     if (moved.wraps == 0) {
-        clip.findEvents(from, moved.time, moved.ended, collect, Collect.add);
+        clip.findEvents(playing.time, moved.time, moved.ended, collect, Collect.add);
     } else {
-        clip.findEvents(from, clip.duration, false, collect, Collect.add);
+        clip.findEvents(playing.time, clip.duration, false, collect, Collect.add);
         // A step longer than the clip passes all of it for each whole time round.
         for (1..moved.wraps) |_| clip.findEvents(0, clip.duration, false, collect, Collect.add);
         clip.findEvents(0, moved.time, false, collect, Collect.add);
     }
     if (failed) return error.OutOfMemory;
-    playing.time = moved.time;
-    playing.ended = moved.ended;
 }
 
 /// Where `playing` is after `dt`, how many times it wrapped round, and whether a clip played once ended.
@@ -404,7 +421,7 @@ const Fixture = struct {
         errdefer fixture.arena.deinit();
         const rig = try fixture.arena.allocator().create(@import("asset").Rig);
         rig.* = try @import("asset").Rig.parse(fixture.arena.allocator(), Skeleton.testing.rig_json);
-        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig, &Skeleton.testing.sizes);
+        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig, &Skeleton.testing.sizes, null);
         const file = try fixture.arena.allocator().create(@import("asset").RigClip);
         file.* = try @import("asset").RigClip.parse(fixture.arena.allocator(), clip_json);
         fixture.clip = try Clip.init(std.testing.allocator, &fixture.skeleton, file);
@@ -563,7 +580,7 @@ const MeshFixture = struct {
         errdefer fixture.arena.deinit();
         const rig = try fixture.arena.allocator().create(asset.Rig);
         rig.* = try asset.Rig.parse(fixture.arena.allocator(), Skeleton.testing.mesh_rig_json);
-        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig, &Skeleton.testing.mesh_sizes);
+        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig, &Skeleton.testing.mesh_sizes, null);
     }
 
     fn deinit(fixture: *MeshFixture) void {
@@ -672,4 +689,23 @@ test "a rig of meshes runs out of memory at every allocation, posed and placed w
         try std.testing.expectEqual(if (updated) added else 0, draws.items[0].attachment);
         if (!failing.has_induced_failure) break;
     }
+}
+
+test "an update that runs out of memory moves no rig and loses no event: the next reports it" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    try set.play(rig, &fixture.clip, .{ .start = 0.4 });
+    // The step passes `hit` at 0.5, and the event's room is the first thing it allocates.
+    var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 0 });
+    set.allocator = failing.allocator();
+    try std.testing.expectError(error.OutOfMemory, set.update(0.2));
+    try std.testing.expectEqual(@as(f32, 0.4), (try set.playback(rig)).?.time);
+    set.allocator = std.testing.allocator;
+    const events = try set.update(0.2);
+    try std.testing.expectEqual(@as(usize, 1), events.len);
+    try std.testing.expectEqual(@as(u16, 1), events[0].id);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), (try set.playback(rig)).?.time, 1e-6);
 }

@@ -613,8 +613,9 @@ pub fn World(comptime GameComponents: type) type {
             return entity.instance.rig orelse error.EntityWithoutRig;
         }
 
-        /// What `playRig` fails with: the entity, loading the clip, a clip of another rig, one naming what the
-        /// rig lacks, and an option `RigSet.play` refuses.
+        /// What `playRig` fails with: the entity, loading the clip and its rig's skeleton
+        /// (`RigAssets.FindClipError`), a clip of another rig, one naming what the rig lacks or deforming
+        /// a part that is no mesh, or of another count of vertices, and an option `RigSet.play` refuses.
         pub const PlayRigError = RigError || RigAssets.FindClipError || error{ PlaySpeedInvalid, PlayDurationInvalid, PlayFadeInvalid, PlayStartOutOfRange };
 
         /// `id`'s rig playing `clip` from the next step, as `options` say — looped or once, at a speed or
@@ -673,11 +674,15 @@ pub fn World(comptime GameComponents: type) type {
         pub fn addRigPart(self: *World2D, id: Id, atlas: asset.AtlasHandle, sprite: []const u8, placement: rig2d.Skeleton.Local, points: []const asset.Rig.Point) (RigError || Renderer2D.AddRigError)!u16 {
             const rig = try self.findRig(id);
             const kept = try self.rig_assets.keepPart(.{ .placement = placement, .atlas = atlas, .sprite = sprite, .points = points });
-            const drawn = try self.renderer.addRigPart(rig.drawn, &self.assets, .{ .atlas = atlas, .sprite = kept.sprite });
-            const played = self.rigs.addAttachment(rig.played, kept) catch |err| switch (err) {
+            // The rig's room first, so neither the renderer nor the rig holds the part without the other:
+            // what fails after it — the renderer's resolving — leaves both as they were.
+            self.rigs.reserveAttachment(rig.played) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 error.HandleStale, error.HandleInvalid => unreachable,
             };
+            const drawn = try self.renderer.addRigPart(rig.drawn, &self.assets, .{ .atlas = atlas, .sprite = kept.sprite });
+            // Reserved above, on the entity's live rig.
+            const played = self.rigs.addAttachment(rig.played, kept) catch unreachable;
             // The renderer and the rig count the rig's parts alike.
             std.debug.assert(drawn == played);
             return played;
