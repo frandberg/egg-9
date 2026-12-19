@@ -97,6 +97,13 @@ pub const RigAttachment = struct {
     index: u16,
 };
 
+/// A constraint of a rig, its place in its `constraints`, as `RigBone` is a bone: what
+/// `<rig>_constraints` names, so a game sets an ik constraint's target without a name or a search.
+pub const RigConstraint = struct {
+    rig: RigHandle,
+    index: u16,
+};
+
 /// An event of a rig clip: the clip, and the event's place among its names, each once in the order
 /// they first appear (`RigClip.listEventNames`). What the generated `asset_names.<clip>_events` names,
 /// so a game tells which event playback passed without comparing text.

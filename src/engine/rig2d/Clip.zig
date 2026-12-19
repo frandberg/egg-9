@@ -81,7 +81,7 @@ pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigC
 pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *const RigClip) InitError!Clip {
     const rig = &skeleton.rig;
     if (file.checkAgainst(rig.*)) |mismatch| return switch (mismatch.what) {
-        .bone, .slot, .attachment, .draw_order => error.RigClipNameMissing,
+        .bone, .slot, .attachment, .draw_order, .constraint, .constraint_key_mismatched => error.RigClipNameMissing,
         .deform_not_mesh, .deform_miscounted => error.RigClipDeformMismatched,
     };
     var arena_state: std.heap.ArenaAllocator = .init(allocator);

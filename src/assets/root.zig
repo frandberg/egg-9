@@ -102,11 +102,13 @@ pub const PrefabEntity = handle.PrefabEntity;
 pub const BoolParameter = handle.BoolParameter;
 pub const FloatParameter = handle.FloatParameter;
 pub const Trigger = handle.Trigger;
-/// A rig's bones, slots and attachments and a rig clip's events, by index: what the generated
-/// `<rig>_bones`, `<rig>_slots`, `<rig>_attachments` and `<clip>_events` name.
+/// A rig's bones, slots, attachments and constraints and a rig clip's events, by index: what the
+/// generated `<rig>_bones`, `<rig>_slots`, `<rig>_attachments`, `<rig>_constraints` and
+/// `<clip>_events` name.
 pub const RigBone = handle.RigBone;
 pub const RigSlot = handle.RigSlot;
 pub const RigAttachment = handle.RigAttachment;
+pub const RigConstraint = handle.RigConstraint;
 pub const RigEvent = handle.RigEvent;
 
 /// Hand-authored, committed: the source assets a project has.
