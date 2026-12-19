@@ -48,7 +48,7 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, rig, rig-clip, font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig — its meshes, weights and skins, version 1 read as 2 — rig-clip — its deforms checked against their meshes — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
@@ -152,7 +152,12 @@ At the root:
     round, attachments and draw orders stepping — laid over its rest and mixed by an alpha, playback
     stepped and fitted to a duration, events once each in the step that passes them round a loop and at
     an end, a fade, the game's overrides, swapped and added parts and their points, the figure posed and
-    placed as a whole, a clip of another rig or naming what its rig lacks refused by name; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
+    placed as a whole, a clip of another rig or naming what its rig lacks refused by name, a mesh part's
+    grid and vertices placed from its sprite's center, a skin's weights by distance, a weighted vertex
+    following its bones from their rest and blended between two, a deform's offsets mixed by an alpha
+    onto the mesh it names, a mesh drawn as its vertices in the rig's frame, placed whole or not at all
+    when out of memory, a vertex outside its sprite, a bone scaled to nothing and a sprite its atlas
+    lacks refused by name; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
     face's two points solved together, a turning platform carrying what stands on it — bouncing — a box
     as high as a ball, across a tile seam as on a flat floor, the threshold the app's — `moveAndSlide`

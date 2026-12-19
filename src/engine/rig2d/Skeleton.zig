@@ -6,6 +6,12 @@
 //! and the rig is placed in the world as a whole (`placement`): so what a bone inherits of its parent
 //! (`asset.Rig.Inherit`) is said within the rig, and a cape that stays upright stays so as its entity
 //! turns with it.
+//!
+//! **A mesh part is its sprite as triangles whose vertices move apart** (`Mesh`): each vertex placed in
+//! the part's own frame — the sprite's pixels from its center, +y up, where a quad's corners are — moved
+//! by a clip's offsets there (`Pose.deforms`), then by its bones: the slot's bone and the part's
+//! placement, as a quad, or each bone it is weighted to, by how far that bone has moved from its rest
+//! (`Skin`) — linear blend skinning (`placeMesh`).
 
 const std = @import("std");
 const asset = @import("asset");
@@ -54,13 +60,50 @@ pub const Slot = struct {
 
 pub const Attachment = struct {
     /// The part's quad on its bone: a unit square centered on the origin taken to the sprite's place,
-    /// turn and scale — its size in pixels is the sprite's, which whoever draws it knows.
+    /// turn and scale — its size in pixels is the sprite's, which whoever draws it knows. A weighted
+    /// mesh's is relative to its skin's bone at rest instead (`Skin.rest`).
     placement: Local,
     atlas: asset.AtlasHandle,
     /// The sprite's name in `atlas`.
     sprite: []const u8,
     /// Its points, each in the part's own frame.
     points: []const asset.Rig.Point,
+    /// The sprite drawn as a mesh, in place of its quad; none for a quad.
+    mesh: ?Mesh = null,
+};
+
+/// A part's sprite as triangles.
+pub const Mesh = struct {
+    /// Each vertex in the part's own frame: the sprite's pixels from its center, +y up — the frame its
+    /// quad's corners are at half its size in, and its points are in.
+    vertices: []const math.Vec2f,
+    /// Each vertex's place on the sprite's image, in its pixels from the untrimmed sprite's top-left,
+    /// y down: where a renderer samples it.
+    uvs: []const [2]f32,
+    /// Three indices into the vertices each, facing either way.
+    triangles: []const [3]u16,
+    /// The bones moving it; none follows the bone of the slot showing it, placed by its attachment's
+    /// placement, as a quad.
+    skin: ?Skin = null,
+};
+
+/// A weighted mesh's bones.
+pub const Skin = struct {
+    /// The bone it is laid out on: what its attachment's placement is relative to at rest, and what its
+    /// points are placed by.
+    bone: u16,
+    /// The part's frame at rest, in the rig's space: its bone's rest matrix times its placement.
+    rest: math.Mat4f,
+    /// Per vertex, the bones it follows and how much, summing to 1; the ones it does not use at weight 0.
+    influences: []const [max_influences]Influence,
+};
+
+pub const max_influences = asset.Rig.max_weights;
+
+/// A bone a vertex follows, and how much.
+pub const Influence = struct {
+    bone: u16 = 0,
+    weight: f32 = 0,
 };
 
 /// What everything here is in, the rig's copy included.
@@ -72,10 +115,31 @@ slots: []Slot,
 attachments: []Attachment,
 /// World units a pixel of the rig is: what its placement is scaled by.
 scale: f32,
+/// Each bone's matrix in the rig's space at rest, and its inverse: what a weighted mesh's vertices are
+/// moved from. A bone with no inverse — scaled to nothing at rest — has the identity, and no mesh is
+/// weighted to it (`error.RigMeshBoneDegenerate`).
+rest_worlds: []math.Mat4f,
+rest_inverses: []math.Mat4f,
+/// Where each attachment's offsets start among a pose's (`Pose.deforms`), as many as its mesh has
+/// vertices — none for a quad.
+deform_starts: []u32,
+/// How many offsets a pose holds: every mesh's vertices.
+deform_count: u32,
+/// The most vertices any of its meshes has.
+max_mesh_vertices: u32,
+
+/// What `init` fails with beside out of memory: a mesh vertex outside its sprite, and a mesh weighted
+/// to a bone, or laid out on one, scaled to nothing at rest, which no vertex could be moved from.
+/// Neither names the rig, which the caller logs.
+pub const InitError = std.mem.Allocator.Error || error{ RigMeshVertexOutOfBounds, RigMeshBoneDegenerate };
 
 /// The rig's bones, slots and parts by index. An attachment's atlas is checked a uuid by the file's own
-/// validation; it is read here.
-pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig) std.mem.Allocator.Error!Skeleton {
+/// validation; it is read here. `sprite_sizes` is the untrimmed size in pixels of each attachment's
+/// sprite, in the rig's attachment order: what a mesh's vertices are placed by — a quad's is read and
+/// ignored. A mesh's vertex outside its sprite is `error.RigMeshVertexOutOfBounds`; a weighted mesh on a
+/// bone with no inverse at rest, `error.RigMeshBoneDegenerate`.
+pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: []const [2]f32) InitError!Skeleton {
+    std.debug.assert(sprite_sizes.len == file.attachments.len);
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -86,20 +150,211 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig) std.mem.Alloca
         .rest = .{ .x = bone.x, .y = bone.y, .rotation = bone.rotation, .scale_x = bone.scale_x, .scale_y = bone.scale_y, .shear_x = bone.shear_x, .shear_y = bone.shear_y },
         .inherit = bone.inherit,
     };
+    var skeleton: Skeleton = .{
+        .arena = undefined,
+        .rig = rig,
+        .bones = bones,
+        .slots = &.{},
+        .attachments = &.{},
+        .scale = 1 / rig.pixels_per_unit,
+        .rest_worlds = try arena.alloc(math.Mat4f, bones.len),
+        .rest_inverses = try arena.alloc(math.Mat4f, bones.len),
+        .deform_starts = try arena.alloc(u32, rig.attachments.len),
+        .deform_count = 0,
+        .max_mesh_vertices = 0,
+    };
+    const rests = try arena.alloc(Local, bones.len);
+    for (rests, bones) |*rest, bone| rest.* = bone.rest;
+    skeleton.computeWorlds(rests, skeleton.rest_worlds);
+    for (skeleton.rest_worlds, skeleton.rest_inverses) |world, *inverse| inverse.* = invertAffine(world) orelse math.Matrix.identity(4, f32);
     const slots = try arena.alloc(Slot, rig.slots.len);
     for (rig.slots, slots) |slot, *made| made.* = .{
         .bone = @intCast(rig.findBone(slot.bone).?),
         .attachment = if (slot.attachment) |name| @intCast(rig.findAttachment(name).?) else null,
         .color = .{ .r = slot.color[0], .g = slot.color[1], .b = slot.color[2], .a = slot.color[3] },
     };
+    skeleton.slots = slots;
     const attachments = try arena.alloc(Attachment, rig.attachments.len);
-    for (rig.attachments, attachments) |attachment, *made| made.* = .{
-        .placement = .{ .x = attachment.x, .y = attachment.y, .rotation = attachment.rotation, .scale_x = attachment.scale_x, .scale_y = attachment.scale_y },
-        .atlas = asset.AtlasHandle.parse(attachment.atlas) catch unreachable, // `asset.Rig.validate` checked it
-        .sprite = attachment.sprite,
-        .points = attachment.points,
+    for (rig.attachments, attachments, sprite_sizes, skeleton.deform_starts) |attachment, *made, size, *deform_start| {
+        made.* = .{
+            .placement = .{ .x = attachment.x, .y = attachment.y, .rotation = attachment.rotation, .scale_x = attachment.scale_x, .scale_y = attachment.scale_y },
+            .atlas = asset.AtlasHandle.parse(attachment.atlas) catch unreachable, // `asset.Rig.validate` checked it
+            .sprite = attachment.sprite,
+            .points = attachment.points,
+        };
+        deform_start.* = skeleton.deform_count;
+        if (attachment.mesh) |mesh| {
+            const resolved = try skeleton.resolveMesh(arena, mesh, made.placement, size);
+            made.mesh = resolved;
+            const count: u32 = @intCast(resolved.vertices.len);
+            skeleton.deform_count += count;
+            skeleton.max_mesh_vertices = @max(skeleton.max_mesh_vertices, count);
+        }
+    }
+    skeleton.attachments = attachments;
+    skeleton.arena = arena_state;
+    return skeleton;
+}
+
+/// `mesh` placed on a sprite of `size` pixels: its vertices in the part's frame, its triangles, and its
+/// skin, its weights worked out at rest when it names a skin. The rig's own validation checked what it
+/// names.
+fn resolveMesh(self: *const Skeleton, arena: std.mem.Allocator, mesh: asset.Rig.Mesh, placement: Local, size: [2]f32) InitError!Mesh {
+    const count = mesh.vertexCount();
+    const uvs = try arena.alloc([2]f32, count);
+    var triangles: [][3]u16 = undefined;
+    if (mesh.grid) |grid| {
+        const columns: usize = grid.columns;
+        const rows: usize = grid.rows;
+        for (0..rows + 1) |row| for (0..columns + 1) |column| {
+            uvs[row * (columns + 1) + column] = .{
+                size[0] * @as(f32, @floatFromInt(column)) / @as(f32, @floatFromInt(columns)),
+                size[1] * @as(f32, @floatFromInt(row)) / @as(f32, @floatFromInt(rows)),
+            };
+        };
+        triangles = try arena.alloc([3]u16, columns * rows * 2);
+        for (0..rows) |row| for (0..columns) |column| {
+            const top_left: u16 = @intCast(row * (columns + 1) + column);
+            const bottom_left: u16 = @intCast(top_left + columns + 1);
+            const cell = (row * columns + column) * 2;
+            triangles[cell] = .{ top_left, bottom_left, top_left + 1 };
+            triangles[cell + 1] = .{ top_left + 1, bottom_left, bottom_left + 1 };
+        };
+    } else {
+        for (mesh.vertices.?, uvs) |vertex, *uv| {
+            if (vertex[0] < 0 or vertex[0] > size[0] or vertex[1] < 0 or vertex[1] > size[1]) return error.RigMeshVertexOutOfBounds;
+            uv.* = vertex;
+        }
+        triangles = try arena.alloc([3]u16, mesh.triangles.?.len);
+        for (mesh.triangles.?, triangles) |triangle, *made| made.* = .{ @intCast(triangle[0]), @intCast(triangle[1]), @intCast(triangle[2]) };
+    }
+    const vertices = try arena.alloc(math.Vec2f, count);
+    for (uvs, vertices) |uv, *vertex| vertex.* = .{ .x = uv[0] - size[0] / 2, .y = size[1] / 2 - uv[1] };
+    if (!mesh.isWeighted()) return .{ .vertices = vertices, .uvs = uvs, .triangles = triangles };
+
+    const bone: u16 = @intCast(self.rig.findBone(mesh.bone.?).?);
+    if (invertAffine(self.rest_worlds[bone]) == null) return error.RigMeshBoneDegenerate;
+    const rest = math.Matrix.mulMat(self.rest_worlds[bone], placement.mat4());
+    const influences = try arena.alloc([max_influences]Influence, count);
+    if (mesh.weights) |weights| {
+        for (weights, influences) |given, *vertex| {
+            vertex.* = @splat(.{});
+            for (given, vertex[0..given.len]) |weight, *influence| influence.* = .{ .bone = @intCast(self.rig.findBone(weight.bone).?), .weight = weight.weight };
+        }
+    } else {
+        const bones = try arena.alloc(u16, mesh.skin.?.bones.len);
+        for (mesh.skin.?.bones, bones) |name, *index| index.* = @intCast(self.rig.findBone(name).?);
+        for (vertices, influences) |vertex, *weighted| weighted.* = self.weighByDistance(bones, placePoint(rest, vertex));
+    }
+    for (influences) |vertex| for (vertex) |influence| {
+        if (influence.weight > 0 and invertAffine(self.rest_worlds[influence.bone]) == null) return error.RigMeshBoneDegenerate;
     };
-    return .{ .arena = arena_state, .rig = rig, .bones = bones, .slots = slots, .attachments = attachments, .scale = 1 / rig.pixels_per_unit };
+    return .{ .vertices = vertices, .uvs = uvs, .triangles = triangles, .skin = .{ .bone = bone, .rest = rest, .influences = influences } };
+}
+
+/// A point of the rig at rest weighted to each of `bones` by the inverse square of its distance from
+/// the bone's segment, the `max_influences` nearest kept and scaled to sum to 1. On a bone, that bone's
+/// alone — shared evenly by every bone it is on.
+fn weighByDistance(self: *const Skeleton, bones: []const u16, point: math.Vec2f) [max_influences]Influence {
+    var kept: [max_influences]Influence = @splat(.{});
+    var on_bone: usize = 0;
+    for (bones) |bone| {
+        const world = self.rest_worlds[bone];
+        const start = placePoint(world, .{ .x = 0, .y = 0 });
+        const end = placePoint(world, .{ .x = self.rig.bones[bone].length, .y = 0 });
+        const distance_squared = measureSegmentDistanceSquared(point, start, end);
+        // On the bone: it, and any other it is on, take the vertex whole.
+        if (distance_squared <= on_bone_distance_squared) {
+            if (on_bone == 0) kept = @splat(.{});
+            if (on_bone < max_influences) kept[on_bone] = .{ .bone = bone, .weight = 1 };
+            on_bone += 1;
+            continue;
+        }
+        if (on_bone > 0) continue;
+        // In among the nearest: in place of the farthest kept, which has the least weight.
+        const weight = 1 / distance_squared;
+        var least: usize = 0;
+        for (kept, 0..) |influence, index| if (influence.weight < kept[least].weight) {
+            least = index;
+        };
+        if (weight > kept[least].weight) kept[least] = .{ .bone = bone, .weight = weight };
+    }
+    var sum: f32 = 0;
+    for (kept) |influence| sum += influence.weight;
+    for (&kept) |*influence| influence.weight /= sum;
+    return kept;
+}
+
+/// How near, in squared pixels, a vertex is on a bone.
+const on_bone_distance_squared = 1e-8;
+
+fn measureSegmentDistanceSquared(point: math.Vec2f, start: math.Vec2f, end: math.Vec2f) f32 {
+    const along: math.Vec2f = .{ .x = end.x - start.x, .y = end.y - start.y };
+    const to_point: math.Vec2f = .{ .x = point.x - start.x, .y = point.y - start.y };
+    const length_squared = along.x * along.x + along.y * along.y;
+    const fraction = if (length_squared == 0) 0 else std.math.clamp((to_point.x * along.x + to_point.y * along.y) / length_squared, 0, 1);
+    const x = to_point.x - along.x * fraction;
+    const y = to_point.y - along.y * fraction;
+    return x * x + y * y;
+}
+
+/// A 2D point through an affine matrix's x and y.
+fn placePoint(matrix: math.Mat4f, point: math.Vec2f) math.Vec2f {
+    return .{
+        .x = matrix[0][0] * point.x + matrix[1][0] * point.y + matrix[3][0],
+        .y = matrix[0][1] * point.x + matrix[1][1] * point.y + matrix[3][1],
+    };
+}
+
+/// The inverse of a 2D affine matrix — its x and y axes and its move — or `null` when its axes span
+/// no area.
+fn invertAffine(matrix: math.Mat4f) ?math.Mat4f {
+    const a = matrix[0][0];
+    const b = matrix[0][1];
+    const c = matrix[1][0];
+    const d = matrix[1][1];
+    const determinant = a * d - b * c;
+    if (determinant == 0 or !std.math.isFinite(1 / determinant)) return null;
+    const x_axis: [2]f32 = .{ d / determinant, -b / determinant };
+    const y_axis: [2]f32 = .{ -c / determinant, a / determinant };
+    const move = matrix[3];
+    return .{
+        .{ x_axis[0], x_axis[1], 0, 0 },
+        .{ y_axis[0], y_axis[1], 0, 0 },
+        .{ 0, 0, 1, 0 },
+        .{ -(x_axis[0] * move[0] + y_axis[0] * move[1]), -(x_axis[1] * move[0] + y_axis[1] * move[1]), 0, 1 },
+    };
+}
+
+/// Each bone's move from its rest — `worlds`, as posed, times its rest's inverse — taken on through
+/// `frame` (the rig's space into the frame wanted), into `skinning`, one per bone: what a weighted
+/// mesh's vertices are moved by (`placeMesh`).
+pub fn computeSkinning(self: Skeleton, worlds: []const math.Mat4f, frame: math.Mat4f, skinning: []math.Mat4f) void {
+    std.debug.assert(worlds.len == self.bones.len and skinning.len == self.bones.len);
+    for (worlds, self.rest_inverses, skinning) |world, inverse, *skin| skin.* = math.Matrix.mulMat(frame, math.Matrix.mulMat(world, inverse));
+}
+
+/// `mesh`'s vertices, each moved by its offset in the part's frame — `offsets` one per vertex, or none
+/// for no offsets — then placed into `out`, one per vertex: through `placed`, the part's frame into the
+/// one wanted, for a mesh no bones weight; through its skin's rest and each of its bones' `skinning`
+/// (`computeSkinning`), blended by its weights, for one they do.
+pub fn placeMesh(mesh: Mesh, placed: math.Mat4f, skinning: []const math.Mat4f, offsets: []const math.Vec2f, out: []math.Vec2f) void {
+    std.debug.assert(out.len == mesh.vertices.len and (offsets.len == 0 or offsets.len == mesh.vertices.len));
+    for (mesh.vertices, out, 0..) |vertex, *made, index| {
+        const moved: math.Vec2f = if (offsets.len == 0) vertex else .{ .x = vertex.x + offsets[index].x, .y = vertex.y + offsets[index].y };
+        const skin = mesh.skin orelse {
+            made.* = placePoint(placed, moved);
+            continue;
+        };
+        const at_rest = placePoint(skin.rest, moved);
+        made.* = .{ .x = 0, .y = 0 };
+        for (skin.influences[index]) |influence| {
+            if (influence.weight == 0) continue;
+            const by_bone = placePoint(skinning[influence.bone], at_rest);
+            made.x += by_bone.x * influence.weight;
+            made.y += by_bone.y * influence.weight;
+        }
+    }
 }
 
 pub fn deinit(self: *Skeleton) void {
@@ -154,7 +409,7 @@ fn normalize(column: @Vector(4, f32)) @Vector(4, f32) {
 }
 
 /// A rig for tests: a root, an arm 10 pixels out from it, and a hand at the arm's end, with a slot on
-/// the hand showing a sword whose tip is a point.
+/// the hand showing a sword whose tip is a point; and a rig of meshes.
 pub const testing = struct {
     pub const atlas = "00000000-0000-4000-8000-000000000001";
     pub const rig_json =
@@ -164,6 +419,28 @@ pub const testing = struct {
         \\ "attachments": [{"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword", "x": 2, "points": [{"name": "tip", "x": 4}]},
         \\                 {"name": "axe", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "axe"}]}
     ;
+    /// The sword's and the axe's sprites: quads, whose sizes are read and ignored.
+    pub const sizes = [_][2]f32{ .{ 8, 4 }, .{ 8, 4 } };
+
+    /// Two bones ten pixels long, one along the other ten above it, and three meshes: one whose
+    /// vertices are weighted by how near each bone is, one weighted by hand, and a grid that follows
+    /// its slot's bone, the first with a point. The first two are the same three vertices of a 20-pixel sprite, which at rest
+    /// sit 5 along the root and 0, 5 and 2 above it — on the root, half way between the bones, and
+    /// nearer the root.
+    pub const mesh_rig_json =
+        \\{"format": "egg9.rig", "version": 2, "pixels_per_unit": 10,
+        \\ "bones": [{"name": "root", "length": 10}, {"name": "top", "parent": "root", "y": 10, "length": 10}],
+        \\ "slots": [{"name": "body", "bone": "root", "attachment": "skinned"}, {"name": "cloth", "bone": "top", "attachment": "grid"}],
+        \\ "attachments": [
+        \\  {"name": "skinned", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "skinned", "points": [{"name": "tip", "x": 4}],
+        \\   "mesh": {"vertices": [[15, 10], [15, 5], [15, 8]], "triangles": [[0, 1, 2]], "bone": "root", "skin": {"bones": ["root", "top"]}}},
+        \\  {"name": "weighted", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "weighted",
+        \\   "mesh": {"vertices": [[15, 10], [15, 5], [15, 8]], "triangles": [[0, 1, 2]], "bone": "root",
+        \\            "weights": [[{"bone": "root", "weight": 1}], [{"bone": "root", "weight": 0.5}, {"bone": "top", "weight": 0.5}], [{"bone": "top", "weight": 1}]]}},
+        \\  {"name": "grid", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "grid", "x": 1,
+        \\   "mesh": {"grid": {"columns": 2, "rows": 1}}}]}
+    ;
+    pub const mesh_sizes = [_][2]f32{ .{ 20, 20 }, .{ 20, 20 }, .{ 8, 4 } };
 };
 
 fn expectPoint(expected: [2]f32, matrix: math.Mat4f, local: [2]f32) !void {
@@ -176,7 +453,7 @@ test "a bone is placed by its parent, in bone order, turned and moved as its par
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), testing.rig_json);
-    var skeleton = try init(std.testing.allocator, &rig);
+    var skeleton = try init(std.testing.allocator, &rig, &testing.sizes);
     defer skeleton.deinit();
     try std.testing.expectEqual(@as(?u16, 1), skeleton.bones[2].parent);
     try std.testing.expectEqual(@as(?u16, 0), skeleton.slots[1].attachment);
@@ -224,4 +501,164 @@ test "what a bone inherits: no scale keeps its own size, no rotation stays uprig
     try expectPoint(.{ 2, 2 }, composeInherited(parent, own, .no_rotation), .{ 1, 0 });
     // Translation only: right, one long.
     try expectPoint(.{ 1, 2 }, composeInherited(parent, own, .translation_only), .{ 1, 0 });
+}
+
+fn expectVec(expected: [2]f32, actual: math.Vec2f) !void {
+    try std.testing.expectApproxEqAbs(expected[0], actual.x, 1e-4);
+    try std.testing.expectApproxEqAbs(expected[1], actual.y, 1e-4);
+}
+
+test "a grid covers its sprite row by row from the top-left, centered and +y up, each cell two triangles" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.mesh_rig_json);
+    var skeleton = try init(std.testing.allocator, &rig, &testing.mesh_sizes);
+    defer skeleton.deinit();
+    const grid = skeleton.attachments[2].mesh.?;
+    // Two columns and a row of an 8 by 4 sprite: three vertices across, at 0, 4 and 8 pixels, on its top
+    // and bottom edges — 4 either side of its center and 2 above and below it.
+    try std.testing.expectEqualSlices([2]f32, &.{ .{ 0, 0 }, .{ 4, 0 }, .{ 8, 0 }, .{ 0, 4 }, .{ 4, 4 }, .{ 8, 4 } }, grid.uvs);
+    const expected = [_][2]f32{ .{ -4, 2 }, .{ 0, 2 }, .{ 4, 2 }, .{ -4, -2 }, .{ 0, -2 }, .{ 4, -2 } };
+    for (expected, grid.vertices) |want, vertex| try expectVec(want, vertex);
+    try std.testing.expectEqualSlices([3]u16, &.{ .{ 0, 3, 1 }, .{ 1, 3, 4 }, .{ 1, 4, 2 }, .{ 2, 4, 5 } }, grid.triangles);
+    try std.testing.expectEqual(@as(?Skin, null), grid.skin);
+    // Each mesh's offsets in a pose after the last's; the grid has six.
+    try std.testing.expectEqualSlices(u32, &.{ 0, 3, 6 }, skeleton.deform_starts);
+    try std.testing.expectEqual(@as(u32, 12), skeleton.deform_count);
+    try std.testing.expectEqual(@as(u32, 6), skeleton.max_mesh_vertices);
+}
+
+test "a mesh's vertices are placed from its sprite's center, +y up, and one outside its sprite is refused" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const json =
+        \\{"format": "egg9.rig", "version": 2, "bones": [{"name": "root"}],
+        \\ "attachments": [{"name": "flag", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "flag",
+        \\   "mesh": {"vertices": [[0, 0], [10, 6], [5, 3]], "triangles": [[0, 1, 2]]}}]}
+    ;
+    const rig = try asset.Rig.parse(arena.allocator(), json);
+    var skeleton = try init(std.testing.allocator, &rig, &.{.{ 10, 6 }});
+    defer skeleton.deinit();
+    const flag = skeleton.attachments[0].mesh.?;
+    // A 10 by 6 sprite: its top-left 5 left of its center and 3 up, its bottom-right the other way.
+    try expectVec(.{ -5, 3 }, flag.vertices[0]);
+    try expectVec(.{ 5, -3 }, flag.vertices[1]);
+    try expectVec(.{ 0, 0 }, flag.vertices[2]);
+    try std.testing.expectEqual([2]f32{ 10, 6 }, flag.uvs[1]);
+    // On a sprite a pixel narrower, the vertex at 10 is past its right edge.
+    try std.testing.expectError(error.RigMeshVertexOutOfBounds, init(std.testing.allocator, &rig, &.{.{ 9, 6 }}));
+}
+
+test "a skin weighs each vertex by how near each bone is at rest: on a bone that bone's, half way half each" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.mesh_rig_json);
+    var skeleton = try init(std.testing.allocator, &rig, &testing.mesh_sizes);
+    defer skeleton.deinit();
+    const skin = skeleton.attachments[0].mesh.?.skin.?;
+    try std.testing.expectEqual(@as(u16, 0), skin.bone);
+    // (5, 0) is on the root.
+    try std.testing.expectEqual(Influence{ .bone = 0, .weight = 1 }, skin.influences[0][0]);
+    for (skin.influences[0][1..]) |unused| try std.testing.expectEqual(@as(f32, 0), unused.weight);
+    // (5, 5) is 5 from each.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), skin.influences[1][0].weight, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), skin.influences[1][1].weight, 1e-6);
+    try std.testing.expect(skin.influences[1][0].bone != skin.influences[1][1].bone);
+    // (5, 2) is 2 from the root and 8 from the top: weights 1/4 and 1/64, the root's 16/17 of their sum.
+    const root_weight = for (skin.influences[2]) |influence| {
+        if (influence.bone == 0 and influence.weight > 0) break influence.weight;
+    } else return error.TestUnexpectedResult;
+    try std.testing.expectApproxEqAbs(@as(f32, 16.0 / 17.0), root_weight, 1e-5);
+}
+
+test "a weighted vertex moves with its bone from where it rests, and between two bones, half way" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.mesh_rig_json);
+    var skeleton = try init(std.testing.allocator, &rig, &testing.mesh_sizes);
+    defer skeleton.deinit();
+    const mesh = skeleton.attachments[1].mesh.?;
+    const identity = math.Matrix.identity(4, f32);
+    var locals: [2]Local = .{ skeleton.bones[0].rest, skeleton.bones[1].rest };
+    var worlds: [2]math.Mat4f = undefined;
+    var skinning: [2]math.Mat4f = undefined;
+    var out: [3]math.Vec2f = undefined;
+
+    // At rest every vertex is where it was laid out.
+    skeleton.computeWorlds(&locals, &worlds);
+    skeleton.computeSkinning(&worlds, identity, &skinning);
+    placeMesh(mesh, identity, &skinning, &.{}, &out);
+    try expectVec(.{ 5, 0 }, out[0]);
+    try expectVec(.{ 5, 5 }, out[1]);
+    try expectVec(.{ 5, 2 }, out[2]);
+
+    // The top turned a quarter about its start at (0, 10): (5, 2), the top's alone, is 5 along it and 8
+    // below; turned, 8 right of it and 5 up — (8, 15). The root's vertex stays.
+    locals[1].rotation = 90;
+    skeleton.computeWorlds(&locals, &worlds);
+    skeleton.computeSkinning(&worlds, identity, &skinning);
+    placeMesh(mesh, identity, &skinning, &.{}, &out);
+    try expectVec(.{ 5, 0 }, out[0]);
+    try expectVec(.{ 8, 15 }, out[2]);
+
+    // The top moved up 4: its vertex with it, and the one half each half as far.
+    locals[1] = skeleton.bones[1].rest;
+    locals[1].y = 14;
+    skeleton.computeWorlds(&locals, &worlds);
+    skeleton.computeSkinning(&worlds, identity, &skinning);
+    placeMesh(mesh, identity, &skinning, &.{}, &out);
+    try expectVec(.{ 5, 7 }, out[1]);
+    try expectVec(.{ 5, 6 }, out[2]);
+    // Offsets move a vertex in the part's frame before its bones: one up 1 at rest is up 1 moved.
+    placeMesh(mesh, identity, &skinning, &.{ .{ .x = 0, .y = 0 }, .{ .x = 0, .y = 0 }, .{ .x = 0, .y = 1 } }, &out);
+    try expectVec(.{ 5, 7 }, out[2]);
+
+    // Through a frame: a tenth of a unit a pixel.
+    const tenth: math.Mat4f = .{ .{ 0.1, 0, 0, 0 }, .{ 0, 0.1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } };
+    skeleton.computeSkinning(&worlds, tenth, &skinning);
+    placeMesh(mesh, identity, &skinning, &.{}, &out);
+    try expectVec(.{ 0.5, 0.6 }, out[2]);
+
+    // A mesh no bone weighs is placed through what it is handed, offsets first.
+    const grid = skeleton.attachments[2].mesh.?;
+    var grid_out: [6]math.Vec2f = undefined;
+    var offsets: [6]math.Vec2f = @splat(.{ .x = 0, .y = 0 });
+    offsets[0] = .{ .x = 1, .y = 0 };
+    placeMesh(grid, tenth, &.{}, &offsets, &grid_out);
+    try expectVec(.{ -0.3, 0.2 }, grid_out[0]);
+    try expectVec(.{ 0.4, -0.2 }, grid_out[5]);
+}
+
+test "a mesh weighted to a bone scaled to nothing at rest is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const json =
+        \\{"format": "egg9.rig", "version": 2, "bones": [{"name": "root"}, {"name": "flat", "parent": "root", "scale_y": 0}],
+        \\ "attachments": [{"name": "flag", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "flag",
+        \\   "mesh": {"vertices": [[0, 0], [1, 0], [0, 1]], "triangles": [[0, 1, 2]], "bone": "root",
+        \\            "weights": [[{"bone": "root", "weight": 1}], [{"bone": "flat", "weight": 1}], [{"bone": "root", "weight": 1}]]}}]}
+    ;
+    const rig = try asset.Rig.parse(arena.allocator(), json);
+    try std.testing.expectError(error.RigMeshBoneDegenerate, init(std.testing.allocator, &rig, &.{.{ 1, 1 }}));
+    // Laid out on it, every vertex weighted to the root.
+    const unweighted = try std.mem.replaceOwned(u8, arena.allocator(), json, "{\"bone\": \"flat\", \"weight\": 1}", "{\"bone\": \"root\", \"weight\": 1}");
+    const laid = try std.mem.replaceOwned(u8, arena.allocator(), unweighted, "[[0, 1, 2]], \"bone\": \"root\"", "[[0, 1, 2]], \"bone\": \"flat\"");
+    const on_flat = try asset.Rig.parse(arena.allocator(), laid);
+    try std.testing.expectError(error.RigMeshBoneDegenerate, init(std.testing.allocator, &on_flat, &.{.{ 1, 1 }}));
+}
+
+test "a skeleton of meshes runs out of memory at every allocation, leaving nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.mesh_rig_json);
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var skeleton = init(failing.allocator(), &rig, &testing.mesh_sizes) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        skeleton.deinit();
+        if (!failing.has_induced_failure) break;
+    }
 }

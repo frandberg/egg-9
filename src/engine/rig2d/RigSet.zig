@@ -28,15 +28,23 @@ pub const Event = struct {
     id: u16,
 };
 
-/// A part to draw: an attachment, its quad's matrix in the rig's frame — the unit square at the
-/// sprite's place on its bone, in the rig's pixels, scaled to world units but not yet placed, so
-/// whatever draws it places the rig as a whole — and its slot's color. In draw order, first behind.
+/// A part to draw: an attachment, its slot's color, and where it is in the rig's frame — the rig's
+/// pixels scaled to world units but not yet placed, so whatever draws it places the rig as a whole. In
+/// draw order, first behind.
 pub const Draw = struct {
     /// An index into the skeleton's attachments, or past them into the ones the game added
     /// (`addAttachment`).
     attachment: u16,
-    matrix: math.Mat4f,
     color: math.Color,
+    shape: Shape,
+
+    pub const Shape = union(enum) {
+        /// A quad: the unit square's matrix, taken to the sprite's place on its bone.
+        matrix: math.Mat4f,
+        /// A mesh: each vertex where its offsets and bones put it, as many as its mesh has, in its
+        /// order. Owned by the set and valid until its next `update`.
+        vertices: []const math.Vec2f,
+    };
 };
 
 pub const PlayOptions = struct {
@@ -76,6 +84,14 @@ const Instance = struct {
     base_attachments: []?u16,
     /// Parts the game added, after the skeleton's.
     extra: std.ArrayList(Skeleton.Attachment) = .empty,
+    /// The most vertices a mesh the game added has.
+    extra_max_vertices: u32 = 0,
+    /// Each bone's move from its rest, into the rig's frame (`Skeleton.computeSkinning`).
+    skinning: []math.Mat4f,
+    /// The vertices of every mesh a slot shows, as the last `update` placed them in the rig's frame,
+    /// and where each slot's are among them — none for a slot showing a quad or nothing.
+    vertices: std.ArrayList(math.Vec2f) = .empty,
+    slot_vertices: []Range,
     current: ?Playing = null,
     /// Fading out under `current` while `fade_elapsed` is short of `fade_duration`.
     previous: ?Playing = null,
@@ -83,6 +99,13 @@ const Instance = struct {
     fade_duration: f32 = 0,
     /// Where the rig is in the world.
     placement: math.Mat4f = math.Matrix.identity(4, f32),
+
+    const Range = struct { start: u32 = 0, len: u32 = 0 };
+
+    /// The most vertices the slots' meshes can hold at once: every slot showing the largest.
+    fn countVertexCapacity(self: *const Instance) usize {
+        return self.skeleton.slots.len * @max(self.skeleton.max_mesh_vertices, self.extra_max_vertices);
+    }
 
     fn attachment(self: *const Instance, index: u16) *const Skeleton.Attachment {
         const own = self.skeleton.attachments;
@@ -123,6 +146,9 @@ fn free(self: *RigSet, instance: *Instance) void {
     self.allocator.free(instance.overrides);
     self.allocator.free(instance.base_attachments);
     instance.extra.deinit(self.allocator);
+    self.allocator.free(instance.skinning);
+    instance.vertices.deinit(self.allocator);
+    self.allocator.free(instance.slot_vertices);
 }
 
 /// A rig of `skeleton`, at its rest, placed at the origin. `skeleton` must stay where it is while the
@@ -138,8 +164,15 @@ pub fn add(self: *RigSet, skeleton: *const Skeleton) std.mem.Allocator.Error!Han
     const base_attachments = try self.allocator.alloc(?u16, skeleton.slots.len);
     errdefer self.allocator.free(base_attachments);
     for (base_attachments, skeleton.slots) |*base, slot| base.* = slot.attachment;
-    skeleton.computeWorlds(pose.locals, worlds);
-    return self.rigs.create(.{ .skeleton = skeleton, .pose = pose, .worlds = worlds, .overrides = overrides, .base_attachments = base_attachments });
+    const skinning = try self.allocator.alloc(math.Mat4f, skeleton.bones.len);
+    errdefer self.allocator.free(skinning);
+    const slot_vertices = try self.allocator.alloc(Instance.Range, skeleton.slots.len);
+    errdefer self.allocator.free(slot_vertices);
+    var instance: Instance = .{ .skeleton = skeleton, .pose = pose, .worlds = worlds, .overrides = overrides, .base_attachments = base_attachments, .skinning = skinning, .slot_vertices = slot_vertices };
+    try instance.vertices.ensureTotalCapacity(self.allocator, instance.countVertexCapacity());
+    errdefer instance.vertices.deinit(self.allocator);
+    placePose(&instance);
+    return self.rigs.create(instance);
 }
 
 /// A stale handle is logged and ignored: this is a cleanup path.
@@ -201,21 +234,27 @@ pub fn setAttachment(self: *RigSet, handle: Handle, slot: u16, attachment: ?u16)
 }
 
 /// A part the game adds to this rig alone — a weapon its rig file does not name — at the index it
-/// returns, which `setAttachment` takes. Its sprite name and points must stay where they are while the
-/// rig runs.
+/// returns, which `setAttachment` takes. Its sprite name, points and mesh must stay where they are
+/// while the rig runs. A mesh is placed by the bone of the slot showing it unless it has a skin, whose
+/// bones are the skeleton's; no clip deforms it.
 pub fn addAttachment(self: *RigSet, handle: Handle, attachment: Skeleton.Attachment) (HandleError || std.mem.Allocator.Error)!u16 {
     const instance = try self.rigs.validate(handle);
     try instance.extra.append(self.allocator, attachment);
+    if (attachment.mesh) |mesh| instance.extra_max_vertices = @max(instance.extra_max_vertices, @as(u32, @intCast(mesh.vertices.len)));
     return @intCast(instance.skeleton.attachments.len + instance.extra.items.len - 1);
 }
 
-/// Every rig advanced by `dt` seconds and posed: its clips, its fade, then the game's overrides. The
-/// events playback passed, in rig order and time order within a rig, valid until the next `update`.
+/// Every rig advanced by `dt` seconds and posed: its clips, its fade, then the game's overrides, and its
+/// meshes' vertices placed. The events playback passed, in rig order and time order within a rig, valid
+/// until the next `update`. Out of memory leaves the rig it was reached at, and those after it, as they
+/// were.
 pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
     self.events.clearRetainingCapacity();
     var it = self.rigs.iterator();
     while (it.next()) |entry| {
         const instance = entry.value;
+        // Room for its meshes before anything moves, so a rig is posed and placed whole or not at all.
+        try instance.vertices.ensureTotalCapacity(self.allocator, instance.countVertexCapacity());
         if (instance.current) |*current| try self.advance(entry.handle, current, dt);
         if (instance.previous) |*previous| {
             // A clip fading out keeps its pace but reports nothing: its events are the one replacing it's.
@@ -283,7 +322,26 @@ fn posePlaying(instance: *Instance) void {
     for (pose.locals, instance.overrides) |*local, override| if (override) |own| {
         local.* = own;
     };
-    instance.skeleton.computeWorlds(pose.locals, instance.worlds);
+    placePose(instance);
+}
+
+/// The bones' matrices from the pose, and each mesh a slot shows placed in the rig's frame, into room
+/// already made.
+fn placePose(instance: *Instance) void {
+    const skeleton = instance.skeleton;
+    skeleton.computeWorlds(instance.pose.locals, instance.worlds);
+    const to_frame = instance.toFrame();
+    skeleton.computeSkinning(instance.worlds, to_frame, instance.skinning);
+    instance.vertices.clearRetainingCapacity();
+    for (instance.pose.attachments, instance.slot_vertices, skeleton.slots) |shown, *range, slot| {
+        range.* = .{};
+        const part = instance.attachment(shown orelse continue);
+        const mesh = part.mesh orelse continue;
+        range.* = .{ .start = @intCast(instance.vertices.items.len), .len = @intCast(mesh.vertices.len) };
+        const placed = math.Matrix.mulMat(to_frame, math.Matrix.mulMat(instance.worlds[slot.bone], part.placement.mat4()));
+        const out = instance.vertices.addManyAsSliceAssumeCapacity(mesh.vertices.len);
+        Skeleton.placeMesh(mesh, placed, instance.skinning, instance.pose.findDeform(skeleton, shown.?), out);
+    }
 }
 
 /// `bone`'s matrix in the world, as the last `update` posed it: its origin where the bone starts, its
@@ -294,7 +352,9 @@ pub fn boneTransform(self: *const RigSet, handle: Handle, bone: u16) HandleError
 }
 
 /// The point named `name` on the part `slot` shows, in the world — a blade's tip — or `null` when the
-/// slot shows nothing or its part has no such point.
+/// slot shows nothing or its part has no such point. A mesh's point is placed as a quad's, by its frame
+/// and not by how its vertices bend: by the slot's bone and the part's placement, or a weighted mesh's
+/// by its skin's bone.
 pub fn findPoint(self: *const RigSet, handle: Handle, slot: u16, name: []const u8) HandleError!?math.Mat4f {
     const instance = try self.rigs.validate(handle);
     const shown = instance.pose.attachments[slot] orelse return null;
@@ -302,13 +362,15 @@ pub fn findPoint(self: *const RigSet, handle: Handle, slot: u16, name: []const u
     const point = for (part.points) |point| {
         if (std.mem.eql(u8, point.name, name)) break point;
     } else return null;
-    const on_bone = math.Matrix.mulMat(instance.worlds[instance.skeleton.slots[slot].bone], part.placement.mat4());
+    const bone = if (part.mesh) |mesh| if (mesh.skin) |skin| skin.bone else null else null;
+    const on_bone = math.Matrix.mulMat(instance.worlds[bone orelse instance.skeleton.slots[slot].bone], part.placement.mat4());
     const local = (Skeleton.Local{ .x = point.x, .y = point.y, .rotation = point.rotation }).mat4();
     return math.Matrix.mulMat(instance.toWorld(), math.Matrix.mulMat(on_bone, local));
 }
 
 /// What the rig draws, as the last `update` posed it, appended to `draws` in draw order: each slot
-/// showing a part, in the rig's frame (`Draw`).
+/// showing a part, in the rig's frame (`Draw`) — a mesh's vertices the set's own, valid until its next
+/// `update`.
 pub fn listDraws(self: *const RigSet, handle: Handle, allocator: std.mem.Allocator, draws: *std.ArrayList(Draw)) (HandleError || std.mem.Allocator.Error)!void {
     const instance = try self.rigs.validate(handle);
     const to_frame = instance.toFrame();
@@ -316,8 +378,11 @@ pub fn listDraws(self: *const RigSet, handle: Handle, allocator: std.mem.Allocat
     for (instance.pose.order) |slot| {
         const shown = instance.pose.attachments[slot] orelse continue;
         const part = instance.attachment(shown);
-        const on_bone = math.Matrix.mulMat(instance.worlds[instance.skeleton.slots[slot].bone], part.placement.mat4());
-        draws.appendAssumeCapacity(.{ .attachment = shown, .matrix = math.Matrix.mulMat(to_frame, on_bone), .color = instance.pose.colors[slot] });
+        const shape: Draw.Shape = if (part.mesh != null) shape: {
+            const range = instance.slot_vertices[slot];
+            break :shape .{ .vertices = instance.vertices.items[range.start..][0..range.len] };
+        } else .{ .matrix = math.Matrix.mulMat(to_frame, math.Matrix.mulMat(instance.worlds[instance.skeleton.slots[slot].bone], part.placement.mat4())) };
+        draws.appendAssumeCapacity(.{ .attachment = shown, .color = instance.pose.colors[slot], .shape = shape });
     }
 }
 
@@ -339,7 +404,7 @@ const Fixture = struct {
         errdefer fixture.arena.deinit();
         const rig = try fixture.arena.allocator().create(@import("asset").Rig);
         rig.* = try @import("asset").Rig.parse(fixture.arena.allocator(), Skeleton.testing.rig_json);
-        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig);
+        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig, &Skeleton.testing.sizes);
         const file = try fixture.arena.allocator().create(@import("asset").RigClip);
         file.* = try @import("asset").RigClip.parse(fixture.arena.allocator(), clip_json);
         fixture.clip = try Clip.init(std.testing.allocator, &fixture.skeleton, file);
@@ -464,7 +529,7 @@ test "the game's override stands over the clip, and a swapped part is drawn with
     try set.listDraws(rig, std.testing.allocator, &draws);
     try std.testing.expectEqual(@as(usize, 1), draws.items.len);
     try std.testing.expectEqual(@as(u16, 0), draws.items[0].attachment);
-    try expectOrigin(.{ 1.7, 0 }, draws.items[0].matrix);
+    try expectOrigin(.{ 1.7, 0 }, draws.items[0].shape.matrix);
 
     // A part the game adds, swapped into the slot: drawn in its place, the rig's own unchanged.
     const added = try set.addAttachment(rig, .{ .placement = .{ .x = 3 }, .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .sprite = "spear", .points = &.{} });
@@ -474,10 +539,137 @@ test "the game's override stands over the clip, and a swapped part is drawn with
     draws.clearRetainingCapacity();
     try set.listDraws(rig, std.testing.allocator, &draws);
     try std.testing.expectEqual(added, draws.items[0].attachment);
-    try expectOrigin(.{ 1.8, 0 }, draws.items[0].matrix);
+    try expectOrigin(.{ 1.8, 0 }, draws.items[0].shape.matrix);
     try set.setAttachment(rig, 1, null);
     _ = try set.update(0);
     draws.clearRetainingCapacity();
     try set.listDraws(rig, std.testing.allocator, &draws);
     try std.testing.expectEqual(@as(usize, 0), draws.items.len);
+}
+
+fn expectVertex(expected: [2]f32, vertex: math.Vec2f) !void {
+    try std.testing.expectApproxEqAbs(expected[0], vertex.x, 1e-4);
+    try std.testing.expectApproxEqAbs(expected[1], vertex.y, 1e-4);
+}
+
+/// The test rig of meshes, made into a skeleton.
+const MeshFixture = struct {
+    arena: std.heap.ArenaAllocator,
+    skeleton: Skeleton,
+
+    fn init(fixture: *MeshFixture) !void {
+        const asset = @import("asset");
+        fixture.arena = .init(std.testing.allocator);
+        errdefer fixture.arena.deinit();
+        const rig = try fixture.arena.allocator().create(asset.Rig);
+        rig.* = try asset.Rig.parse(fixture.arena.allocator(), Skeleton.testing.mesh_rig_json);
+        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig, &Skeleton.testing.mesh_sizes);
+    }
+
+    fn deinit(fixture: *MeshFixture) void {
+        fixture.skeleton.deinit();
+        fixture.arena.deinit();
+    }
+};
+
+test "a mesh is drawn as its vertices in the rig's frame, placed by its slot's bone or its skin, deformed by a clip" {
+    var fixture: MeshFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var set: RigSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const rig = try set.add(&fixture.skeleton);
+    // Placed far off: the vertices are in the rig's frame, which the placement does not reach.
+    try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 } }).mat4());
+    var draws: std.ArrayList(Draw) = .empty;
+    defer draws.deinit(std.testing.allocator);
+    try set.listDraws(rig, std.testing.allocator, &draws);
+    try std.testing.expectEqual(@as(usize, 2), draws.items.len);
+    // The body's skinned mesh at rest, a tenth of a unit a pixel: its vertices where they were laid out.
+    const skinned = draws.items[0].shape.vertices;
+    try std.testing.expectEqual(@as(usize, 3), skinned.len);
+    try expectVertex(.{ 0.5, 0 }, skinned[0]);
+    try expectVertex(.{ 0.5, 0.5 }, skinned[1]);
+    // The cloth's grid on the top bone at (0, 10), moved 1 along it: its top-left vertex, 4 left of the
+    // sprite's center and 2 up, is at (-3, 12) — (-0.3, 1.2).
+    const grid = draws.items[1].shape.vertices;
+    try std.testing.expectEqual(@as(usize, 6), grid.len);
+    try expectVertex(.{ -0.3, 1.2 }, grid[0]);
+
+    // The top turned a quarter by the game, and a clip moving the grid's first vertex 1 along the part's
+    // own x: (-2, 2) on the bone, turned to (-2, -2), at (-2, 8).
+    try set.setOverride(rig, 1, .{ .y = 10, .rotation = 90 });
+    const asset = @import("asset");
+    const file = try fixture.arena.allocator().create(asset.RigClip);
+    file.* = try asset.RigClip.parse(fixture.arena.allocator(),
+        \\{"format": "egg9.rig_clip", "version": 2, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "slots": [{"slot": "body", "deform": [{"attachment": "grid", "keys": [{"time": 0, "offsets": [[1, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]}]}]}]}
+    );
+    var clip = try Clip.init(std.testing.allocator, &fixture.skeleton, file);
+    defer clip.deinit();
+    try set.play(rig, &clip, .{ .speed = 0 });
+    _ = try set.update(0);
+    draws.clearRetainingCapacity();
+    try set.listDraws(rig, std.testing.allocator, &draws);
+    try expectVertex(.{ -0.2, 0.8 }, draws.items[1].shape.vertices[0]);
+    // The skinned mesh's third vertex, at (5, 2), is 16/17 the root's, which has not moved, and 1/17
+    // the top's, which takes it to (8, 15): (5 + 3/17, 2 + 13/17).
+    try expectVertex(.{ (5 + 3.0 / 17.0) / 10.0, (2 + 13.0 / 17.0) / 10.0 }, draws.items[0].shape.vertices[2]);
+
+    // A weighted mesh's point is placed by its skin's bone, the root, whatever slot shows it: shown by
+    // the cloth, on the turned top, the tip is still 4 along the root — and placed in the world.
+    try set.setAttachment(rig, 1, 0);
+    _ = try set.update(0);
+    try expectOrigin(.{ 100.4, 0 }, (try set.findPoint(rig, 1, "tip")).?);
+    draws.clearRetainingCapacity();
+    try set.listDraws(rig, std.testing.allocator, &draws);
+    // Both slots now show the skinned mesh, each its own vertices, the same.
+    try std.testing.expectEqual(@as(usize, 3), draws.items[1].shape.vertices.len);
+    try std.testing.expect(draws.items[0].shape.vertices.ptr != draws.items[1].shape.vertices.ptr);
+    try expectVertex(.{ 0.5, 0 }, draws.items[1].shape.vertices[0]);
+}
+
+test "a rig of meshes runs out of memory at every allocation, posed and placed whole or not at all" {
+    var fixture: MeshFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    // A mesh far larger than the skeleton's, added by the game — past any room a list rounds up to:
+    // room for it is made by the next update.
+    var uvs: [256][2]f32 = undefined;
+    var vertices: [uvs.len]math.Vec2f = undefined;
+    for (&uvs, &vertices, 0..) |*uv, *vertex, index| {
+        uv.* = .{ @floatFromInt(index % 16), @floatFromInt(index / 16) };
+        vertex.* = .{ .x = uv[0], .y = uv[1] };
+    }
+    const triangles = [_][3]u16{ .{ 0, 1, 16 }, .{ 1, 17, 16 } };
+    const big: Skeleton.Attachment = .{ .placement = .{}, .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .sprite = "big", .points = &.{}, .mesh = .{ .vertices = &vertices, .uvs = &uvs, .triangles = &triangles } };
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var set: RigSet = .init(failing.allocator());
+        defer set.deinit();
+        const rig = set.add(&fixture.skeleton) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        const added = set.addAttachment(rig, big) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        try set.setAttachment(rig, 0, added);
+        const updated = if (set.update(0)) |_| true else |err| updated: {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            break :updated false;
+        };
+        // Whatever the update reached, what is drawn is one pose: each mesh with all its vertices.
+        var draws: std.ArrayList(Draw) = .empty;
+        defer draws.deinit(std.testing.allocator);
+        try set.listDraws(rig, std.testing.allocator, &draws);
+        for (draws.items) |draw| {
+            const part = set.rigs.get(rig).?.attachment(draw.attachment);
+            try std.testing.expectEqual(part.mesh.?.vertices.len, draw.shape.vertices.len);
+        }
+        try std.testing.expectEqual(if (updated) added else 0, draws.items[0].attachment);
+        if (!failing.has_induced_failure) break;
+    }
 }

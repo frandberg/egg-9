@@ -1464,6 +1464,32 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
 - **What a rig draws is listed in the rig's frame** (`listDraws`): scaled to world units, not placed, so
   the renderer places the whole figure by the entity's transform (`setTransform`) and a frame drawn
   between steps blends the entity's move without posing again.
+- **A mesh part bends** (`Skeleton.Mesh`, `asset.Rig.Mesh`): its vertices placed in the part's own
+  frame — the sprite's pixels from its center, +y up, where a quad's corners are, which is why a
+  skeleton is made with its parts' sprite sizes — moved by its offsets there, then by its bones. **Linear
+  blend skinning**: a mesh no bone weighs follows its slot's bone through its placement, as a quad
+  does; a weighted one is placed at rest by its skin's bone and placement (`Skin.rest`) and each vertex
+  then follows each of its bones by how far that bone has moved from its rest (`computeSkinning`, a
+  bone's world times its rest's inverse), blended by its weights. A skin's weights are worked out once,
+  at the rig's rest. Spine's model, so a weighted mesh moves with its bones wherever its slot is; its
+  placement and its slot's bone say nothing once it is laid out.
+  - **A deform is an attachment's, not a slot's**: a clip keys it under a slot, and the offsets go to
+    the mesh it names (`Pose.deforms`, flat, each mesh's from `Skeleton.deform_starts`), whichever slot
+    shows it. Spine keys a deform per slot and attachment; one mesh in two slots is rare enough that
+    the second key is not worth a second set of offsets per slot. Offsets mix by alpha as every value
+    does, and are added before any bone moves the vertex, in the frame its vertices are in.
+  - **The set places each shown mesh in `update`** and owns the vertices until the next
+    (`Draw.shape.vertices`), so `listDraws` stays a read. The room is made at the top of each rig's
+    update for every slot showing the largest mesh, before anything moves, so a rig out of memory is
+    left as it was — never posed with vertices from another pose. Not grown as meshes are shown, which
+    would fail half way through placing them.
+  - **A mesh's points are placed as a quad's**: by its frame — the slot's bone, or a weighted mesh's
+    skin's bone — and its placement, not by how its vertices bend. A point that followed the skin would
+    need weights of its own.
+  - **A vertex outside its sprite, and a mesh weighted to a bone scaled to nothing at rest, are refused
+    when the skeleton is made** (`Skeleton.InitError`): the first would sample its neighbors in the
+    page, the second has no rest to move from. The format cannot check either: it knows neither the
+    sprite's size nor the bones' rest matrices.
 - **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
@@ -1472,7 +1498,7 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   memory freed — and a rig playing goes on with its copy until the world is made again. Not borrowed
   slices, which a reload would leave pointing at freed memory under a running rig.
 - **In `World2D`** (`world2d/RigAssets.zig`): a skeleton per rig asset and a clip per clip asset, made
-  the first time an entity needs them; each step every rig stepped and posed after the animators, its
+  the first time an entity needs them, a rig's meshes' atlases loaded for their sprites' sizes; each step every rig stepped and posed after the animators, its
   events kept as `rig_events` with their entities, as contacts are, and each figure handed its pose; the
   game's calls take the ids the build generates (`asset.RigBone`, `RigSlot`, `RigAttachment`) and refuse
   one of another rig by name (`error.RigIdOfAnotherRig`), as a parameter of another animator is refused.

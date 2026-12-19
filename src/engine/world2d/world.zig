@@ -592,7 +592,11 @@ pub fn World(comptime GameComponents: type) type {
                 };
                 self.rig_poses.clearRetainingCapacity();
                 try self.rig_poses.ensureTotalCapacity(self.allocator, self.rig_draws.items.len);
-                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .matrix = draw.matrix, .tint = draw.color });
+                for (self.rig_draws.items) |draw| switch (draw.shape) {
+                    .matrix => |matrix| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .matrix = matrix, .tint = draw.color }),
+                    // The renderer's figure draws quads alone: a mesh part is drawn once it takes vertices.
+                    .vertices => {},
+                };
                 try self.renderer.poseRig(rig.drawn, self.rig_poses.items);
             }
         }
