@@ -239,7 +239,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## renderer2d/SpritePass.zig
 
-- **The sprite pass is immediate: `draw` and `drawPlaced` record, `render` consumes and clears.**
+- **The sprite pass is immediate: `draw`, `drawPlaced`, `drawTriangle` and `drawPlacedTriangle`
+  record, `render` consumes and clears.**
   What is kept from frame to frame is the renderer's, one level up (the drawables, below): kept ready
   to draw and handed to the pass at each `render` as `Placed` quads, their matrices already made. The
   pass itself keeps nothing, because `render` rewrites every quad every frame and must — the quad
@@ -327,7 +328,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **Textures reach the shader through the device's global table.** Each quad carries its texture's
   global index (`Gpu.Context.textureIndex`) in its `GpuQuad`, and the pass's two samplers travel as
   push constants by their global indices. Nothing is written per frame, per batch or per texture, and
-  `render` issues **one** `draw` however many textures a frame uses. `src/core/CLAUDE.md` has why the
+  no texture ever splits a draw: `render` issues one per run of a kind and a clip (below), however
+  many textures a frame uses. `src/core/CLAUDE.md` has why the
   table sits below the interface, and `src/metal/CLAUDE.md` how it is kept.
   - Resolution happens in `render`, not `draw`. `draw` stays a plain append with no device call,
     which is what keeps the ordering and culling logic testable without a GPU, and only quads that
@@ -397,6 +399,35 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     golden test `"an ellipse quad covers the ellipse inscribed in it…"` checks a disc, a ring and a
     textured quad drawn from part of its texture: the tint inside and the clear outside exactly, a
     pixel on the edge between.
+- **Triangles are a second record and a second pipeline in the one stream** (`Triangle`,
+  `GpuTriangle`, `batch_triangle.vert`): three corners, each its own texture coordinates, at one depth
+  — what a rig's mesh part draws (`renderer2d/rig/`), and `Renderer2D.drawTriangle` records. **Not
+  quads cut in half**: a mesh's texture coordinates are any three points of its page, which a quad's
+  source rect and corner table cannot say; nor a quad record grown to say them, which would grow every
+  sprite by a third for what a rig's parts use. **One stream, not a pass of their own**: a draw is a
+  `Shape` — a quad's `QuadData` or a triangle's — in the one column, culled, sorted and tied exactly as
+  a quad is, so a mesh part sorts between a rig's region parts and a sprite at its depth, and ties keep
+  the order they came in across both kinds. `render` writes each kind's records into a buffer of its
+  own in the draw order and splits its draws into runs of one kind and one clip, binding a kind's
+  pipeline and pushing its buffer's address where the kind changes — a run then reads a contiguous range
+  of its buffer — so a frame of quads alone is still one draw and never makes the triangles' pipeline.
+  - **The fragment shaders are the quads'**: `batch_triangle.vert` writes `batch.vert`'s outputs, so
+    texturing, tint, the filter flag, the unlit mask and the normal buffer are one code path. A triangle
+    is never a distance field, an ellipse or a rotated source: its texture word is a quad's with only
+    the unlit, nearest and solid flags set.
+  - **Its normals are turned by the image's axes as its texture coordinates lay them out**
+    (`imageAxes`, on the CPU, into the record): the world's move as u grows, and as v shrinks, each
+    normalized — a quad's axes as `batch.vert` normalizes them. So a quad's texture drawn as two
+    triangles lights exactly as the quad, turned, flipped, and from a rotated page too, where the page's
+    up lies along the sprite's left with no flag. Worked out once per triangle per frame on the CPU,
+    not per vertex on the GPU, which would need all three corners in each vertex.
+  - **Culled by its corners** (`culling.isTriangleVisible`): dropped only when all three are outside
+    one side of clip space, exact since a side's test is linear there. **Capacity grows** as the quads'
+    does (`Desc.max_triangles`, 96 B a triangle).
+  - The golden tests draw a texture as a quad and as two triangles and compare every pixel, nearest
+    and linear; bend a mesh's center vertex and probe the texels it took along; sort a triangle between
+    two translucent quads; cover the view with a triangle whose corners are all off it; and light every
+    normal-mapped case as triangles too.
 - **A quad may be clipped to a rectangle of the target** (`Quad.clip`, in its pixels from its top-left):
   `render` splits its one draw into a draw per run of quads with one clip in the draw order, each under
   `CommandBuffer.setScissor`, and the scissor back to the whole target where a run has none. What a
@@ -1468,6 +1499,17 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
   were added.
+- **A mesh part is its sprite's image as triangles whose vertices the pose places**
+  (`Renderer2D.RigMesh`, `RigPartPose.Shape.vertices`): its uvs, in the sprite's pixels, resolved once
+  into its page's coordinates and kept with its triangles, both copied; each pose hands every vertex's
+  place in the rig's frame, which the renderer copies, and the placement takes into the world as it
+  takes a region's matrix — so a bent figure is re-placed without posing again, at the placement's
+  depth, its triangles in the mesh's order within the part's place in the pose. Drawn through the
+  sprite pass's triangles. **A mesh part's sprite may be neither trimmed nor rotated in its atlas**
+  (`error.RigMeshSpriteTrimmed`, logged with the name): its uvs are on the whole upright image, which
+  such a page rect does not hold. Packing a rig's atlas untrimmed for its meshes is the artist's
+  setting, as Spine's export is. A matrix for a mesh part, vertices for a region, a count other than
+  its uvs' or an index past them are caller faults, asserted: the rig format refuses such a file.
 - **Skeletons and clips own copies of their files** (`owned.zig`): a reload replaces the asset — its
   memory freed — and a rig playing goes on with its copy until the world is made again. Not borrowed
   slices, which a reload would leave pointing at freed memory under a running rig.

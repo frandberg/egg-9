@@ -1,10 +1,12 @@
-//! The sprite pass: the quads of one frame, culled to the camera, sorted farthest first and drawn
-//! in one draw call. Private to the renderer, which runs two — the world's and the screen layer's;
-//! its `Quad` is `Renderer2D.Quad`.
+//! The sprite pass: the quads and triangles of one frame, culled to the camera, sorted farthest first
+//! in one order and drawn a draw call per run of one kind. Private to the renderer, which runs two —
+//! the world's and the screen layer's; its `Quad` is `Renderer2D.Quad`, its `Triangle`
+//! `Renderer2D.Triangle`.
 //!
-//! Immediate: `draw` and `drawPlaced` append to this frame's columns and `render` consumes and
-//! clears them (`src/engine/CLAUDE.md`, the sprite pass). What the renderer keeps from frame to frame
-//! — its drawables — it hands over again each frame as `Placed` quads, their matrices already made.
+//! Immediate: `draw`, `drawPlaced`, `drawTriangle` and `drawPlacedTriangle` append to this frame's
+//! columns and `render` consumes and clears them (`src/engine/CLAUDE.md`, the sprite pass). What the
+//! renderer keeps from frame to frame — its drawables — it hands over again each frame as `Placed`
+//! quads, their matrices already made, and triangles placed.
 const std = @import("std");
 const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
@@ -20,8 +22,8 @@ const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCach
 
 const SpritePass = @This();
 
-/// Where a frame's quads are drawn: a color attachment and perhaps a depth one, one size — the scene
-/// images for the world, the output itself for the screen layer.
+/// Where a frame's quads and triangles are drawn: a color attachment and perhaps a depth one, one
+/// size — the scene images for the world, the output itself for the screen layer.
 pub const Target = struct {
     color: rendering.RenderTarget,
     color_format: Gpu.Format.Color,
@@ -48,9 +50,11 @@ pub const Lit = struct {
     normals: rendering.RenderTarget,
 };
 
-/// What a pipeline is built for: its attachments' formats. One pipeline per set the pass has drawn
-/// to, made the first time.
+/// What a pipeline is built for: its attachments' formats, and the kind of shape it draws. One pipeline
+/// per set the pass has drawn, made the first time.
 const Formats = struct {
+    /// Quads (`batch.vert`) or triangles (`batch_triangle.vert`), through the same fragment shaders.
+    kind: Kind,
     color: Gpu.Format.Color,
     depth: ?Gpu.Format.Depth,
     /// The mask and the normal buffer beside the color (`Lit`), and the shader that writes them
@@ -72,6 +76,9 @@ pub const Desc = struct {
     /// (`GpuConfig.max_frames_in_flight`): 1024 quads is 240 KB at the default depth of 3, 100k
     /// quads 24 MB.
     max_quads: u32,
+    /// The triangle buffer's starting capacity, in triangles; `render` doubles it when a frame needs
+    /// more. A triangle costs 96 B (`@sizeOf(GpuTriangle)`), one allocation per frame slot as well.
+    max_triangles: u32,
     /// What the color attachment is cleared to, or `null` to keep what an earlier pass drew there —
     /// a background, say. Depth is always cleared: this is the pass that uses it.
     clear_color: ?rendering.RenderPass.ColorClearValue,
@@ -85,9 +92,12 @@ clear_color: ?rendering.RenderPass.ColorClearValue,
 /// One `GpuQuad` per drawn quad, rewritten every frame and read by `batch.vert` through its address.
 /// Its capacity is raised when a frame needs more, never lowered.
 quads: RecordBuffer(GpuQuad),
+/// One `GpuTriangle` per drawn triangle, rewritten every frame and read by `batch_triangle.vert`
+/// through its address, grown as the quads' is.
+triangles: RecordBuffer(GpuTriangle),
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
-/// By the formats drawn to, built on first use.
+/// By the formats drawn to and the kind drawn, built on first use.
 pipelines: PipelineCache(Formats) = .{},
 
 /// One sampler per filter, both clamped: under linear filtering, repeat would wrap a sprite's edge
@@ -185,6 +195,57 @@ pub const Quad = struct {
     };
 };
 
+/// One triangle to draw this frame: a piece of a mesh whose texture coordinates are no rectangle — a
+/// rig's part bent by its bones — placed corner by corner. Passed by value and copied, so the caller
+/// keeps nothing of the renderer's once the call returns.
+///
+/// Drawn in the one order quads are: farthest first by `depth`, then by `sort_order`, then in the order
+/// it was recorded among quads and triangles alike; textured, tinted, filtered and lit as a quad is.
+pub const Triangle = struct {
+    /// Its corners in world units, y up — or on the screen layer, the output's pixels. Either winding:
+    /// 2D draws both sides.
+    corners: [3]math.Vec2f,
+    /// Every corner's depth: where the sort puts it, as a quad's `transform.position.z`.
+    depth: f32,
+    /// The texture to sample, or `null` for a triangle of solid `tint`. Never defaulted, as a quad's
+    /// is not. A texture, never an offscreen target.
+    texture: ?Gpu.Texture.Handle,
+    /// Where each corner samples the texture, in `corners`' order: normalized `0..1` from the
+    /// texture's top-left. Unread for a solid triangle.
+    texcoords: [3]math.Vec2f,
+    /// `Quad.tint`.
+    tint: math.Color = .white,
+    /// `Quad.filter`.
+    filter: Gpu.Sampler.Filter = .linear,
+    /// `Quad.sort_order`.
+    sort_order: i16 = 0,
+    /// `Quad.unlit`.
+    unlit: bool = false,
+    /// The texture's normal map, sampled where the texture is, or `null` for a triangle lit flat. Its
+    /// texels are normals in the image's frame, x right and y up as the page stores it; the pass
+    /// turns them into the world by how the triangle lays the image out — turned and flipped with it.
+    /// A non-uniform stretch is not applied to them.
+    normal_map: ?Gpu.Texture.Handle = null,
+    /// `Quad.clip`.
+    clip: ?math.Recti = null,
+
+    /// Whether the triangle covers `point`, in the space its corners are in: inside it or on its edge,
+    /// whichever way it winds. Its texels are not read. A triangle of no area covers nothing.
+    pub fn contains(self: Triangle, point: math.Vec2f) bool {
+        const Vector = math.Vector;
+        const a = self.corners[0];
+        const b = self.corners[1];
+        const c = self.corners[2];
+        const area = Vector.cross(Vector.sub(b, a), Vector.sub(c, a));
+        if (area == 0) return false;
+        // Each edge's side of the point, signed by the winding so either way round reads alike.
+        const sign: f32 = if (area > 0) 1 else -1;
+        return sign * Vector.cross(Vector.sub(b, a), Vector.sub(point, a)) >= 0 and
+            sign * Vector.cross(Vector.sub(c, b), Vector.sub(point, b)) >= 0 and
+            sign * Vector.cross(Vector.sub(a, c), Vector.sub(point, c)) >= 0;
+    }
+};
+
 /// What the sort reads, and nothing else: farthest first, then lowest `sort_order`, then what the
 /// renderer keeps before what was drawn for this frame alone.
 const SortKey = struct {
@@ -195,16 +256,35 @@ const SortKey = struct {
     immediate: bool,
 };
 
-/// One recorded quad, stored column-wise, the columns split by who reads them (`src/engine/CLAUDE.md`,
-/// the sprite pass).
+/// One recorded quad or triangle, stored column-wise, the columns split by who reads them
+/// (`src/engine/CLAUDE.md`, the sprite pass).
 const Draw = struct {
     sort_key: SortKey,
     /// Resolved to a table index by `render`, so `draw` makes no device call.
     texture: ?Gpu.Texture.Handle,
     normal_map: ?Gpu.Texture.Handle,
-    /// Read once per quad, where the draws are split into runs of one clip.
+    /// Read once per draw, where the draws are split into runs of one kind and clip.
     clip: ?math.Recti,
-    quad_data: QuadData,
+    shape: Shape,
+};
+
+/// What the cull and the record's packing read of a draw: a quad's placement and look, or a triangle's.
+const Shape = union(Kind) {
+    quad: QuadData,
+    triangle: TriangleData,
+};
+
+/// Which kind of shape a draw is, and so which record, buffer and pipeline it is drawn through.
+const Kind = enum { quad, triangle };
+
+/// Everything `packTriangle` reads of a triangle, as `QuadData` is a quad's.
+const TriangleData = struct {
+    corners: [3]math.Vec2f,
+    depth: f32,
+    texcoords: [3]math.Vec2f,
+    tint: math.Color,
+    filter: Gpu.Sampler.Filter,
+    unlit: bool,
 };
 
 /// Everything `packQuad` reads, and nothing the sort or the batcher does. Kept together so the quad
@@ -255,6 +335,13 @@ pub const Affine = struct {
             .axes = .{ a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3] },
             .origin = .{ a[0] * o[0] + a[2] * o[1] + self.origin[0], a[1] * o[0] + a[3] * o[1] + self.origin[1], self.origin[2] + o[2] },
         };
+    }
+
+    /// `point` taken through `self`'s 2D part: where a point of the local space lands, its depth left
+    /// out.
+    pub fn apply(self: Affine, point: math.Vec2f) math.Vec2f {
+        const a = self.axes;
+        return .{ .x = a[0] * point.x + a[2] * point.y + self.origin[0], .y = a[1] * point.x + a[3] * point.y + self.origin[1] };
     }
 
     /// The depth: where the sort puts it.
@@ -375,13 +462,48 @@ const GpuQuad = extern struct {
     }
 };
 
-/// What `batch.vert` reads as push constants: the camera, and where this frame's quads are.
+/// One triangle as the vertex shader reads it — `Triangle` in `batch_triangle.vert`, in std430 layout.
+/// One record per triangle; the shader makes its three vertices from `gl_VertexIndex`. Its texture word
+/// is a quad's (`GpuQuad.texture_and_flags`), with only the unlit, nearest and solid flags ever set.
+const GpuTriangle = extern struct {
+    /// Each corner's x and y.
+    corners: [3][2]f32,
+    /// Every corner's z.
+    depth: f32,
+    texture_and_flags: u32,
+    /// Each corner's texture coordinates, normalized from the texture's top-left.
+    texcoords: [3][2]f32,
+    /// `GpuQuad.normal_index`.
+    normal_index: u32,
+    _padding: u32 = 0,
+    tint: [4]f32,
+    /// Where the image's x and its up lie in the world, each unit length or zero — what a quad's
+    /// normalized axes are to `batch.vert`, worked out from how the triangle lays its texture
+    /// coordinates out (`imageAxes`).
+    axes: [4]f32,
+
+    comptime {
+        // std430 offsets of `Triangle` in `batch_triangle.vert`, pinned as `GpuQuad`'s are.
+        std.debug.assert(@sizeOf(GpuTriangle) == 96);
+        std.debug.assert(@offsetOf(GpuTriangle, "corners") == 0);
+        std.debug.assert(@offsetOf(GpuTriangle, "depth") == 24);
+        std.debug.assert(@offsetOf(GpuTriangle, "texture_and_flags") == 28);
+        std.debug.assert(@offsetOf(GpuTriangle, "texcoords") == 32);
+        std.debug.assert(@offsetOf(GpuTriangle, "normal_index") == 56);
+        std.debug.assert(@offsetOf(GpuTriangle, "tint") == 64);
+        std.debug.assert(@offsetOf(GpuTriangle, "axes") == 80);
+    }
+};
+
+/// What `batch.vert` and `batch_triangle.vert` read as push constants: the camera, and where this
+/// frame's records of the kind being drawn are.
 const PushConstants = extern struct {
     /// `Mat4f` as plain arrays: an `extern struct` cannot hold `@Vector`s, whose in-memory layout
     /// the C ABI does not pin. Same bytes — column-major, four floats per column.
     view_projection: [4][4]f32,
-    /// `CommandBuffer.gpuAddress` of this frame's slot of the quad buffer (`quads`).
-    quads: u64,
+    /// `CommandBuffer.gpuAddress` of this frame's slot of the quad buffer (`quads`) for a run of quads,
+    /// of the triangle buffer (`triangles`) for a run of triangles.
+    records: u64,
     /// The two samplers' global indices, read by the fragment stage (`sprite.glsl`) at these offsets;
     /// a flag per quad picks between them.
     linear_sampler: u32,
@@ -398,7 +520,7 @@ const PushConstants = extern struct {
     }
 };
 
-/// What `init` fails with: the device's errors, and a capacity of no quads.
+/// What `init` fails with: the device's errors, and a capacity of no quads or no triangles.
 pub const InitError = Gpu.Context.Error || error{BatchCapacityZero};
 
 pub fn init(
@@ -406,10 +528,12 @@ pub fn init(
     gpu: Gpu.Context,
     desc: Desc,
 ) InitError!SpritePass {
-    if (desc.max_quads == 0) return error.BatchCapacityZero;
+    if (desc.max_quads == 0 or desc.max_triangles == 0) return error.BatchCapacityZero;
 
     const quads = try RecordBuffer(GpuQuad).init(gpu, desc.max_quads);
     errdefer quads.deinit(gpu);
+    const triangles = try RecordBuffer(GpuTriangle).init(gpu, desc.max_triangles);
+    errdefer triangles.deinit(gpu);
 
     const linear_sampler = try gpu.createSampler(.{ .min_filter = .linear, .mag_filter = .linear, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(linear_sampler);
@@ -433,6 +557,7 @@ pub fn init(
         .nearest_sampler = nearest_sampler,
         .gpu = gpu,
         .quads = quads,
+        .triangles = triangles,
         .pipeline_layout = pipeline_layout,
     };
 }
@@ -444,6 +569,7 @@ pub fn deinit(self: *SpritePass) void {
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.gpu.destroySampler(self.nearest_sampler);
     self.gpu.destroySampler(self.linear_sampler);
+    self.triangles.deinit(self.gpu);
     self.quads.deinit(self.gpu);
 }
 
@@ -459,6 +585,18 @@ pub fn drawPlaced(self: *SpritePass, placed: Placed) std.mem.Allocator.Error!voi
     try self.append(placed, false);
 }
 
+/// Records a triangle to be drawn by the next `render`, for that frame alone: a plain append, no
+/// device call.
+pub fn drawTriangle(self: *SpritePass, triangle: Triangle) std.mem.Allocator.Error!void {
+    try self.appendTriangle(triangle, true);
+}
+
+/// Records a triangle the renderer keeps, already placed, for the next `render`. At one depth and
+/// order it draws under what `draw` and `drawTriangle` record.
+pub fn drawPlacedTriangle(self: *SpritePass, triangle: Triangle) std.mem.Allocator.Error!void {
+    try self.appendTriangle(triangle, false);
+}
+
 fn append(self: *SpritePass, placed: Placed, immediate: bool) !void {
     try self.draws.append(self.allocator, .{
         // The depth is the translation's z, not a separate key: `batch.vert` lands every vertex of
@@ -467,7 +605,25 @@ fn append(self: *SpritePass, placed: Placed, immediate: bool) !void {
         .texture = placed.texture,
         .normal_map = placed.normal_map,
         .clip = placed.clip,
-        .quad_data = placed.data,
+        .shape = .{ .quad = placed.data },
+    });
+}
+
+fn appendTriangle(self: *SpritePass, triangle: Triangle, immediate: bool) !void {
+    try self.draws.append(self.allocator, .{
+        // `batch_triangle.vert` lands every corner on exactly `depth`, as `batch.vert` does a quad's.
+        .sort_key = .{ .depth = triangle.depth, .sort_order = triangle.sort_order, .immediate = immediate },
+        .texture = triangle.texture,
+        .normal_map = triangle.normal_map,
+        .clip = triangle.clip,
+        .shape = .{ .triangle = .{
+            .corners = triangle.corners,
+            .depth = triangle.depth,
+            .texcoords = triangle.texcoords,
+            .tint = triangle.tint,
+            .filter = triangle.filter,
+            .unlit = triangle.unlit,
+        } },
     });
 }
 
@@ -489,53 +645,70 @@ fn drawsBefore(keys: []const SortKey, lhs: u32, rhs: u32) bool {
     return !a.immediate and b.immediate;
 }
 
-/// Fills `order` with the draws that may be seen through `view_projection` (`culling.isVisible`),
-/// farthest first, then by `sort_order`.
-/// Culled before the sort, so offscreen quads cost nothing to order.
+/// Fills `order` with the draws that may be seen through `view_projection` (`culling.isVisible` for a
+/// quad, `culling.isTriangleVisible` for a triangle), farthest first, then by `sort_order`.
+/// Culled before the sort, so offscreen draws cost nothing to order.
 // `std.mem.sort` is stable, and that is load-bearing: equal keys are the common 2D case, and an
-// unstable sort lets tied quads swap between frames — flicker. Never `sortUnstable`.
+// unstable sort lets tied draws swap between frames — flicker. Never `sortUnstable`.
 fn computeDrawOrder(
-    quad_data: []const QuadData,
+    shapes: []const Shape,
     keys: []const SortKey,
     view_projection: math.Mat4f,
     order: *std.ArrayList(u32),
     allocator: std.mem.Allocator,
 ) !void {
     order.clearRetainingCapacity();
-    for (quad_data, 0..) |quad, index| {
-        const affine = quad.affine;
-        const center: math.Vec3f = .{ .x = affine.origin[0], .y = affine.origin[1], .z = affine.origin[2] };
-        if (!culling.isVisible(view_projection, center, .{ .x = affine.axes[0], .y = affine.axes[1] }, .{ .x = affine.axes[2], .y = affine.axes[3] })) continue;
-        try order.append(allocator, @intCast(index));
+    for (shapes, 0..) |shape, index| {
+        const visible = switch (shape) {
+            .quad => |quad| quad: {
+                const affine = quad.affine;
+                const center: math.Vec3f = .{ .x = affine.origin[0], .y = affine.origin[1], .z = affine.origin[2] };
+                break :quad culling.isVisible(view_projection, center, .{ .x = affine.axes[0], .y = affine.axes[1] }, .{ .x = affine.axes[2], .y = affine.axes[3] });
+            },
+            .triangle => |triangle| triangle: {
+                var corners: [3]math.Vec3f = undefined;
+                for (&corners, triangle.corners) |*corner, at| corner.* = .{ .x = at.x, .y = at.y, .z = triangle.depth };
+                break :triangle culling.isTriangleVisible(view_projection, corners);
+            },
+        };
+        if (visible) try order.append(allocator, @intCast(index));
     }
     std.mem.sort(u32, order.items, keys, drawsBefore);
 }
 
-/// Draw this frame's quads into `target` through `view_projection` — a camera's, world to clip space
-/// on the target (`Camera.viewProjectionMatrix`) — and forget them.
+/// Draw this frame's quads and triangles into `target` through `view_projection` — a camera's, world
+/// to clip space on the target (`Camera.viewProjectionMatrix`) — and forget them.
 pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, target: Target) rendering.CommandBuffer.Error!void {
     // Every path, the early returns and errors included: a draw surviving into the next frame is
     // drawn again and accumulates — a slow leak, and a scene that never clears.
     defer self.discard();
 
     // Hoisted: `items` recomputes a column's slice on every call.
-    const quad_data = self.draws.items(.quad_data);
+    const shapes = self.draws.items(.shape);
 
     // Farthest first, so a transparent quad composites against whatever is behind it, and only what
     // the camera sees.
     try computeDrawOrder(
-        quad_data,
+        shapes,
         self.draws.items(.sort_key),
         view_projection,
         &self.order,
         self.allocator,
     );
 
-    // Counted after culling, so what is offscreen never grows the buffer.
-    try self.quads.reserve(self.gpu, @intCast(self.order.items.len));
+    // Counted after culling, so what is offscreen never grows a buffer.
+    var counts = std.EnumArray(Kind, u32).initFill(0);
+    for (self.order.items) |index| counts.getPtr(shapes[index]).* += 1;
+    try self.quads.reserve(self.gpu, counts.get(.quad));
+    try self.triangles.reserve(self.gpu, counts.get(.triangle));
 
     const cmd_buffer = try frame.commandBuffer();
-    const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .color = target.color_format, .depth = target.depth_format, .lit = target.lit != null }, self.pipeline_layout, createPipeline);
+    // Only the kinds this frame draws: a frame of quads alone never makes the triangles' pipeline.
+    var pipelines = std.EnumArray(Kind, ?Gpu.Pipeline.Handle).initFill(null);
+    for (std.enums.values(Kind)) |kind| {
+        if (counts.get(kind) == 0) continue;
+        pipelines.set(kind, try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .kind = kind, .color = target.color_format, .depth = target.depth_format, .lit = target.lit != null }, self.pipeline_layout, createPipeline));
+    }
 
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
         // A surface whose swapchain went out of date mid-resize: the frame is skipped and the next
@@ -545,67 +718,108 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
     };
     defer cmd_buffer.endRenderPass();
 
-    try cmd_buffer.bindPipeline(pipeline);
+    const draw_count = self.order.items.len;
+    if (draw_count == 0) return;
 
-    // One draw however many textures: each quad carries its texture's global index.
-    const quad_count = self.order.items.len;
-    if (quad_count == 0) return;
+    // Each kind's records in draw order, into its own buffer: a run of one kind then reads a
+    // contiguous range of it.
+    if (counts.get(.quad) > 0) try self.writeRecords(cmd_buffer, .quad, counts.get(.quad));
+    if (counts.get(.triangle) > 0) try self.writeRecords(cmd_buffer, .triangle, counts.get(.triangle));
 
-    // Through the command buffer, not the context: the buffer is one allocation per frame slot and
-    // only the recorder knows which is recording; the context would write a slot an earlier frame
-    // may still be reading. A block, so the errdefer is disarmed once `endBufferWrite` succeeds:
-    // canceling a closed write is a stale-handle error the cancel path logs at `.err`.
-    {
-        const buffer_write = try cmd_buffer.beginBufferWrite(
-            self.quads.handle,
-            0,
-            quad_count * @sizeOf(GpuQuad),
-        );
-        errdefer cmd_buffer.cancelBufferWrite(buffer_write);
-
-        const textures = self.draws.items(.texture);
-        const normal_maps = self.draws.items(.normal_map);
-
-        // Resolved here, not in `draw`, so only the quads that survived culling cost a lookup.
-        for (self.order.items, 0..) |draw_index, slot| {
-            const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
-            // The flags take the top six bits; no device's table reaches them.
-            std.debug.assert((texture_index orelse 0) <= GpuQuad.index_mask);
-            const normal_index: ?u32 = if (normal_maps[draw_index]) |normal_map| try self.gpu.textureIndex(normal_map) else null;
-            const quad = packQuad(quad_data[draw_index], texture_index, normal_index);
-            const offset = slot * @sizeOf(GpuQuad);
-            @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
-        }
-
-        try cmd_buffer.endBufferWrite(buffer_write);
-    }
-
-    // The address of *this frame's* slot, resolved by the recorder as the write above was.
-    const push_constants = PushConstants{
+    var push_constants = PushConstants{
         .view_projection = @bitCast(view_projection),
-        .quads = try cmd_buffer.gpuAddress(self.quads.handle),
+        .records = undefined, // set for each kind as its runs begin
         .linear_sampler = try self.gpu.samplerIndex(self.linear_sampler),
         .nearest_sampler = try self.gpu.samplerIndex(self.nearest_sampler),
         .encode_srgb = @intFromBool(target.encode_srgb),
     };
-    // The global tables came with the pipeline; there is nothing else to bind.
-    try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
-    // Six vertices per quad and no buffers bound: `batch.vert` derives the quad and the corner from
-    // `gl_VertexIndex`. One draw per run of quads with one clip, each under its scissor.
+    // One draw per run of one kind and one clip in the draw order, each under its scissor, and no
+    // buffers bound: each vertex shader derives its record and its corner from `gl_VertexIndex`. A run
+    // starts where the one before it left its kind's records.
     const clips = self.draws.items(.clip);
     const whole: math.Recti = .{ .origin = .{ .x = 0, .y = 0 }, .size = target.size };
     var scissor: ?math.Recti = null; // `beginRenderPass` set the whole target
+    var bound: ?Kind = null;
+    var drawn = std.EnumArray(Kind, u32).initFill(0);
     var start: usize = 0;
-    while (start < quad_count) {
-        const clip = clips[self.order.items[start]];
+    while (start < draw_count) {
+        const first = self.order.items[start];
+        const kind: Kind = shapes[first];
+        const clip = clips[first];
         var end = start + 1;
-        while (end < quad_count and std.meta.eql(clips[self.order.items[end]], clip)) end += 1;
-        defer start = end;
+        while (end < draw_count and shapes[self.order.items[end]] == kind and std.meta.eql(clips[self.order.items[end]], clip)) end += 1;
+        const run: u32 = @intCast(end - start);
+        const at = drawn.get(kind);
+        defer {
+            drawn.set(kind, at + run);
+            start = end;
+        }
         const wanted = if (clip) |rect| cutToTarget(rect, target.size) orelse continue else whole;
+        if (bound != kind) {
+            try cmd_buffer.bindPipeline(pipelines.get(kind).?);
+            // The address of *this frame's* slot, resolved by the recorder as the writes were. The
+            // global tables came with the pipeline; there is nothing else to bind.
+            push_constants.records = try cmd_buffer.gpuAddress(switch (kind) {
+                .quad => self.quads.handle,
+                .triangle => self.triangles.handle,
+            });
+            try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
+            bound = kind;
+        }
         if (!std.meta.eql(scissor orelse whole, wanted)) try cmd_buffer.setScissor(wanted);
         scissor = wanted;
-        try cmd_buffer.draw(@intCast((end - start) * 6), 1, @intCast(start * 6), 0);
+        const vertices: u32 = switch (kind) {
+            .quad => 6,
+            .triangle => 3,
+        };
+        try cmd_buffer.draw(run * vertices, 1, at * vertices, 0);
     }
+}
+
+/// This frame's `count` records of `kind`, in draw order, written into its buffer's slot for the
+/// recording frame.
+fn writeRecords(self: *SpritePass, cmd_buffer: CommandBuffer, comptime kind: Kind, count: u32) !void {
+    const Record = switch (kind) {
+        .quad => GpuQuad,
+        .triangle => GpuTriangle,
+    };
+    const buffer = switch (kind) {
+        .quad => self.quads.handle,
+        .triangle => self.triangles.handle,
+    };
+    // Through the command buffer, not the context: the buffer is one allocation per frame slot and
+    // only the recorder knows which is recording; the context would write a slot an earlier frame
+    // may still be reading. The errdefer is disarmed once `endBufferWrite` succeeds: canceling a
+    // closed write is a stale-handle error the cancel path logs at `.err`.
+    const buffer_write = try cmd_buffer.beginBufferWrite(buffer, 0, @as(usize, count) * @sizeOf(Record));
+    errdefer cmd_buffer.cancelBufferWrite(buffer_write);
+
+    const shapes = self.draws.items(.shape);
+    const textures = self.draws.items(.texture);
+    const normal_maps = self.draws.items(.normal_map);
+
+    // Resolved here, not in `draw`, so only the draws that survived culling cost a lookup.
+    var slot: usize = 0;
+    for (self.order.items) |draw_index| {
+        const shape = switch (shapes[draw_index]) {
+            kind => |shape| shape,
+            else => continue,
+        };
+        const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
+        // The flags take the top six bits; no device's table reaches them.
+        std.debug.assert((texture_index orelse 0) <= GpuQuad.index_mask);
+        const normal_index: ?u32 = if (normal_maps[draw_index]) |normal_map| try self.gpu.textureIndex(normal_map) else null;
+        const record = switch (kind) {
+            .quad => packQuad(shape, texture_index, normal_index),
+            .triangle => packTriangle(shape, texture_index, normal_index),
+        };
+        const offset = slot * @sizeOf(Record);
+        @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(Record)], std.mem.asBytes(&record));
+        slot += 1;
+    }
+    std.debug.assert(slot == count);
+
+    try cmd_buffer.endBufferWrite(buffer_write);
 }
 
 /// `clip` cut to a target of `size`, or `null` where none of it is on the target.
@@ -661,6 +875,50 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
     };
 }
 
+/// One triangle as `batch_triangle.vert` reads it: its corners, texture coordinates and look, and the
+/// image's axes in the world its normals are turned by. A `null` texture index is a solid triangle; a
+/// `null` normal index, one lit flat.
+fn packTriangle(triangle: TriangleData, texture_index: ?u32, normal_index: ?u32) GpuTriangle {
+    var record: GpuTriangle = .{
+        .corners = undefined,
+        .depth = triangle.depth,
+        .texture_and_flags = (texture_index orelse 0) |
+            (if (texture_index == null) GpuQuad.solid_bit else 0) |
+            (if (triangle.filter == .nearest) GpuQuad.nearest_bit else 0) |
+            (if (triangle.unlit) GpuQuad.unlit_bit else 0),
+        .texcoords = undefined,
+        .normal_index = normal_index orelse GpuQuad.no_normal_map,
+        .tint = triangle.tint.toArray(),
+        .axes = imageAxes(triangle.corners, triangle.texcoords),
+    };
+    for (&record.corners, triangle.corners) |*corner, at| corner.* = .{ at.x, at.y };
+    for (&record.texcoords, triangle.texcoords) |*texcoord, at| texcoord.* = .{ at.x, at.y };
+    return record;
+}
+
+/// Where the image's x and its up lie in the world, as a triangle lays its texture coordinates out over
+/// its corners, each unit length: `(x.x, x.y, up.x, up.y)`, a quad's axes as `batch.vert` normalizes
+/// them. The triangle maps texture coordinates to the world by one linear map — the corners' edges
+/// over the coordinates' edges — whose columns are how far the world moves as u grows and as v grows;
+/// the image's up is v shrinking, since v counts down. Zero for a triangle whose coordinates span no
+/// area, which then lights flat on the map's normals alone, as a quad of no size does.
+fn imageAxes(corners: [3]math.Vec2f, texcoords: [3]math.Vec2f) [4]f32 {
+    const Vector = math.Vector;
+    const e1 = Vector.sub(corners[1], corners[0]);
+    const e2 = Vector.sub(corners[2], corners[0]);
+    const d1 = Vector.sub(texcoords[1], texcoords[0]);
+    const d2 = Vector.sub(texcoords[2], texcoords[0]);
+    const determinant = Vector.cross(d1, d2);
+    if (determinant == 0) return .{ 0, 0, 0, 0 };
+    // `[e1 e2]` times the inverse of `[d1 d2]`: its first column is the world's move per u, its second
+    // per v. Only their directions are kept, so the determinant's size plays no part, only its sign.
+    const along_u = Vector.mulScalar(Vector.sub(Vector.mulScalar(e1, d2.y), Vector.mulScalar(e2, d1.y)), 1 / determinant);
+    const along_v = Vector.mulScalar(Vector.sub(Vector.mulScalar(e2, d1.x), Vector.mulScalar(e1, d2.x)), 1 / determinant);
+    const x = Vector.normalize(along_u);
+    const up = Vector.normalize(Vector.mulScalar(along_v, -1));
+    return .{ x.x, x.y, up.x, up.y };
+}
+
 fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target) !void {
     const lit = target.lit orelse Lit{ .mask = target.color, .normals = target.color };
     const attachments = [_]rendering.RenderPass.ColorAttachment{
@@ -688,7 +946,10 @@ fn createPipeline(
     formats: Formats,
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    const vertex_shader = shader_code.embed("batch_vert");
+    const vertex_shader = switch (formats.kind) {
+        .quad => shader_code.embed("batch_vert"),
+        .triangle => shader_code.embed("batch_triangle_vert"),
+    };
     const fragment_shader = if (formats.lit) shader_code.embed("batch_lit_frag") else shader_code.embed("batch_frag");
 
     // The target's formats, which a pipeline must match; a scene resize keeps them.
@@ -707,7 +968,7 @@ fn createPipeline(
         .blend = .alpha,
         .primitives = .{ .vertices = .{ .shader = vertex_shader, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = fragment_shader,
-        // No vertex input: `batch.vert` pulls its quads through an address.
+        // No vertex input: each vertex shader pulls its records through an address.
     };
     return gpu.createGraphicsPipeline(desc);
 }
@@ -722,6 +983,7 @@ fn testRenderer(allocator: std.mem.Allocator) SpritePass {
     renderer.order = .empty;
     // What `render` reads before it asks for a command buffer.
     renderer.quads.capacity = 1024;
+    renderer.triangles.capacity = 1024;
     return renderer;
 }
 
@@ -776,7 +1038,7 @@ fn testFrame() Frame {
 
 fn testDrawOrder(renderer: *SpritePass, view_projection: math.Mat4f) !void {
     try computeDrawOrder(
-        renderer.draws.items(.quad_data),
+        renderer.draws.items(.shape),
         renderer.draws.items(.sort_key),
         view_projection,
         &renderer.order,
@@ -1095,6 +1357,118 @@ test "a rotated source sets the top bit of the texture word and leaves the index
     try std.testing.expectEqual([4]f32{ 0.5, 0.25, 1, 0.75 }, quad.tint);
 }
 
-test "a pass with room for no quads is refused before the device is asked" {
-    try std.testing.expectError(error.BatchCapacityZero, init(std.testing.allocator, undefined, .{ .max_quads = 0, .clear_color = null }));
+test "a pass with room for no quads or no triangles is refused before the device is asked" {
+    try std.testing.expectError(error.BatchCapacityZero, init(std.testing.allocator, undefined, .{ .max_quads = 0, .max_triangles = 8, .clear_color = null }));
+    try std.testing.expectError(error.BatchCapacityZero, init(std.testing.allocator, undefined, .{ .max_quads = 8, .max_triangles = 0, .clear_color = null }));
+}
+
+/// A unit right triangle with its right angle at `(x, y)`, at `depth`, textured.
+fn testTriangleAt(x: f32, y: f32, depth: f32) Triangle {
+    return .{
+        .corners = .{ .{ .x = x, .y = y }, .{ .x = x + 1, .y = y }, .{ .x = x, .y = y + 1 } },
+        .depth = depth,
+        .texture = .next(),
+        .texcoords = .{ .{ .x = 0, .y = 1 }, .{ .x = 1, .y = 1 }, .{ .x = 0, .y = 0 } },
+    };
+}
+
+test "triangles sort among quads by depth and sort order, and ties keep the order they came in across both kinds" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
+
+    try renderer.draw(testQuad(0.5)); // 0
+    try renderer.drawTriangle(testTriangleAt(0, 0, 0.5)); // 1: tied with 0, after it
+    try renderer.draw(testQuad(0.5)); // 2: tied, after both
+    try renderer.drawTriangle(testTriangleAt(0, 0, 0.9)); // 3: farther, so first
+    var back = testTriangleAt(0, 0, 0.5);
+    back.sort_order = -1;
+    try renderer.drawTriangle(back); // 4: at 0.5 but ordered back, before the ties
+    try renderer.drawPlacedTriangle(testTriangleAt(0, 0, 0.1)); // 5: kept and nearest
+    try renderer.drawTriangle(testTriangleAt(0, 0, 0.1)); // 6: this frame's, over the kept one
+
+    try testDrawOrder(&renderer, everything_visible);
+
+    // A sort keyed on the kind, or an unstable one, puts 1 elsewhere among 0 and 2.
+    try std.testing.expectEqualSlices(u32, &.{ 3, 4, 0, 1, 2, 5, 6 }, renderer.order.items);
+}
+
+test "a triangle wholly off one side of the view is culled, and one reaching in by a corner kept" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
+
+    // The 2x2 view about the origin.
+    try renderer.drawTriangle(testTriangleAt(0.9, 0, 0.5)); // 0: its right angle inside
+    try renderer.drawTriangle(testTriangleAt(1.1, 0, 0.5)); // 1: wholly right of the view
+    try renderer.drawTriangle(testTriangleAt(-1.5, -1.5, 0.5)); // 2: its hypotenuse past the bottom-left corner, its corners on two sides
+    try renderer.drawTriangle(testTriangleAt(0, 0, 1.5)); // 3: past the far plane
+
+    try testDrawOrder(&renderer, unit_view);
+
+    try std.testing.expectEqualSlices(u32, &.{ 0, 2 }, renderer.order.items);
+}
+
+test "a triangle covers what is inside its corners, whichever way it winds" {
+    const triangle = testTriangleAt(0, 0, 0);
+    try std.testing.expect(triangle.contains(.{ .x = 0.2, .y = 0.2 }));
+    try std.testing.expect(triangle.contains(.{ .x = 0.5, .y = 0.5 })); // on its long edge
+    try std.testing.expect(!triangle.contains(.{ .x = 0.6, .y = 0.6 }));
+    try std.testing.expect(!triangle.contains(.{ .x = -0.1, .y = 0.5 }));
+    var clockwise = triangle;
+    clockwise.corners = .{ triangle.corners[0], triangle.corners[2], triangle.corners[1] };
+    try std.testing.expect(clockwise.contains(.{ .x = 0.2, .y = 0.2 }));
+    try std.testing.expect(!clockwise.contains(.{ .x = 0.6, .y = 0.6 }));
+    var flat = triangle;
+    flat.corners[2] = .{ .x = 2, .y = 0 };
+    try std.testing.expect(!flat.contains(.{ .x = 0.5, .y = 0 }));
+}
+
+test "a triangle's image axes are the quad's it was cut from, turned, flipped and in a stretched page alike" {
+    // A quad cut in two as `batch.vert` lays its corners out: each half's axes are the quad's own,
+    // normalized, which is what the quad's normals are turned by — so a normal-mapped mesh lights as
+    // the sprite it bends.
+    const signs = [4][2]f32{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
+    const page = [4]math.Vec2f{ .{ .x = 0.25, .y = 0.75 }, .{ .x = 0.75, .y = 0.75 }, .{ .x = 0.75, .y = 0.5 }, .{ .x = 0.25, .y = 0.5 } };
+    const transforms = [_]math.Transform2D{
+        .{ .position = .{ .x = 3, .y = -1, .z = 0 }, .rotation = 0.75, .scale = .{ .x = 2, .y = 0.5 } },
+        .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi, .scale = .{ .x = 4, .y = 4 } },
+        .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -4, .y = 4 } },
+    };
+    for (transforms) |transform| {
+        const affine: Affine = .fromTransform(transform);
+        var corners: [4]math.Vec2f = undefined;
+        for (&corners, signs) |*corner, sign| corner.* = affine.apply(.{ .x = sign[0], .y = sign[1] });
+        const x = math.Vector.normalize(math.Vec2f{ .x = affine.axes[0], .y = affine.axes[1] });
+        const up = math.Vector.normalize(math.Vec2f{ .x = affine.axes[2], .y = affine.axes[3] });
+        for ([2][3]usize{ .{ 0, 1, 2 }, .{ 2, 3, 0 } }) |half| {
+            const axes = imageAxes(.{ corners[half[0]], corners[half[1]], corners[half[2]] }, .{ page[half[0]], page[half[1]], page[half[2]] });
+            for ([4]f32{ x.x, x.y, up.x, up.y }, axes) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+        }
+    }
+    // Texture coordinates spanning no area have no axes.
+    try std.testing.expectEqual([4]f32{ 0, 0, 0, 0 }, imageAxes(corners: {
+        break :corners .{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 1 } };
+    }, .{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 1 }, .{ .x = 2, .y = 2 } }));
+}
+
+test "a packed triangle carries its corners, texture coordinates and depth, and the unlit, nearest and solid flags apart" {
+    var triangle = testTriangleAt(2, 3, 0.25);
+    triangle.tint = .{ .r = 0.5, .g = 0.25, .b = 1, .a = 0.75 };
+    const data: TriangleData = .{ .corners = triangle.corners, .depth = triangle.depth, .texcoords = triangle.texcoords, .tint = triangle.tint, .filter = .linear, .unlit = false };
+    const record = packTriangle(data, 7, 9);
+    try std.testing.expectEqual([3][2]f32{ .{ 2, 3 }, .{ 3, 3 }, .{ 2, 4 } }, record.corners);
+    try std.testing.expectEqual([3][2]f32{ .{ 0, 1 }, .{ 1, 1 }, .{ 0, 0 } }, record.texcoords);
+    try std.testing.expectEqual(@as(f32, 0.25), record.depth);
+    try std.testing.expectEqual(@as(u32, 7), record.texture_and_flags);
+    try std.testing.expectEqual(@as(u32, 9), record.normal_index);
+    try std.testing.expectEqual([4]f32{ 0.5, 0.25, 1, 0.75 }, record.tint);
+    // Upright and square to the page: the image's x is the world's, its up the world's.
+    try std.testing.expectEqual([4]f32{ 1, 0, 0, 1 }, record.axes);
+    // Each flag with the largest index reads back alone, and solid is the flag over index 0.
+    var flagged = data;
+    flagged.filter = .nearest;
+    flagged.unlit = true;
+    const all = packTriangle(flagged, GpuQuad.index_mask, null);
+    try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.nearest_bit | GpuQuad.unlit_bit, all.texture_and_flags);
+    try std.testing.expectEqual(GpuQuad.no_normal_map, all.normal_index);
+    try std.testing.expectEqual(GpuQuad.solid_bit, packTriangle(data, null, null).texture_and_flags);
 }

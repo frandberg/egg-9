@@ -10,8 +10,8 @@
 //! resolved when it changes, so `render(…, group, …)` draws the group's visible drawables the camera
 //! sees with nothing handed over that frame. The renderer must outlive the handles into it.
 //!
-//! **And it draws what it is handed for one frame.** `drawBackground`, `draw` (quads), `lines`,
-//! `drawLight` and `drawScreen` record for the next `render`, which draws them over the group's at an
+//! **And it draws what it is handed for one frame.** `drawBackground`, `draw` (quads),
+//! `drawTriangle`, `lines`, `drawLight` and `drawScreen` record for the next `render`, which draws them over the group's at an
 //! equal depth and forgets them: a debug view, an editor's view of a scene, an app's own quads.
 //!
 //! **Handed its output each frame.** `render` takes any `RenderTarget` — a window's surface, an
@@ -70,9 +70,12 @@ pub const LightHandle = LightSet.Handle;
 pub const TilemapHandle = TilemapSet.Handle;
 /// A rig's figure of parts in the renderer (`addRig`).
 pub const RigHandle = PartSet.Handle;
-/// A part a rig can draw: a sprite of an atlas, by name.
+/// A part a rig can draw: a sprite of an atlas, by name — its rectangle, or a mesh of its image.
 pub const RigPart = PartSet.Part;
-/// A rig's part as posed: which part, its matrix in the rig's frame and its tint (`poseRig`).
+/// A rig's mesh part's triangles over its sprite's image (`RigPart.mesh`).
+pub const RigMesh = PartSet.Mesh;
+/// A rig's part as posed: which part, its tint, and its matrix — or a mesh part's vertices — in the
+/// rig's frame (`poseRig`).
 pub const RigPartPose = PartSet.PartPose;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
@@ -122,6 +125,9 @@ screen_pass: SpritePass,
 
 /// A textured, solid or distance-field quad: what `draw` and `drawScreen` take.
 pub const Quad = SpritePass.Quad;
+/// A textured or solid triangle, placed corner by corner, its texture coordinates any three points:
+/// what `drawTriangle` takes.
+pub const Triangle = SpritePass.Triangle;
 /// A tiled, parallax-scrolled background layer: what `drawBackground` takes.
 pub const BackgroundLayer = BackgroundPass.Layer;
 /// A point light in the world: what `drawLight` takes, usually made by `light.Light.placeAt`.
@@ -134,9 +140,12 @@ pub const Options = struct {
     formats: SceneImages.Formats = .{},
     /// The sprite buffer's starting capacity, in quads. It doubles whenever a frame needs more.
     max_quads: u32 = 1024,
+    /// The triangle buffer's starting capacity, in triangles — a rig's mesh parts, `drawTriangle`. It
+    /// doubles whenever a frame needs more.
+    max_triangles: u32 = 1024,
 };
 
-/// What `init` fails with: the device's errors, and a sprite capacity of no quads.
+/// What `init` fails with: the device's errors, and a sprite capacity of no quads or no triangles.
 pub const InitError = SpritePass.InitError;
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
 pub const GroupError = std.mem.Allocator.Error || error{ HandleInvalid, HandleStale };
@@ -165,13 +174,14 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     // Loads what the background drew; clears only depth.
     var sprites = try SpritePass.init(allocator, gpu, .{
         .max_quads = options.max_quads,
+        .max_triangles = options.max_triangles,
         .clear_color = null,
     });
     errdefer sprites.deinit();
 
     // Over what the post pass wrote: it loads the output and has no depth. A HUD is a handful of
     // quads, and the buffer grows if one is not.
-    var screen = try SpritePass.init(allocator, gpu, .{ .max_quads = 64, .clear_color = null });
+    var screen = try SpritePass.init(allocator, gpu, .{ .max_quads = 64, .max_triangles = 64, .clear_color = null });
     errdefer screen.deinit();
 
     var post = try PostPass.init(allocator, gpu);
@@ -305,21 +315,23 @@ pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: T
 
 /// A rig's figure added to `group` at `placement` — its entity's — drawing none of `parts` until posed
 /// (`poseRig`), their atlases loaded into `assets`. A sprite an atlas lacks is `error.AtlasSpriteUnknown`,
-/// logged with the name.
+/// and a mesh part's sprite trimmed or rotated in its atlas `error.RigMeshSpriteTrimmed`, each logged
+/// with the name.
 pub fn addRig(self: *Renderer2D, group: Group, assets: *AssetSet, parts: []const RigPart, placement: math.Mat4f) AddRigError!RigHandle {
     _ = try self.groups.validate(group);
     return self.rigs.add(assets, group, parts, placement);
 }
 
 /// `part` added to the rig, at the index it returns — a part the rig's file does not name, a weapon the
-/// game hands it. Nothing for a removed rig.
+/// game hands it. Errors as `addRig`'s. Nothing for a removed rig.
 pub fn addRigPart(self: *Renderer2D, rig: RigHandle, assets: *AssetSet, part: RigPart) PartSet.AddError!u16 {
     return self.rigs.addPart(rig, assets, part);
 }
 
 /// The rig drawing `poses` from the next `render`, in their order at its depth, the first behind: what
-/// its rig system posed, each part's matrix in the rig's frame, which the rig's placement takes into
-/// the world (`setTransform`). Nothing for a removed rig.
+/// its rig system posed, each region part's matrix or mesh part's vertices in the rig's frame, which
+/// the rig's placement takes into the world (`setTransform`) — a mesh's triangles in its order. The
+/// vertices are copied. Nothing for a removed rig.
 pub fn poseRig(self: *Renderer2D, rig: RigHandle, poses: []const RigPartPose) std.mem.Allocator.Error!void {
     return self.rigs.pose(rig, poses);
 }
@@ -350,9 +362,9 @@ pub fn transform(self: *const Renderer2D, drawable: Drawable) ?math.Mat4f {
 }
 
 /// The depth at which `drawable` covers `point` in the world, as it is drawn — a sprite its frame's
-/// rectangle, transparent texels too; a text its glyphs' boxes; a shape its disc or its outline's band
-/// — or `null` where it does not, or is hidden, on the screen layer, or removed. Lights and tilemaps
-/// cover nothing. What picking a drawable in the world asks (`World2D.pick`).
+/// rectangle, transparent texels too; a text its glyphs' boxes; a shape its disc or its outline's band;
+/// a rig its region parts' rectangles and its mesh parts' triangles — or `null` where it does not, or
+/// is hidden, on the screen layer, or removed. Lights and tilemaps cover nothing. What picking a drawable in the world asks (`World2D.pick`).
 pub fn findDepthAt(self: *const Renderer2D, drawable: Drawable, point: math.Vec2f) ?f32 {
     return switch (drawable) {
         .sprite => |handle| self.sprites.findDepthAt(handle, point),
@@ -412,6 +424,12 @@ pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) SetStr
 /// Nothing is kept past that `render`.
 pub fn draw(self: *Renderer2D, quad: Quad) std.mem.Allocator.Error!void {
     try self.sprite_pass.draw(quad);
+}
+
+/// Record a triangle for the next `render`, in the world, sorted among the quads by its depth and
+/// `sort_order` and drawn over what the group draws at its depth. Nothing is kept past that `render`.
+pub fn drawTriangle(self: *Renderer2D, triangle: Triangle) std.mem.Allocator.Error!void {
+    try self.sprite_pass.drawTriangle(triangle);
 }
 
 /// Record a light for the next `render`. It lights only a frame whose environment has an ambient; an

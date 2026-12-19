@@ -179,6 +179,7 @@ pub const Variant = enum {
 /// Every shader of the engine's own (`Internal`).
 pub const internal = [_]Internal{
     .{ .source = "src/engine/renderer2d/shaders/batch.vert", .stage = .vertex, .module = .engine, .name = "batch_vert" },
+    .{ .source = "src/engine/renderer2d/shaders/batch_triangle.vert", .stage = .vertex, .module = .engine, .name = "batch_triangle_vert" },
     .{ .source = "src/engine/renderer2d/shaders/batch.frag", .stage = .fragment, .module = .engine, .name = "batch_frag" },
     .{ .source = "src/engine/renderer2d/shaders/batch_lit.frag", .stage = .fragment, .module = .engine, .name = "batch_lit_frag" },
     .{ .source = "src/engine/render_parts/shaders/fullscreen.vert", .stage = .vertex, .module = .engine, .name = "fullscreen_vert" },

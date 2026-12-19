@@ -653,6 +653,11 @@ test "a normal-mapped quad is lit by how squarely it faces each light, turned an
     // - a `source_rotated` quad whose page leans its normal toward +y in the page, (128, 218, 218),
     //   turned back counterclockwise to lean toward −x, lit from the left: 222 again. Read without the
     //   turn it would lean up, and come out 129.
+    // Each case is drawn again as the two triangles the quad is cut into, each corner sampling where
+    // the quad's does, and lit alike: a triangle turns its normals by the image's axes as its texture
+    // coordinates lay them out — the rotated page's up lies along the sprite's left — so the same
+    // probes hold. A triangle turning them by its corners alone would come out 129 for the rotated case
+    // and black turned or flipped.
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
@@ -706,22 +711,217 @@ test "a normal-mapped quad is lit by how squarely it faces each light, turned an
             .{ .column = 7, .row = 7, .rgba = .{ 222, 222, 222, 255 }, .what = "turned back to face the light" },
         } },
     };
-    for (cases) |case| {
+    for (cases) |case| for ([_]bool{ false, true }) |as_triangles| {
         var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
         defer renderer.deinit();
         const group = try renderer.createGroup();
         renderer.setEnvironment(group, .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 } });
-        try renderer.draw(.{ .transform = case.transform, .texture = white, .normal_map = case.normal_map, .source_rotated = case.source_rotated });
+        if (as_triangles) {
+            // `batch.vert`'s corners and what each samples, shifted a corner on for a rotated source.
+            const texcoords = [4]math.Vec2f{ .{ .x = 0, .y = 1 }, .{ .x = 1, .y = 1 }, .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 0 } };
+            const corners = case.transform.corners();
+            for ([2][3]usize{ .{ 0, 1, 2 }, .{ 2, 3, 0 } }) |half| {
+                var triangle: engine.renderer2d.Renderer2D.Triangle = .{ .corners = undefined, .depth = 0.5, .texture = white, .texcoords = undefined, .normal_map = case.normal_map };
+                for (half, &triangle.corners, &triangle.texcoords) |corner, *at, *texcoord| {
+                    at.* = corners[corner];
+                    texcoord.* = texcoords[if (case.source_rotated) (corner + 3) % 4 else corner];
+                }
+                try renderer.drawTriangle(triangle);
+            }
+        } else try renderer.draw(.{ .transform = case.transform, .texture = white, .normal_map = case.normal_map, .source_rotated = case.source_rotated });
         try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = null, .tint = .white });
         if (case.flat_in_front) try renderer.draw(.{ .transform = quad(-14, 0, 0.2, 4), .texture = null, .tint = .white });
         try renderer.drawLight(.{ .position = .{ .x = case.light_x, .y = 0 }, .radius = 32, .falloff = 1, .height = 4 });
         var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
         try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
         expectProbeSet(&pixels, filter_size.width, case.probes) catch |err| {
-            std.debug.print("{s}\n", .{case.what});
+            std.debug.print("{s}{s}\n", .{ case.what, if (as_triangles) ", as triangles" else "" });
             return err;
         };
+    };
+}
+
+/// The two triangles a quad of `transform` is cut into, its corners sampling the whole texture as a
+/// quad's do (`batch.vert`'s `corner_texcoords`), recorded into `renderer`.
+fn drawQuadAsTriangles(renderer: *engine.renderer2d.Renderer2D, transform: math.Transform2D, texture: Gpu.Texture.Handle, filter: Gpu.Sampler.Filter) !void {
+    const texcoords = [4]math.Vec2f{ .{ .x = 0, .y = 1 }, .{ .x = 1, .y = 1 }, .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 0 } };
+    const corners = transform.corners();
+    for ([2][3]usize{ .{ 0, 1, 2 }, .{ 2, 3, 0 } }) |half| {
+        var triangle: engine.renderer2d.Renderer2D.Triangle = .{ .corners = undefined, .depth = transform.position.z, .texture = texture, .texcoords = undefined, .filter = filter };
+        for (half, &triangle.corners, &triangle.texcoords) |corner, *at, *texcoord| {
+            at.* = corners[corner];
+            texcoord.* = texcoords[corner];
+        }
+        try renderer.drawTriangle(triangle);
     }
+}
+
+test "a texture drawn as two triangles is the quad drawn as a quad, pixel for pixel, nearest and linear" {
+    // The left half a quad, the right half the same texture as the two triangles the quad is cut into,
+    // each corner sampling where the quad's does: every pixel of one half is the pixel 16 to its right
+    // in the other. The quadrant texture 1:1 and nearest pins the orientation — a V flip swaps the rows,
+    // a U mirror the columns; the 2x1 black-and-white one stretched eight times and linear pins the
+    // interpolation, the probes beside the texel boundary those of the filtering test above (177, 198).
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const fixtures = try Fixtures.init(gpu);
+    defer fixtures.deinit(gpu);
+    const halves = try Fixtures.texture(gpu, 2, 1, Fixtures.blackWhite);
+    defer gpu.destroyTexture(halves);
+    try Fixtures.waitForUploads(gpu);
+
+    const Case = struct { texture: Gpu.Texture.Handle, filter: Gpu.Sampler.Filter, probes: []const Probe };
+    const cases = [_]Case{
+        .{ .texture = fixtures.quadrants, .filter = .nearest, .probes = &.{
+            .{ .column = 18, .row = 2, .rgba = Fixtures.red, .what = "triangles, top left" },
+            .{ .column = 29, .row = 2, .rgba = Fixtures.green, .what = "triangles, top right" },
+            .{ .column = 18, .row = 13, .rgba = Fixtures.blue, .what = "triangles, bottom left" },
+            .{ .column = 29, .row = 13, .rgba = Fixtures.white, .what = "triangles, bottom right" },
+        } },
+        .{ .texture = halves, .filter = .linear, .probes = &.{
+            .{ .column = 23, .row = 3, .rgba = .{ 177, 177, 177, 255 }, .what = "triangles, before the texel boundary" },
+            .{ .column = 24, .row = 3, .rgba = .{ 198, 198, 198, 255 }, .what = "triangles, after the texel boundary" },
+        } },
+    };
+    for (cases) |case| {
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+        defer renderer.deinit();
+        const group = try renderer.createGroup();
+        try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = case.texture, .filter = case.filter });
+        try drawQuadAsTriangles(&renderer, quad(8, 0, 0.5, 16), case.texture, case.filter);
+        var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+        try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
+        try expectProbeSet(&pixels, filter_size.width, case.probes);
+        for (0..filter_size.height) |row| for (0..filter_size.width / 2) |column| {
+            const left = pixels[(row * filter_size.width + column) * 4 ..][0..4];
+            const right = pixels[(row * filter_size.width + column + filter_size.width / 2) * 4 ..][0..4];
+            if (!reference.withinTolerance(right, left)) {
+                std.debug.print("{t}: triangles at ({}, {}) are {any}, the quad's pixel {any}\n", .{ case.filter, column + filter_size.width / 2, row, right.*, left.* });
+                return error.ProbeMismatch;
+            }
+        };
+    }
+}
+
+test "a mesh bent by moving a vertex samples each texel where the vertex took it" {
+    // The quadrant texture as a 3x3 grid of vertices over x and y from −16 to 16, 32x32 pixels, one
+    // world unit a pixel, sampled nearest: each cell of the grid is one quadrant, a single color, so a
+    // pixel's color is the cell whose bent outline holds it, whatever the cells' diagonals. The center
+    // vertex — where the four quadrants meet — moves from (0, 0) to (4, 4). Pixel (c, r) is at world
+    // (c − 15.5, 15.5 − r). The blue cell (bottom left) now reaches its top edge from (−16, 0) to (4, 4),
+    // y = (x + 16) / 5, and its right edge from (0, −16) to (4, 4), x = (y + 16) / 5; the red, green and
+    // white cells share those edges and the grid's lines from the center:
+    // - (3.5, 3.5): under y = 3.9 and left of x = 3.9 — blue, where it was green;
+    // - (−2.5, 2.5): under y = 2.7 — blue, where it was red; (−3.5, 3.5) above y = 2.5 — still red;
+    // - (2.5, −2.5): left of x = 2.7 — blue, where it was white; (3.5, −3.5) right of x = 2.5 — white;
+    // - (5.5, 5.5) and (12.5, 12.5): green, past the moved corner.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const fixtures = try Fixtures.init(gpu);
+    defer fixtures.deinit(gpu);
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    var positions: [3][3]math.Vec2f = undefined;
+    var texcoords: [3][3]math.Vec2f = undefined;
+    for (0..3) |j| for (0..3) |i| {
+        positions[j][i] = .{ .x = @as(f32, @floatFromInt(i)) * 16 - 16, .y = @as(f32, @floatFromInt(j)) * 16 - 16 };
+        texcoords[j][i] = .{ .x = @as(f32, @floatFromInt(i)) / 2, .y = 1 - @as(f32, @floatFromInt(j)) / 2 };
+    };
+    positions[1][1] = .{ .x = 4, .y = 4 };
+    for (0..2) |j| for (0..2) |i| {
+        // Each cell cut along the diagonal from its bottom-left to its top-right.
+        const cells = [2][3][2]usize{ .{ .{ i, j }, .{ i + 1, j }, .{ i + 1, j + 1 } }, .{ .{ i + 1, j + 1 }, .{ i, j + 1 }, .{ i, j } } };
+        for (cells) |cell| {
+            var triangle: engine.renderer2d.Renderer2D.Triangle = .{ .corners = undefined, .depth = 0.5, .texture = fixtures.quadrants, .texcoords = undefined, .filter = .nearest };
+            for (cell, &triangle.corners, &triangle.texcoords) |at, *corner, *texcoord| {
+                corner.* = positions[at[1]][at[0]];
+                texcoord.* = texcoords[at[1]][at[0]];
+            }
+            try renderer.drawTriangle(triangle);
+        }
+    };
+
+    const mesh_size = math.Size2Du{ .width = 32, .height = 32 };
+    var pixels: [mesh_size.width * mesh_size.height * 4]u8 = undefined;
+    try renderSized(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, mesh_size, .r8g8b8a8_srgb, &pixels);
+    try expectProbeSet(&pixels, mesh_size.width, &.{
+        .{ .column = 19, .row = 12, .rgba = Fixtures.blue, .what = "below the moved corner, once green" },
+        .{ .column = 13, .row = 13, .rgba = Fixtures.blue, .what = "under the blue cell's raised edge, once red" },
+        .{ .column = 12, .row = 12, .rgba = Fixtures.red, .what = "above it, still red" },
+        .{ .column = 18, .row = 18, .rgba = Fixtures.blue, .what = "left of the blue cell's leaning edge, once white" },
+        .{ .column = 19, .row = 19, .rgba = Fixtures.white, .what = "right of it, still white" },
+        .{ .column = 21, .row = 10, .rgba = Fixtures.green, .what = "past the moved corner" },
+        .{ .column = 28, .row = 3, .rgba = Fixtures.green, .what = "the green cell's far corner" },
+    });
+}
+
+test "a triangle sorts between quads by its depth, and blends between them in that order" {
+    // Three half-transparent solid shapes over the 0.1 clear, handed over nearest first: a green quad
+    // at depth 0.25 on columns 12..27, a red triangle at 0.5 — corners (−8, −8), (8, −8), (0, 8), its
+    // half-width at y = −0.5 4.25 and at y = −6.5 7.25 — and a blue quad at 0.75 on columns 4..19, all
+    // rows. Drawn farthest first, blue then red then green, by hand in linear and encoded:
+    // - blue alone, (0.05, 0.05, 0.55) → (63, 63, 196);
+    // - red over it, (0.525, 0.025, 0.275) → (192, 44, 143);
+    // - green over both, (0.2625, 0.5125, 0.1375) → (140, 190, 104); red drawn last it is (190, 140, 104);
+    // - green over red alone, (0.275, 0.525, 0.025) → (143, 192, 44).
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    try renderer.draw(.{ .transform = quad(4, 0, 0.25, 16), .texture = null, .tint = .{ .r = 0, .g = 1, .b = 0, .a = 0.5 } });
+    try renderer.drawTriangle(.{
+        .corners = .{ .{ .x = -8, .y = -8 }, .{ .x = 8, .y = -8 }, .{ .x = 0, .y = 8 } },
+        .depth = 0.5,
+        .texture = null,
+        .texcoords = .{ .{ .x = 0, .y = 0 }, .{ .x = 0, .y = 0 }, .{ .x = 0, .y = 0 } },
+        .tint = .{ .r = 1, .g = 0, .b = 0, .a = 0.5 },
+    });
+    try renderer.draw(.{ .transform = quad(-4, 0, 0.75, 16), .texture = null, .tint = .{ .r = 0, .g = 0, .b = 1, .a = 0.5 } });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 5, .row = 8, .rgba = .{ 63, 63, 196, 255 }, .what = "the far quad alone" },
+        .{ .column = 9, .row = 14, .rgba = .{ 192, 44, 143, 255 }, .what = "the triangle over the far quad" },
+        .{ .column = 16, .row = 8, .rgba = .{ 140, 190, 104, 255 }, .what = "the near quad over the triangle over the far quad" },
+        .{ .column = 22, .row = 14, .rgba = .{ 143, 192, 44, 255 }, .what = "the near quad over the triangle" },
+    });
+}
+
+test "a triangle wholly off screen is not drawn, and one covering it with every corner off it is" {
+    // Handed over first, a triangle far right of the view, culled; between quads and triangles drawn,
+    // another. Then a red quad at depth 0.5 on columns 0..15 and, behind it at 0.75, a green triangle
+    // whose corners are all far outside the view on three sides of it, covering all of it. The quad
+    // keeps its red; beside it the triangle is green. A run that counted the culled triangles among the
+    // drawn would read the green one's record from the wrong place.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    const none = [3]math.Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 0, .y = 0 }, .{ .x = 0, .y = 0 } };
+    const away: engine.renderer2d.Renderer2D.Triangle = .{ .corners = .{ .{ .x = 100, .y = 0 }, .{ .x = 101, .y = 0 }, .{ .x = 100, .y = 1 } }, .depth = 0.25, .texture = null, .texcoords = none, .tint = .white };
+    try renderer.drawTriangle(away);
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = .{ .r = 1, .g = 0, .b = 0, .a = 1 } });
+    try renderer.drawTriangle(away);
+    try renderer.drawTriangle(.{ .corners = .{ .{ .x = -100, .y = -100 }, .{ .x = 100, .y = -100 }, .{ .x = 0, .y = 100 } }, .depth = 0.75, .texture = null, .texcoords = none, .tint = .{ .r = 0, .g = 1, .b = 0, .a = 1 } });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 4, .row = 8, .rgba = Fixtures.red, .what = "the quad in front" },
+        .{ .column = 24, .row = 1, .rgba = Fixtures.green, .what = "the triangle covering the view" },
+        .{ .column = 31, .row = 15, .rgba = Fixtures.green, .what = "the triangle at the view's corner" },
+    });
 }
 
 test "bloom spills a bright quad's light into its neighbors, less the farther, and off it spills none" {
