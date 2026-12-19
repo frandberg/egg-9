@@ -1352,3 +1352,13 @@ decision changes it.
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
   under another fingerprint — which no test root has yet: a dynamic library a build step makes,
   handed to a test root of the build's (`TestRoots`).
+- **A played game's forgotten sounds stay in the editor's mixer until the editor exits.** A sound
+  belongs to no bus: Stop destroys the game's bus with every voice and bus under it, but a sound the
+  game made and never destroyed keeps its frames in the mixer, play after play. Giving a sound to the
+  view it was made through is a change to `core.Audio` and the mixer, left for step 11 of the audio
+  plan — counted sound assets, loaded through the game's served `Assets` and given back with its
+  play — which may settle it for sounds from assets; one made from frames in code would still need it.
+- **A code swap keeping the game's bus and its voices has no test.** `PlaySession.swap` names nothing
+  of the play's audio, so the bus outlives a swap by absence, and a test of it — a sounding game
+  swapped for a copy of the same layout, its voice still heard and its bus still found — pins only
+  that nothing was added. It is written with the first change that makes `swap` touch what play lent.
