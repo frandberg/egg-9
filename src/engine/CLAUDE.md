@@ -26,7 +26,7 @@ prefabs, and a scene asset loaded and checked; `world2d/`, `World2D`, the engine
 opt-in, above the scene and the systems: a scene's entities, the systems they move in, and their
 drawables in a renderer it borrows, updated and rendered as one; `animation/`, an atlas sprite
 animated by an animator asset; `rig2d/`, a 2D skeleton of bones with sprite parts on them, animated by
-clips (`Skeleton`, `Clip`, `Pose`, `RigSet`); and for 3D, `renderer3d/` (`Renderer3D`, its forward, shadow, post
+clips and moved by its constraints (`Skeleton`, `Clip`, `Pose`, `RigSet`, `constraints.zig`); and for 3D, `renderer3d/` (`Renderer3D`, its forward, shadow, post
 and lines passes, and its `mesh/` and `light/` components), `physics3d/`, `scene3d/` and `world3d/`,
 each the 2D system's counterpart; `render_parts/`, `physics_parts/` and `world_parts/`, what every
 renderer, every physics system and both worlds are built from. What runs an
@@ -1539,6 +1539,48 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
 - **Skeletons and clips own copies of their files** (`owned.zig`): a reload replaces the asset — its
   memory freed — and a rig playing goes on with its copy until the world is made again. Not borrowed
   slices, which a reload would leave pointing at freed memory under a running rig.
+- **Constraints move bones toward where another says** (`constraints.zig`, `asset.Rig.Constraint`):
+  a transform constraint eases a bone toward another's transform, an ik constraint turns one bone or
+  bends a parent and its child to reach a target — Spine's, DragonBones' and Godot's shape. **A pose is
+  made in one order**: the rest, the clips and their fade, the game's overrides, then the constraints
+  in the rig's order, each reading the bones' matrices as the ones before it left them and setting the
+  transforms of what it moves, those bones and everything under them placed again before the next —
+  every bone from the first it moves, since parents come first — then the meshes skinned. The order is
+  the file's, checked by the format so a constraint's target is final when it reads it; not sorted at
+  run time, which would make which constraint wins something no file says.
+  - **Overrides come before constraints**: a constraint reads a target the game moved — a foot planted
+    by a target bone the game places — and moves the bones it moves even where the game overrides them.
+    A game wanting a bone of a chain held turns the chain's mix down.
+  - **A clip eases a constraint's mixes** (`Pose.mixes`, reset to the rig's): each value toward the
+    clip's — its values, not relative to the rig's, since a mix is a weight, not a pose — by how much the
+    clip counts, a bend taken from half way as an attachment is. Each value is a track of the keys that
+    name it (`Clip.ConstraintTracks`), as a bone's channels are tracks of their own: a key leaving a
+    value out does not pull it back to the rig's, and a value no key names is not touched.
+  - **A world-space transform constraint** takes each bone's matrix apart into a position, a rotation,
+    scales — the y axis's negative when it mirrors — and the y axis's shear, eases those, and sets the
+    bone's own transform from its parent's matrix so it lands there, its x axis's shear kept. Its offset
+    is added in the rig's axes, not the target's. A parent scaled to nothing leaves the bone as it was.
+  - **An ik chain** is solved in the rig's space: the law of cosines over the parent's reach to its
+    child's start and the child's length, as the pose scales them, the joint to the left of the line to
+    the target for a positive bend; the parent turned so its child's start lands on the joint, keeping
+    the angle it is at off the parent's x axis, then the child turned toward the end — each bone's turn,
+    and a stretch, eased by the mix from where it was posed, Spine's mix. Through what each bone takes
+    of its parent (`Skeleton.composeInherited`), so a bone inheriting less turns right too. A target past
+    the reach points both straight, or stretches the parent along its x axis by the distance over the
+    reach — the child with it — when the chain stretches; a softness, at most the reach, eases the
+    distance toward the reach from that far short of it (`soften`, Spine's curve) and reaches it only
+    that far past, so the chain never snaps straight. **Softness applies only to a chain that does not
+    stretch**: Spine's softness ends at the reach, where a stretch would begin, so together they could
+    only kink. A parent of no reach is left as posed; a target at the chain's start moves nothing.
+  - **A target the game sets stands in place of the rig's target bone** (`RigSet.setIkTarget`): a point
+    in the world, taken into the rig's space through its placement and scale as each update poses it,
+    so it stays put in the world as the rig moves. **That is how a target in another rig, or on a part,
+    works**: the game reads the other rig's bone (`boneTransform`) or the part's point (`findPoint`)
+    and hands it over each step. Not constraints naming bones of other rigs, which would make one rig's
+    pose wait on another's and order the rigs' updates by what they name.
+  - **Not built**: Spine's path and physics constraints, an ik chain of more than two bones, a
+    one-bone ik's stretch, a transform constraint's offset in its target's frame, `uniform` stretching,
+    and constraints keyed by the game's code beyond a target — a mix is a clip's to key.
 - **In `World2D`** (`world2d/RigAssets.zig`): a skeleton per rig asset and a clip per clip asset, made
   the first time an entity needs them, a rig's meshes' atlases loaded for their sprites' sizes; each step every rig stepped and posed after the animators, its
   events kept as `rig_events` with their entities, as contacts are, and each figure handed its pose; the

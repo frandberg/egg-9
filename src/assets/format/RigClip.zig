@@ -44,8 +44,9 @@
 //! under a slot, and moves the mesh it names wherever it is shown.
 //!
 //! **A constraint track eases a constraint's mixes** (`ConstraintTrack`): each key gives the values it
-//! names in place of the constraint's own — a mix from 0 to 1, and an ik chain's bend, which steps —
-//! and a value a key leaves out stays the constraint's own. A transform constraint's keys name
+//! names in place of the constraint's own — a mix from 0 to 1, and an ik chain's bend, which steps.
+//! Each value is a track of the keys naming it: a key leaving it out is no key of its, so it eases from
+//! the key before that names it to the one after, and a value no key names stays the constraint's own. A transform constraint's keys name
 //! `rotate`, `translate`, `scale` and `shear`; an ik constraint's `mix` and `bend`.
 //!
 //! **Versions.** A version-1 file is read as a version-2 file without deforms, and either as a
@@ -161,8 +162,9 @@ pub const DrawOrderKey = struct {
     order: []const []const u8,
 };
 
-/// A constraint's values from this key's time, each named in place of the constraint's own; one left
-/// out is the constraint's own.
+/// A constraint's values from this key's time, each named in place of the constraint's own. A value left
+/// out is keyed by the keys of the track that name it, before and after this one; one no key names is
+/// the constraint's own.
 pub const ConstraintKey = struct {
     time: f32,
     /// An ik constraint's mix, from 0 to 1.
@@ -172,7 +174,7 @@ pub const ConstraintKey = struct {
     translate: ?f32 = null,
     scale: ?f32 = null,
     shear: ?f32 = null,
-    /// An ik constraint's bend, which steps: it holds from its key's time to the next key's.
+    /// An ik constraint's bend, which steps: it holds from its key's time to the next key naming one.
     bend: ?Rig.Constraint.Bend = null,
     ease: Ease = .linear,
     curve: Curve = default_curve,

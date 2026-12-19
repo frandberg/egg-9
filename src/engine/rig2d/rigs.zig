@@ -1,7 +1,8 @@
 //! 2D rigs, a system of its own: a skeleton of bones with parts — atlas sprites — on them (`Skeleton`,
 //! from a rig asset), animated by clips (`Clip`, from rig clip assets) laid over its rest pose
-//! (`Pose`). Its results are where each bone is and what each slot shows, which whoever owns a
-//! renderer — a world — hands to it; the system names no renderer.
+//! (`Pose`), its constraints applied after (`constraints.zig`). Its results are where each bone is and
+//! what each slot shows, which whoever owns a renderer — a world — hands to it; the system names no
+//! renderer.
 
 /// The component: the rig an entity is drawn as, and the clip it plays from its spawn.
 pub const Rig = @import("Rig.zig");
@@ -22,5 +23,6 @@ test {
     _ = @import("Clip.zig");
     _ = @import("Pose.zig");
     _ = @import("RigSet.zig");
+    _ = @import("constraints.zig");
     _ = @import("owned.zig");
 }
