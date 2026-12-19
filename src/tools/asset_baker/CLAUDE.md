@@ -214,3 +214,19 @@ it.
 - **Uncompressed.** Block compression — BC7 for color, BC4 for a distance page — is the next step:
   a quarter of the bytes on disk and on the device for color, half for a distance page, which a large
   atlas needs (a 4096×3140 page and its levels are some 65 MB). It goes here, after the levels are made, since a compressed level cannot be filtered.
+
+## Sounds
+
+- **A WAV is read in pure Zig** (`sound/wav.zig`): RIFF's chunks walked within the size its header
+  gives — a tag appended after it is not read — for the first `fmt ` and the first `data`, any other
+  chunk passed over with its pad byte. PCM of 8, 16, 24 and 32 bits and 32-bit float, plain or in
+  `WAVE_FORMAT_EXTENSIBLE`'s wrapping, whose sub-format must be a classic tag's GUID; anything else is
+  refused by name (`WavEncodingUnsupported`), as are a chunk past the end, a missing chunk, a block
+  that is not its channels' samples and data that is not whole frames. Not a C library: the format is
+  a page of rules, and a reader of our own is fuzzed whole.
+- **Converted to 16 bits by truncation, not dither**: a wider integer keeps its top 16 bits, 8-bit
+  samples are shifted up to them, a float is clamped to ±1, scaled by 32767 and rounded, and not a
+  number is silence — so a bake is the same bytes every time.
+- **Fuzzed from a hand-made extensible 24-bit WAV** with a chunk to pass over before its data: any edit
+  of it is refused by name or read to frames exactly its data chunk's, inside the file, every sample
+  decoded.

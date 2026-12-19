@@ -325,4 +325,5 @@ test {
     _ = @import("mesh/mesh.zig");
     _ = @import("collision_mesh/collision_mesh.zig");
     _ = @import("model/model.zig");
+    _ = @import("sound/wav.zig");
 }
