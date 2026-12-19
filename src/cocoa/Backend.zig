@@ -36,8 +36,8 @@ key_up_monitor: ?*objc.Object,
 cursor_hidden: bool = false,
 /// The gamepads, watched from the first window made: from there the backend does not move, which the
 /// framework's calls rely on.
-gamepads: Gamepads = .{},
-gamepads_watched: bool = false,
+pads: Gamepads = .{},
+pads_watched: bool = false,
 
 /// What `init` fails with: nothing.
 pub const InitError = error{};
@@ -55,7 +55,7 @@ pub fn deinit(self: *Backend) void {
     for (self.windows.values()) |window| window.destroy();
     self.windows.deinit(self.allocator);
     if (self.key_up_monitor) |monitor| appkit.Event.removeMonitor(monitor);
-    if (self.gamepads_watched) self.gamepads.stop(self.allocator);
+    if (self.pads_watched) self.pads.stop(self.allocator);
     self.setCursorHidden(false);
     self.events.deinit(self.allocator);
     self.clipboard.deinit(self.allocator);
@@ -97,6 +97,11 @@ pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) std.mem.Allocato
     const events = try allocator.dupe(Event, self.events.items);
     self.events.clearRetainingCapacity();
     return events;
+}
+
+/// The gamepads' motors, as an app is handed them (`core.WindowSystem.Gamepads`).
+pub fn gamepads(self: *Backend) WindowSystem.Gamepads {
+    return self.pads.motors();
 }
 
 /// AppKit's window behind a handle, for what must call AppKit itself — a layer for its view.
@@ -151,9 +156,9 @@ fn createWindow(ctx: *anyopaque, spec: WindowSpec) !WindowHandle {
     const pool = objc.autoreleasePoolPush();
     defer objc.autoreleasePoolPop(pool);
     self.windows.putAssumeCapacity(handle, try Window.create(self, handle, spec));
-    if (!self.gamepads_watched) {
-        self.gamepads.start(self);
-        self.gamepads_watched = true;
+    if (!self.pads_watched) {
+        self.pads.start(self);
+        self.pads_watched = true;
     }
     return handle;
 }

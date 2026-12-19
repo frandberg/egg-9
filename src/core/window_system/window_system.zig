@@ -1,4 +1,5 @@
-//! The window-system interface: windows, their events, sizes and cursor, and the clipboard. The keys,
+//! The window-system interface: windows, their events, sizes and cursor, the clipboard and the
+//! gamepads' motors. The keys,
 //! buttons and modifiers its events carry are input's (`Input.Key` and the rest).
 
 const event = @import("event.zig");
@@ -11,6 +12,8 @@ pub const Event = event.Event;
 pub const Canvas = @import("Canvas.zig");
 /// The clipboard's text, as the host provides it.
 pub const Clipboard = @import("Clipboard.zig");
+/// The gamepads' motors, as the host provides them.
+pub const Gamepads = @import("Gamepads.zig");
 
 pub const WindowHandle = window.Handle;
 pub const WindowSpec = window.Spec;

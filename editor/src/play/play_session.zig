@@ -17,6 +17,11 @@
 //! after the game's `onDeinit`, taking every voice and bus the game left behind. The game's listener is
 //! that bus's, so the editor's own sounds keep the editor's.
 //!
+//! **The game's gamepads are the editor's**, read through the input the editor routes to it and
+//! rumbled through the editor's motors (`LentPads`): what it rumbles is stilled when it is paused and
+//! when play stops, as its bus is. The pads connected before it started are replayed to it as
+//! connected, since its input was not fed when they came.
+//!
 //! **Through the game's `GameApi`**, as a loaded game library is played (`application.library`): its
 //! canvases, device and step known at run time and checked when play starts. Its tests play a fake game
 //! through the same api (`Library(Fake)`) with no library: a real game makes a renderer, which needs a
@@ -76,6 +81,54 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             heap: engine.utils.TrackingAllocator,
             /// Where the game's audio plays, for a game declaring it.
             audio: ?GameBus = null,
+            /// The gamepads' motors the game is lent, for a game declaring a canvas.
+            pads: ?LentPads = null,
+        };
+
+        /// The host's gamepads' motors lent to one play: each pad the game rumbles is recorded, and stilled
+        /// when the game is paused and when its play stops.
+        pub const LentPads = struct {
+            host: engine.WindowSystem.Gamepads,
+            /// The pads the game rumbled since they were last stilled — perhaps gone since: the most
+            /// connected at once, and as many more gone.
+            rumbled: engine.utils.BoundedArray(Gamepad.Handle, 2 * Gamepad.max_connected) = .{},
+
+            const Gamepad = engine.Input.Gamepad;
+            const Gamepads = engine.WindowSystem.Gamepads;
+
+            /// What the game is lent. Must stay where it is while the game plays.
+            pub fn gamepads(self: *LentPads) Gamepads {
+                return .{ .ctx = self, .vtab = &vtab };
+            }
+
+            const vtab: Gamepads.VTab = .{ .rumble = &rumble, .stop_rumble = &stopRumble };
+
+            fn rumble(ctx: *anyopaque, pad: Gamepad.Handle, value: Gamepads.Rumble) Gamepads.Error!void {
+                const self: *LentPads = @ptrCast(@alignCast(ctx));
+                try self.host.rumble(pad, value);
+                for (self.rumbled.constSlice()) |recorded| if (recorded.eql(pad)) return;
+                // Full only of pads gone: the oldest of them is forgotten.
+                if (self.rumbled.len == self.rumbled.buffer.len) _ = self.rumbled.orderedRemove(0);
+                self.rumbled.append(pad) catch unreachable; // room was made
+            }
+
+            fn stopRumble(ctx: *anyopaque, pad: Gamepad.Handle) Gamepads.Error!void {
+                const self: *LentPads = @ptrCast(@alignCast(ctx));
+                try self.host.stopRumble(pad);
+                for (self.rumbled.constSlice(), 0..) |recorded, index| if (recorded.eql(pad)) {
+                    _ = self.rumbled.orderedRemove(index);
+                    return;
+                };
+            }
+
+            /// Still every pad the game rumbled. One that went since is missing, which is still enough.
+            pub fn still(self: *LentPads) void {
+                for (self.rumbled.constSlice()) |pad| self.host.stopRumble(pad) catch |err| switch (err) {
+                    error.GamepadMissing => {},
+                    else => log.warn("a pad the game rumbled is not stilled: {t}", .{err}),
+                };
+                self.rumbled.clear();
+            }
         };
 
         /// A bus of the host's mixer, made for one play: the game is lent its view (`view`), so all
@@ -144,9 +197,11 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// it has none, and then every scene the game loads is `assets`'. A game declaring a start scene
         /// starts on `scene`, and is refused as `error.SceneUnregistered` when there is none. Its first
         /// canvas is shown in `primary`, the rest in viewports of `format`, the UI's (`Gui.canvasFormat`).
+        /// The pads connected in `host_input`, the host's, are replayed to it as connected.
         pub fn start(
             self: *Self,
             ctx: HostContext,
+            host_input: engine.Input,
             api: *const GameApi,
             assets: engine.Assets,
             primary: ?*imgui.Viewport,
@@ -206,6 +261,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 };
                 current.audio = .{ .host = ctx.audio(), .bus = bus };
             };
+            if (comptime host.canvases.len > 0) current.pads = .{ .host = ctx.gamepads() };
 
             const lent: application.library.Lent = .{
                 .allocator = current.heap.allocator(),
@@ -215,12 +271,17 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 .device = if (comptime host.gpu) ctx.gpu() else null,
                 .audio = if (current.audio) |audio| audio.view() else null,
                 .clipboard = if (comptime host.canvases.len > 0) ctx.clipboard() else null,
+                .gamepads = if (current.pads) |*pads| pads.gamepads() else null,
                 .canvases = current.canvases.items,
                 .start_scene = scene,
             };
             if (api.start(memory.ptr, &lent)) |failure| {
                 self.recordFailure(failure);
                 return error.GameFailed;
+            }
+            for (host_input.gamepads()) |pad| {
+                const event: engine.WindowSystem.Event = .{ .gamepad_connected = .{ .gamepad = pad, .info = host_input.gamepadInfo(pad).? } };
+                if (api.feed(memory.ptr, event)) |failure| log.err("game event failed: {s}", .{failure});
             }
             self.paused = false;
             self.stepping = false;
@@ -265,6 +326,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             self.capture_readback = null;
             current.api.stop(current.memory.ptr);
             if (current.audio) |audio| self.destroyBus(audio);
+            if (current.pads) |*pads| pads.still();
             self.leaked = current.heap.count();
 
             if (self.leaked.allocations > 0) log.warn("the game left {d} allocations ({d} bytes) unfreed when it stopped; freed with its play", .{ self.leaked.allocations, self.leaked.bytes });
@@ -446,6 +508,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             };
             self.paused = !self.paused;
             self.stepping = false;
+            if (self.paused) if (current.pads) |*pads| pads.still();
         }
 
         /// Update once more while paused; nothing while running. Its audio stays paused: a step is one
@@ -493,11 +556,16 @@ fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostCont
         .device = null,
         .mixer = null,
         .system_clipboard = null,
+        .system_gamepads = null,
         .canvases = .initUndefined(),
     });
 }
 
 const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);
+
+/// A host's input with nothing in it: no pad to replay.
+const no_input = no_input_state.input();
+const no_input_state: engine.InputState = .{};
 
 test "paused, the game does not update; a step updates it exactly once" {
     var authored = TestSession.Scene2D.init(std.testing.allocator);
@@ -506,7 +574,7 @@ test "paused, the game does not update; a step updates it exactly once" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), no_input, application.library.Library(Counter, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
 
     _ = try session.tick(step_time);
@@ -530,7 +598,7 @@ test "a scene that cannot be saved does not play, and says where" {
 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), no_input, application.library.Library(Counter, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqualStrings("components.tag", diagnostics.path);
 }
@@ -550,7 +618,7 @@ test "a game stepped at another rate than its host is refused" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), no_input, application.library.Library(Slow, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
 }
 
 test "a game needing what its host cannot lend, or failing to start, is refused by name" {
@@ -595,10 +663,10 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     // The test host is headless: no device, no audio, no canvas.
-    try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expectError(error.GameNeedsAudio, session.start(testHostContext(&environ), application.library.Library(Sounding, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), no_input, application.library.Library(Drawing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsAudio, session.start(testHostContext(&environ), no_input, application.library.Library(Sounding, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), no_input, application.library.Library(Windowed, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), no_input, application.library.Library(Failing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqualStrings("LevelMissing", session.failure.?.text());
 }
@@ -627,12 +695,12 @@ test "a game starting on a scene starts on the one being edited, and is refused 
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const api = application.library.Library(Starting, test_fingerprint, &.{}).entry();
     started_on = null;
-    try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), no_input, api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqual(null, started_on);
 
     const edited: engine.asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
-    try session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, edited, &diagnostics);
+    try session.start(testHostContext(&environ), no_input, api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, edited, &diagnostics);
     defer session.stop(std.testing.allocator);
     try std.testing.expect(started_on.?.eql(edited));
 }
@@ -666,7 +734,7 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(Leaky, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), no_input, application.library.Library(Leaky, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     {
         // What it left is a warning.
         const log_level = std.testing.log_level;
@@ -700,6 +768,85 @@ fn Capturing(comptime canvases: []const @EnumLiteral()) type {
 /// A host lending one canvas and no device, as `test_host` lends nothing.
 const canvas_host: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 
+/// The host's gamepads' motors in the tests: which pads rumble now, as a real host's motors would run.
+const RecordingPads = struct {
+    rumbling: engine.utils.BoundedArray(engine.Input.Gamepad.Handle, 8) = .{},
+
+    fn gamepads(self: *RecordingPads) engine.WindowSystem.Gamepads {
+        return .{ .ctx = self, .vtab = &.{ .rumble = &rumble, .stop_rumble = &stopRumble } };
+    }
+
+    fn rumble(ctx: *anyopaque, pad: engine.Input.Gamepad.Handle, _: engine.WindowSystem.Gamepads.Rumble) engine.WindowSystem.Gamepads.Error!void {
+        const self: *RecordingPads = @ptrCast(@alignCast(ctx));
+        for (self.rumbling.constSlice()) |running| if (running.eql(pad)) return;
+        self.rumbling.append(pad) catch unreachable;
+    }
+
+    fn stopRumble(ctx: *anyopaque, pad: engine.Input.Gamepad.Handle) engine.WindowSystem.Gamepads.Error!void {
+        const self: *RecordingPads = @ptrCast(@alignCast(ctx));
+        for (self.rumbling.constSlice(), 0..) |running, index| if (running.eql(pad)) {
+            _ = self.rumbling.orderedRemove(index);
+            return;
+        };
+    }
+};
+
+/// A fake game rumbling the first pad its input has, each step.
+const Rumbling = struct {
+    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    pads: engine.WindowSystem.Gamepads,
+    pub fn onInit(self: *Rumbling, ctx: application.Context(declaration)) !void {
+        self.pads = ctx.gamepads();
+    }
+    pub fn onDeinit(_: *Rumbling) void {}
+    pub fn onUpdate(self: *Rumbling, input: engine.Input, _: std.Io.Duration) !application.Request {
+        if (input.gamepads().len > 0) try self.pads.rumble(input.gamepads()[0], .{ .low = 1, .high = 0.5, .duration = .fromSeconds(1) });
+        return .none;
+    }
+};
+
+// A pad connected before play is the game's from its start, though its input was never fed the
+// connection; what the game rumbles is stilled when it is paused and when its play stops.
+test "the pads the host holds are the game's from its start, and what it rumbles is stilled on pause and stop" {
+    const Session = PlaySession(canvas_host);
+    var authored = Session.Scene2D.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var shown = imgui.Viewport.init(undefined, .b8g8r8a8_srgb);
+    var motors: RecordingPads = .{};
+    const ctx: Session.HostContext = .init(.{
+        .allocator = std.testing.allocator,
+        .io = std.testing.io,
+        .assets = undefined,
+        .environ = &environ,
+        .args = &.{},
+        .device = null,
+        .mixer = null,
+        .system_clipboard = .{ .ctx = undefined, .vtab = undefined },
+        .system_gamepads = motors.gamepads(),
+        .canvases = .initUndefined(),
+    });
+    const pad: engine.Input.Gamepad.Handle = .{ .value = 31 };
+    var host_input: engine.InputState = .{};
+    host_input.apply(.{ .gamepad_connected = .{ .gamepad = pad, .info = .{ .family = .xbox } } });
+
+    var session: Session = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
+    try session.start(ctx, host_input.input(), application.library.Library(Rumbling, test_fingerprint, &.{}).entry(), undefined, &shown, .b8g8r8a8_srgb, Session.Scene2D, &authored, null, &diagnostics);
+    _ = try session.tick(step_time);
+    try std.testing.expectEqualSlices(engine.Input.Gamepad.Handle, &.{pad}, motors.rumbling.constSlice());
+
+    try session.togglePause();
+    try std.testing.expectEqual(@as(usize, 0), motors.rumbling.len);
+
+    try session.togglePause();
+    _ = try session.tick(step_time);
+    try std.testing.expectEqual(@as(usize, 1), motors.rumbling.len);
+    session.stop(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 0), motors.rumbling.len);
+}
+
 // The game's capture reaches the editor as a request, as `.quit` does; the session keeps the path as
 // its own copy, which the game's next step writing over its buffer does not touch, and a play stopped
 // before the frame drops what waited, with a warning each.
@@ -720,11 +867,12 @@ test "a capture the game asks for is the session's own copy, kept for its first 
         .device = null,
         .mixer = null,
         .system_clipboard = .{ .ctx = undefined, .vtab = undefined },
+        .system_gamepads = engine.WindowSystem.Gamepads.none,
         .canvases = .initUndefined(),
     });
     var session: Session = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(ctx, application.library.Library(Capturing(&.{.main}), test_fingerprint, &.{}).entry(), undefined, &shown, .b8g8r8a8_srgb, Session.Scene2D, &authored, null, &diagnostics);
+    try session.start(ctx, no_input, application.library.Library(Capturing(&.{.main}), test_fingerprint, &.{}).entry(), undefined, &shown, .b8g8r8a8_srgb, Session.Scene2D, &authored, null, &diagnostics);
 
     const request = try session.tick(step_time);
     try std.testing.expectEqualStrings("step-1.png", request.capture.path);
@@ -747,7 +895,7 @@ test "a capture asked by a game drawing no canvas is not kept" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(Capturing(&.{}), test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), no_input, application.library.Library(Capturing(&.{}), test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     const request = try session.tick(step_time);
     {
@@ -826,7 +974,7 @@ test "a rebuilt game of the same layout plays on from where it was, reloaded onc
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), no_input, application.library.Library(SwapBefore, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);
     _ = try session.tick(step_time);
@@ -846,7 +994,7 @@ test "a rebuilt game whose state or declaration changed is refused, and plays on
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), no_input, application.library.Library(SwapBefore, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);
     try std.testing.expectError(error.LayoutChanged, session.swap(application.library.Library(SwapGrown, test_fingerprint, &.{}).entry()));
@@ -867,7 +1015,7 @@ test "a game starts on a 3D scene being edited, served its save" {
     const api = application.library.Library(Starting, test_fingerprint, &.{}).entry();
     started_on = null;
     const edited: engine.asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b2);
-    try session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, engine.scene3d.Scene3D, &authored, edited, &diagnostics);
+    try session.start(testHostContext(&environ), no_input, api, undefined, null, .r8g8b8a8_srgb, engine.scene3d.Scene3D, &authored, edited, &diagnostics);
     defer session.stop(std.testing.allocator);
     try std.testing.expect(started_on.?.eql(edited));
     const served = session.current.?.served.bytes;
@@ -891,6 +1039,7 @@ fn testAudioHostContext(environ: *const std.process.Environ.Map, mixer: engine.A
         .device = null,
         .mixer = mixer,
         .system_clipboard = null,
+        .system_gamepads = null,
         .canvases = .initUndefined(),
     });
 }
@@ -941,7 +1090,7 @@ test "a game's audio is a bus of the host's mixer: paused with it, left paused b
     var session: AudioSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const host = mixer.audio();
-    try session.start(testAudioHostContext(&environ, mixer.audio()), application.library.Library(Noisy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testAudioHostContext(&environ, mixer.audio()), no_input, application.library.Library(Noisy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
     var stopped = false;
     defer if (!stopped) session.stop(std.testing.allocator);
 
@@ -995,7 +1144,7 @@ test "a game's bus its mixer has no room to pause stays as it was, and one it ha
     var session: AudioSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const host = mixer.audio();
-    try session.start(testAudioHostContext(&environ, mixer.audio()), application.library.Library(Busy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testAudioHostContext(&environ, mixer.audio()), no_input, application.library.Library(Busy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
 
     try std.testing.expectError(error.CommandQueueFull, session.togglePause());
     try std.testing.expect(!session.paused);

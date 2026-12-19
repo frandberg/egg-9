@@ -52,6 +52,7 @@ test {
     _ = @import("rendering/render_pass.zig");
     _ = @import("rendering/render_target.zig");
     _ = @import("window_system/window_system.zig");
+    _ = @import("window_system/Gamepads.zig");
     _ = @import("window_system/Canvas.zig");
     _ = @import("window_system/Clipboard.zig");
     _ = @import("window_system/Context.zig");

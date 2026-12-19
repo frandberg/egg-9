@@ -779,7 +779,7 @@ fn runFolderPick(self: *Application, purpose: FolderPurpose) !void {
 }
 
 /// The editor reads its input through ImGui (`onEvent`), so the input it is handed goes unread.
-pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) std.mem.Allocator.Error!application.Request {
+pub fn onUpdate(self: *Application, input: engine.Input, time_step: std.Io.Duration) std.mem.Allocator.Error!application.Request {
     if (self.quit) return .quit;
     if (self.folder_pick) |purpose| {
         self.folder_pick = null;
@@ -805,11 +805,11 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     if (self.play.pending) |transition| {
         self.play.pending = null;
         switch (transition) {
-            .play => self.startPlay(),
+            .play => self.startPlay(input),
             .stop => self.stopPlay("stopped", .{}),
             .restart => {
                 self.stopPlay("playing again", .{});
-                self.startPlay();
+                self.startPlay(input);
             },
         }
     }
@@ -1113,15 +1113,16 @@ fn restoreSceneCamera(self: *Application) void {
 }
 
 /// Start the game on the scene being edited, served as its asset with its unsaved edits
-/// (`PlaySession.start`), and the maps being painted served as painted.
-fn startPlay(self: *Application) void {
+/// (`PlaySession.start`), and the maps being painted served as painted. The pads `input` has connected
+/// are the game's from its start.
+fn startPlay(self: *Application, input: engine.Input) void {
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const game = if (self.games.current) |*game| game else return self.status.set("no game to play yet: it plays once its build finishes, and the Log has why it has not", .{});
     const scene = self.findEditedScene() catch |err| {
         return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.scenePath()), err });
     };
     const started = switch (self.document) {
-        inline else => |document| self.play.start(self.ctx, game.api, self.servedBy(self.document), &self.viewport, self.gui.canvasFormat(), @TypeOf(document.scene), &document.scene, scene, &diagnostics),
+        inline else => |document| self.play.start(self.ctx, input, game.api, self.servedBy(self.document), &self.viewport, self.gui.canvasFormat(), @TypeOf(document.scene), &document.scene, scene, &diagnostics),
     };
     started catch |err| {
         if (err == error.SceneUnregistered) return self.status.set("cannot play: the game starts on the scene it is handed, and {s} is not in the registry; register it from the Assets panel", .{std.fs.path.basename(self.scenePath())});

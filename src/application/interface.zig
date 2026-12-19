@@ -160,7 +160,7 @@ pub fn CanvasName(comptime declaration: Declaration) type {
 }
 
 /// What an app is handed in `onInit`: memory, I/O, the assets, and what it declared — the device,
-/// audio, the clipboard, its canvases. A plain struct any host fills — the runtime for the app it runs, the editor
+/// audio, the clipboard, the gamepads, its canvases. A plain struct any host fills — the runtime for the app it runs, the editor
 /// for the game it plays.
 ///
 /// **The declaration decides which calls compile.** `ctx.gpu()` in an app declaring `.gpu = false` is
@@ -190,6 +190,9 @@ pub fn Context(comptime declaration: Declaration) type {
         /// The clipboard, which there is only where there is a canvas: the system's where the host runs on
         /// a window system, the host's own where it runs on none (a run with no window).
         system_clipboard: ?WindowSystem.Clipboard,
+        /// The gamepads' motors, which there are only where there is a canvas: the window system's
+        /// where the host runs on one, none where it runs on none.
+        system_gamepads: ?WindowSystem.Gamepads,
         /// Each declared canvas, as its host provides it.
         canvases: std.enums.EnumArray(Name, WindowSystem.Canvas),
 
@@ -200,7 +203,7 @@ pub fn Context(comptime declaration: Declaration) type {
         pub fn init(provided: Self) Self {
             if (comptime declaration.gpu) std.debug.assert(provided.device != null);
             if (comptime declaration.audio) std.debug.assert(provided.mixer != null);
-            if (comptime has_canvases) std.debug.assert(provided.system_clipboard != null);
+            if (comptime has_canvases) std.debug.assert(provided.system_clipboard != null and provided.system_gamepads != null);
             return provided;
         }
 
@@ -222,6 +225,14 @@ pub fn Context(comptime declaration: Declaration) type {
         pub fn clipboard(self: Self) WindowSystem.Clipboard {
             if (comptime !has_canvases) @compileError("application: this app declares no canvas, so it has no clipboard; a clipboard comes with a canvas");
             return self.system_clipboard.?;
+        }
+
+        /// The gamepads' motors: the system's, or none where the host has no window system — every pad
+        /// missing, as no pad is ever connected there. A compile error in an app declaring no canvas, since
+        /// pads are heard only where there is a canvas. Reading a pad is `Input`'s.
+        pub fn gamepads(self: Self) WindowSystem.Gamepads {
+            if (comptime !has_canvases) @compileError("application: this app declares no canvas, so it has no gamepads; gamepads come with a canvas");
+            return self.system_gamepads.?;
         }
 
         /// The canvas the app declared as `name` — `ctx.canvas(.main)`; a name it did not declare is a

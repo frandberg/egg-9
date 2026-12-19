@@ -381,6 +381,12 @@ Key pieces:
     X11 report 1.25 or 1.5 while keeping screen coordinates equal to pixels, so it is not
     `framebufferSize / windowSize` there, and UI wants both — the ratio to map cursors onto pixels,
     the scale to rasterize text sharp.
+  - **A gamepad's motors are a window-system service as well** (`Gamepads`, two entries, `rumble` and
+    `stop_rumble`), handed to an app with its canvases as the clipboard is: the pads' input is the
+    event stream's, and what an app asks of a pad beyond reading it is the host's to answer. Two
+    motors, low and high, the shape every pad and API shares; a pad or a host without them says so by
+    name (`GamepadRumbleUnsupported`), and a host with no window system has none (`Gamepads.none`,
+    every pad missing). The strength is checked in the wrapper, once for every host.
   - **Clipboard and cursor shape are window-system services**, shaped for any UI:
     `clipboardText`/`setClipboardText` (the returned text is valid until the next clipboard call, so
     a window system hands out a buffer of its own rather than a copy per call) and

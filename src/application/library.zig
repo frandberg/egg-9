@@ -65,8 +65,8 @@ pub const GameApi = struct {
     /// Once, when the host loads the library, before anything else.
     install: *const fn (host: *const Host) void,
     /// Start the game in the memory `game`, its context built from `lent`. Fails as `MissingCanvas`,
-    /// `MissingDevice`, `MissingAudio`, `MissingClipboard` or `MissingStartScene` when the host lends
-    /// less than the game declared, or as the error `onInit` returned.
+    /// `MissingDevice`, `MissingAudio`, `MissingClipboard`, `MissingGamepads` or `MissingStartScene`
+    /// when the host lends less than the game declared, or as the error `onInit` returned.
     start: *const fn (game: *anyopaque, lent: *const Lent) ?[*:0]const u8,
     /// End the game: its `onDeinit`, then the library's I/O. The host frees `game` afterwards.
     stop: *const fn (game: *anyopaque) void,
@@ -112,6 +112,7 @@ pub const Lent = struct {
     /// A view of the host's mixer, for a game declaring audio: rooted at a bus the host keeps for it.
     audio: ?core.Audio,
     clipboard: ?core.WindowSystem.Clipboard,
+    gamepads: ?core.WindowSystem.Gamepads,
     canvases: []const NamedCanvas,
     /// The scene the game starts on, for a game declaring `start_scene`; else ignored.
     start_scene: ?asset.SceneHandle,
@@ -205,6 +206,7 @@ pub fn Library(comptime Game: type, comptime fingerprint: []const u8, comptime g
             if (declaration.gpu and lent.device == null) return "MissingDevice";
             if (declaration.audio and lent.audio == null) return "MissingAudio";
             if (names.len > 0 and lent.clipboard == null) return "MissingClipboard";
+            if (names.len > 0 and lent.gamepads == null) return "MissingGamepads";
             const start_scene: interface.StartScene(declaration) = if (comptime declaration.start_scene) lent.start_scene orelse return "MissingStartScene" else {};
             instance.threaded = .init(lent.allocator, .{});
             instance.hosted.start(.init(.{
@@ -216,6 +218,7 @@ pub fn Library(comptime Game: type, comptime fingerprint: []const u8, comptime g
                 .device = lent.device,
                 .mixer = lent.audio,
                 .system_clipboard = lent.clipboard,
+                .system_gamepads = lent.gamepads,
                 .canvases = canvases,
             }), start_scene) catch |err| {
                 instance.threaded.deinit();
@@ -309,6 +312,7 @@ test "a game behind its api: started in the host's memory, stepped, its requests
         .device = null,
         .audio = null,
         .clipboard = null,
+        .gamepads = null,
         .canvases = &.{},
         .start_scene = null,
     };
@@ -356,6 +360,7 @@ test "a game's capture crosses to its host with its path, which is the game's un
         .device = null,
         .audio = null,
         .clipboard = null,
+        .gamepads = null,
         .canvases = &.{},
         .start_scene = null,
     };
@@ -372,7 +377,7 @@ test "a game's capture crosses to its host with its path, which is the game's un
     try std.testing.expectEqualStrings("shot-2.png", first);
 }
 
-test "a game whose host lends no canvas it declared does not start, and says which is missing" {
+test "a game whose host lends no canvas it declared, or what comes with one, does not start, and says which is missing" {
     const Drawing = struct {
         pub const declaration: interface.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: interface.Context(declaration)) !void {}
@@ -388,8 +393,15 @@ test "a game whose host lends no canvas it declared does not start, and says whi
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var empty: u8 = 0;
-    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .canvases = &.{}, .start_scene = null };
+    var lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .gamepads = null, .canvases = &.{}, .start_scene = null };
     try std.testing.expectEqualStrings("MissingCanvas", std.mem.span(api.start(memory.ptr, &lent).?));
+
+    // A canvas comes with a clipboard and the gamepads' motors, each refused by name when not lent.
+    const canvases = [_]NamedCanvas{.{ .name = "main", .canvas = .{ .id = .{ .value = 1 }, .ctx = &empty, .vtab = undefined } }};
+    lent.canvases = &canvases;
+    try std.testing.expectEqualStrings("MissingClipboard", std.mem.span(api.start(memory.ptr, &lent).?));
+    lent.clipboard = .{ .ctx = &empty, .vtab = undefined };
+    try std.testing.expectEqualStrings("MissingGamepads", std.mem.span(api.start(memory.ptr, &lent).?));
 }
 
 test "a game declaring audio starts on the view its host lends, and not without one" {
@@ -411,7 +423,7 @@ test "a game declaring audio starts on the view its host lends, and not without 
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var empty: u8 = 0;
-    var lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .canvases = &.{}, .start_scene = null };
+    var lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .gamepads = null, .canvases = &.{}, .start_scene = null };
     try std.testing.expectEqualStrings("MissingAudio", std.mem.span(api.start(memory.ptr, &lent).?));
 
     // Only its root is read: the game is handed the view, not a mixer of its own.
@@ -442,7 +454,7 @@ test "a game declaring a start scene starts on the one its host lends, and not w
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var empty: u8 = 0;
-    var lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .canvases = &.{}, .start_scene = null };
+    var lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .gamepads = null, .canvases = &.{}, .start_scene = null };
     try std.testing.expectEqualStrings("MissingStartScene", std.mem.span(api.start(memory.ptr, &lent).?));
 
     const level: asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_00000000001e);
@@ -508,7 +520,7 @@ test "a game's state goes on under rebuilt code of the same layout, which reload
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var empty: u8 = 0;
-    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .canvases = &.{}, .start_scene = null };
+    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .audio = null, .clipboard = null, .gamepads = null, .canvases = &.{}, .start_scene = null };
     try std.testing.expectEqual(null, before.start(memory.ptr, &lent));
     var request: interface.Request = .none;
     _ = before.tick(memory.ptr, before.time_step, &request);

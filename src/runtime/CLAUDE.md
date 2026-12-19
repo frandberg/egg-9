@@ -129,7 +129,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 - **`context()` builds through `application.Context.init`**, which asserts the app was given what it
   declared, and reads each canvas from `windows` — headless, `offscreens` — by name, asserting every
   one was made. The clipboard is the system's through the first canvas's window
-  (`CanvasWindow.clipboard`), or headless the runtime's own (`MemoryClipboard`).
+  (`CanvasWindow.clipboard`), or headless the runtime's own (`MemoryClipboard`); the gamepads' motors
+  the window system's, or headless none (`WindowSystem.Gamepads.none`) — no window system, no pad.
 - **`windows_made` counts the windows as each is finished**, and `destroyWindows` takes exactly that
   many, last first — the unwind for a failed `init` and `deinit` alike; `offscreens_made` the same for
   a headless run's targets, both taken by `destroyCanvases`. A window whose surface fails

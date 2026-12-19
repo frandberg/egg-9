@@ -332,6 +332,14 @@ play stopped first drops it with a warning.
     editor's.
   - **A code reload keeps its voices**: the mixer is the editor's, not the library's, so a swap
     (`swap`) leaves the bus and what plays under it alone.
+- **The game's gamepads are the editor's.** Their input reaches it as the keys' does
+  (`PlaySession.route`): a pad's press while one of its viewports is focused, its releases, sticks and
+  connections always — the editor reads no pad, and ImGui's gamepad navigation stays off, so a stick
+  moving the game while the inspector has focus takes nothing from the editor. **The pads connected
+  before play are replayed to it** as connected, from the editor's own input, since the game's was not
+  fed when they came; a button already held is not, as a key is not. **Its motors are lent through
+  `PlaySession.LentPads`**, which records each pad the game rumbles and stills them when the game is
+  paused and when its play stops, as its bus is.
 - **Stop is `onDeinit`.** Ownership is explicit and nothing is global, so there is no state to reset by
   hand. The assets the game loaded are counted (`src/core/CLAUDE.md`), so its atlases going do not take
   the editor's with them. The panels go after the game, which drew into them, and the scene view's

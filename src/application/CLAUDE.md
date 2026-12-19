@@ -106,8 +106,13 @@ holds the interfaces the context hands out (`Gpu.Context`, `Audio`, `Assets`, `I
     `Desc` exists only at compile time, as a `Declaration` does.
 - **An app never creates a window or a surface.** A declared canvas a host provides is what makes an
   app hostable without the app owning anything. What an app keeps is the use of what it declared
-  (`WindowSystem.Canvas`: sizes, scale, cursor) and the clipboard — the system's, or its host's own
-  where the host has no window system (the runtime run headless).
+  (`WindowSystem.Canvas`: sizes, scale, cursor), the clipboard — the system's, or its host's own
+  where the host has no window system (the runtime run headless) — and the gamepads' motors, the
+  system's or none.
+  - **Gamepads are not declared**: their input arrives as keys' does, and their motors come with a
+    canvas, as the clipboard does (`ctx.gamepads()`), since a pad is heard only where a window is in
+    front. Watching for pads costs a host nothing it would notice, and a flag would be one more field in
+    every declaration for it.
   - **What it gives up, and how each comes back.** A second window is a second declared canvas. A
     window that settings decide is resized through its canvas once that method exists — none of
     fullscreen, title or size changes does yet. A window made on demand — ImGui panels dragged out
@@ -124,7 +129,7 @@ holds the interfaces the context hands out (`Gpu.Context`, `Audio`, `Assets`, `I
   mistake fails at the host, not as a panic in the app at its first `ctx.gpu()`. The runtime and the
   editor's play both build through it.
 - **One shape for every app; the declaration decides which calls compile** (`ctx.gpu()`,
-  `ctx.audio()`, `ctx.clipboard()`, `ctx.canvas(.map)` — each a compile error at the call when not
+  `ctx.audio()`, `ctx.clipboard()`, `ctx.gamepads()`, `ctx.canvas(.map)` — each a compile error at the call when not
   declared). The field `audio()` reads is `mixer`, since a field and a method of one struct cannot
   share a name, as `gpu()` reads `device`.
   - **Not fields that turn `void` when not declared**: the type of `ctx.gpu` would then depend on a

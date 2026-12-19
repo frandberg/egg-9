@@ -45,6 +45,12 @@ on. Made for a macOS target alone. The interface's rules are
   backend's end, since a change the framework queued before the disconnection may still be called
   with it. Watched from the first window, the backend's address fixed by then; only while the program
   is in front (`shouldMonitorBackgroundEvents` left off), as keys are.
+  - **Rumble is CoreHaptics' engines the framework makes for a pad**, one in each grip where it has
+    them — the low motor the left, the high the right — else one for the whole pad at the stronger of
+    the two, made the first time it rumbles. Each rumble is a continuous event of the asked strength
+    and length, played in place of the last; the engine is started before each, since one the system
+    stopped — the program sent behind, the haptics server restarted — starts again, and starting one
+    that runs does nothing.
 - **A trackpad's precise scroll is scaled by a tenth**, so it reads as a wheel's notches.
 - **Cocoa presents through Metal alone**: a window's surface and the display link that calls its frames
   are `metal_cocoa_integration`'s (`src/metal_cocoa/CLAUDE.md`).

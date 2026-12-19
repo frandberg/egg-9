@@ -515,6 +515,11 @@ pub fn Runtime(comptime desc: application.Desc) type {
                     (if (self.headless) self.memory_clipboard.clipboard() else self.windows.getPtr(names[0]).clipboard())
                 else
                     null,
+                // Headless there is no window system, and no pad.
+                .system_gamepads = if (comptime has_canvases)
+                    (if (self.headless) core.WindowSystem.Gamepads.none else self.window_system.gamepads())
+                else
+                    null,
                 .canvases = views,
             });
         }
