@@ -48,6 +48,8 @@ entries: utils.SlotMap(.audio_source, Entry),
 warned_of_full_queue: bool = false,
 /// Whether `flush` has warned of a place that is no finite point, which it does once.
 warned_of_invalid_position: bool = false,
+/// Whether `add` has warned of a source it could find no voice for, which it does once.
+warned_of_no_voice: bool = false,
 
 /// A set whose voices play through `audio`, into its view's root bus.
 pub fn init(allocator: std.mem.Allocator, audio: Audio) SourceSet {
@@ -65,18 +67,26 @@ pub fn deinit(self: *SourceSet) void {
 /// refusals — a full voice pool or queue, a volume, pitch or spatial range out of its bounds, a position
 /// not a finite point.
 pub const PlayError = Audio.Error || error{AssetNotLoaded};
-/// What `add` fails with: the sound's load, out of memory, and `play`'s refusals for a source that
-/// plays at once.
+/// What `add` fails with: the sound's load, out of memory, and `play`'s refusals of the source itself
+/// for one that plays at once.
 pub const AddError = core.Assets.Error || PlayError;
 
 /// `source` added at `at` — its entity's place in the world, or `null` to be heard unplaced — its
-/// sound loaded through `assets`, which holds it, and played at once if it says `autoplay`. On an error
-/// nothing is added.
+/// sound loaded through `assets`, which holds it, and played at once if it says `autoplay`. A source
+/// the mixer has no voice or no queue room for just now is added silent, as if it had not autoplayed —
+/// warned of once — so a crowded scene still spawns whole; `play` tries again. On an error nothing is
+/// added.
 pub fn add(self: *SourceSet, assets: *AssetSet, source: Source, at: ?math.Vec3f) AddError!Handle {
     _ = try assets.loadSound(source.sound);
     const handle = try self.entries.create(.{ .source = source, .position = at });
     errdefer self.entries.destroy(handle);
-    if (source.autoplay) try self.play(assets, handle);
+    if (source.autoplay) self.play(assets, handle) catch |err| switch (err) {
+        error.VoiceCapacityExceeded, error.CommandQueueFull => if (!self.warned_of_no_voice) {
+            self.warned_of_no_voice = true;
+            log.warn("a source autoplayed with no voice to play it ({t}): it is silent until played", .{err});
+        },
+        else => |e| return e,
+    };
     return handle;
 }
 

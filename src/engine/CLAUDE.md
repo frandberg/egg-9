@@ -1455,6 +1455,11 @@ how distance is heard (`core.Audio.Voice.Spatial`), placed by its entity's world
   full for a batch keeps its moves for the next frame, and a place that is no finite point — the app's
   bad data — is dropped, each warned of once, as the mixer warns of its own waits. A frame not drawn
   for a sound's place would be the wrong trade.
+- **An autoplay with no voice to play it is a source added silent**, not a failed spawn: a voice pool
+  or a queue full just now is the mixer's state, not the scene's fault, and a level that fails to load
+  for a sound is the wrong trade — as an animator whose first state is missing leaves its sprite
+  standing. Warned of once; the game's `play` tries again. Out of memory and the source's own refusals
+  still fail.
 - **A source's sound is resolved when it plays** (`play` through the `AssetSet` it was added through),
   so a reload that replaced the sound — stopping the voice playing the old one — plays the new one the
   next time; a world rebuilt on `revision` starts its autoplayed sources again.

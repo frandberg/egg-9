@@ -240,3 +240,25 @@ test "a move to no finite point is dropped, the source heard where it was, and l
     const both_left = fixture.hear();
     try testing.expect(both_left.left > 0.01 and both_left.right < 1e-4);
 }
+
+test "a source autoplayed with no voice free is added silent, and plays once asked with one free" {
+    var fixture: Fixture = undefined;
+    try fixture.init(.{ .max_voices = 1 });
+    defer fixture.deinit();
+    var sources: SourceSet = .init(testing.allocator, fixture.mixer.audio());
+    defer sources.deinit();
+    const first = try sources.add(&fixture.assets, looping_chirp, null);
+    const second = blk: {
+        const level = testing.log_level;
+        testing.log_level = .err;
+        defer testing.log_level = level;
+        break :blk try sources.add(&fixture.assets, looping_chirp, null);
+    };
+    try testing.expectEqual(null, sources.voice(second));
+    // Its slot comes back once the audio thread has ended it and the frame collected that.
+    sources.remove(first);
+    _ = fixture.hear();
+    fixture.mixer.pump();
+    try sources.play(&fixture.assets, second);
+    try testing.expect(fixture.mixer.audio().isPlaying(sources.voice(second).?));
+}
