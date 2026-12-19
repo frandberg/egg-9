@@ -1445,3 +1445,54 @@ test "a mesh part is skinned by its bones each step and drawn where they bend it
     try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 5.9, .y = 1.2 }) != null);
     try fixture.renderAt(1);
 }
+
+const follow: asset.RigConstraint = .{ .rig = flag, .index = 0 };
+const reach: asset.RigConstraint = .{ .rig = flag, .index = 1 };
+
+// The flag's tip is one bone of ik, `reach`, naming no target: the game gives it one in the world, and
+// the tip turns to point at it from the next step, wherever the flag is moved, until it is cleared.
+test "an ik target the game sets in the world turns its chain toward it, kept there as the rig moves" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("flag"), .transform = at(0, 0), .rig = .{ .rig = flag } });
+    try scene.put(testUuid(1), .{ .tag = try .fromText("lamp"), .transform = at(0, 0), .light = .{} });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+    const tip: asset.RigBone = .{ .rig = flag, .index = 1 };
+
+    // The tip starts a unit out, pointing along x. Straight above it is (1, 3): it turns a quarter.
+    try world.setRigIkTarget(id, reach, .{ .x = 1, .y = 3 });
+    try world.update(1.0 / 60.0);
+    var turned = try world.findBoneTransform(id, tip);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), turned[0][0], 1e-5);
+    try std.testing.expect(turned[0][1] > 0);
+
+    // The flag moved 2 left: the target stays at (1, 3) in the world, so from the tip, now at (-1, 0), it
+    // lies along (2, 3) — the tip's x axis two parts across to three up.
+    world.teleport(id, at(-2, 0));
+    try world.update(1.0 / 60.0);
+    turned = try world.findBoneTransform(id, tip);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.0 / 3.0), turned[0][0] / turned[0][1], 1e-4);
+
+    // Cleared, the tip stands as its rig rests: along x.
+    try world.setRigIkTarget(id, reach, null);
+    try world.update(1.0 / 60.0);
+    turned = try world.findBoneTransform(id, tip);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), turned[0][1], 1e-5);
+
+    // A transform constraint has no target to set; an id of another rig, and an entity without one, refused.
+    try std.testing.expectError(error.RigConstraintNotIk, world.setRigIkTarget(id, follow, .{ .x = 0, .y = 0 }));
+    try std.testing.expectError(error.RigIdOfAnotherRig, world.setRigIkTarget(id, .{ .rig = puppet, .index = 0 }, null));
+    try std.testing.expectError(error.EntityWithoutRig, world.setRigIkTarget(world.findByUuid(testUuid(1)).?, reach, null));
+}

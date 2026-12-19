@@ -688,6 +688,22 @@ pub fn World(comptime GameComponents: type) type {
             return played;
         }
 
+        /// What `setRigIkTarget` fails with: the entity, an id of another rig, and a constraint that is no ik.
+        pub const SetIkTargetError = RigError || error{RigConstraintNotIk};
+
+        /// The ik constraint `constraint` of `id`'s rig reaching for `target`, a point in the world, from the
+        /// next step until set again or to `null` — in place of the target bone its rig names, or giving one
+        /// to a constraint that names none. Kept in the world as the rig moves. A target in another rig, or on
+        /// a part, is read each step (`findBoneTransform`, `findRigPoint`) and handed here: a planted foot,
+        /// an off hand on a second rig's spear. `error.RigConstraintNotIk` for a transform constraint.
+        pub fn setRigIkTarget(self: *World2D, id: Id, constraint: asset.RigConstraint, target: ?math.Vec2f) SetIkTargetError!void {
+            const rig = try self.findRig(id);
+            if (!constraint.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            const skeleton = self.rig_assets.skeletons.get(rig.asset).?; // made when the rig spawned
+            if (skeleton.constraints[constraint.index].kind != .ik) return error.RigConstraintNotIk;
+            self.rigs.setIkTarget(rig.played, constraint.index, target) catch unreachable;
+        }
+
         /// The point named `name` on the part `slot` of `id`'s rig shows, in the world — a blade's tip — or
         /// `null` when it shows nothing or its part has no such point.
         pub fn findRigPoint(self: *const World2D, id: Id, slot: asset.RigSlot, name: []const u8) RigError!?math.Mat4f {
