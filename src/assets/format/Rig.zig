@@ -357,13 +357,15 @@ pub const ValidateError = error{
     RigConstraintIkChainInvalid,
     /// An ik constraint's softness below 0.
     RigConstraintSoftnessInvalid,
-    /// A world-space transform constraint moving a bone that does not inherit `normal`.
+    /// A world-space transform constraint moving a bone that does not inherit `normal`, or an ik chain whose child does not.
     RigConstraintInheritUnsupported,
     /// A constraint's target a bone it moves, or under one: moving the bone would move its target.
     RigConstraintCycle,
     /// A constraint's target, or a bone above it, moved by a constraint after it: it would read its
     /// target before the target is where it ends up.
     RigConstraintOrderInvalid,
+    /// A one-bone ik that stretches or is soft, or a chain both: what the solver does not do.
+    RigConstraintIkOptionUnsupported,
 };
 
 /// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
@@ -433,7 +435,7 @@ pub fn validate(self: Rig) ValidateError!void {
     for (self.constraints, 0..) |constraint, index| {
         const target = self.findConstraintTarget(constraint) orelse continue;
         for (self.constraints[index + 1 ..]) |later| {
-            if (self.isMovedBy(target, later)) return error.RigConstraintOrderInvalid;
+            if (self.isReadMovedBy(constraint, target, later)) return error.RigConstraintOrderInvalid;
         }
     }
 }
@@ -454,15 +456,35 @@ fn validateConstraint(self: Rig, constraint: Constraint) ValidateError!void {
         if (ik.bones.len == 2) {
             const parent = self.bones[self.findBone(ik.bones[1]).?].parent orelse return error.RigConstraintIkChainInvalid;
             if (!std.mem.eql(u8, parent, ik.bones[0])) return error.RigConstraintIkChainInvalid;
+            // The chain is bent in the frame its child takes whole from its parent.
+            if (self.bones[self.findBone(ik.bones[1]).?].inherit != .normal) return error.RigConstraintInheritUnsupported;
         }
         if (ik.target) |target| _ = self.findBone(target) orelse return error.RigConstraintTargetMissing;
         try checkMixes(&.{ik.mix});
         try checkFinite(&.{ik.softness});
         if (ik.softness < 0) return error.RigConstraintSoftnessInvalid;
+        // A stretch and a softness are a chain's, and a stretching chain is not soft: the solver would
+        // drop what it cannot honor, so the file may not say it.
+        if (ik.bones.len == 1 and (ik.stretch or ik.softness > 0)) return error.RigConstraintIkOptionUnsupported;
+        if (ik.stretch and ik.softness > 0) return error.RigConstraintIkOptionUnsupported;
     }
     if (self.findConstraintTarget(constraint)) |target| {
-        if (self.isMovedBy(target, constraint)) return error.RigConstraintCycle;
+        if (self.isReadMovedBy(constraint, target, constraint)) return error.RigConstraintCycle;
     }
+}
+
+/// Whether what `reader` reads of its target `target` is changed by `mover`: a local-space transform
+/// constraint reads the target's own transform, which only setting that bone changes; every other
+/// constraint reads its target's place in the rig, which moving any bone above it changes too.
+fn isReadMovedBy(self: Rig, reader: Constraint, target: usize, mover: Constraint) bool {
+    const reads_local = if (reader.transform) |transform| transform.space == .local else false;
+    if (!reads_local) return self.isMovedBy(target, mover);
+    return switch (mover.kind()) {
+        .transform => self.findBone(mover.transform.?.bone).? == target,
+        .ik => for (mover.ik.?.bones) |bone| {
+            if (self.findBone(bone).? == target) break true;
+        } else false,
+    };
 }
 
 /// The index of a whole constraint's target bone; none for an ik constraint reaching only for a target
@@ -658,7 +680,7 @@ test "a rig's constraints are read with their defaults, each of one kind, and fo
     // moved, which is the order constraints are applied in.
     const rig = try parse(allocator, constraint_test_head ++
         \\[{"name": "follow", "transform": {"bone": "upper", "target": "target", "rotate": 0.5}},
-        \\ {"name": "reach", "ik": {"bones": ["upper", "lower"], "target": "target", "bend": "negative", "mix": 0.75, "stretch": true, "softness": 4}},
+        \\ {"name": "reach", "ik": {"bones": ["upper", "lower"], "target": "target", "bend": "negative", "mix": 0.75, "softness": 4}},
         \\ {"name": "elbow", "transform": {"bone": "helper", "target": "lower", "space": "world", "translate": 1, "scale": 0.25, "shear": 1,
         \\                                 "offset": {"rotation": 90, "x": 3, "y": -2, "scale_x": 0.5, "scale_y": 1, "shear_y": 10}}},
         \\ {"name": "point", "ik": {"bones": ["cape"]}}]}
@@ -678,7 +700,7 @@ test "a rig's constraints are read with their defaults, each of one kind, and fo
     try std.testing.expectEqualStrings("lower", reach.ik.?.bones[1]);
     try std.testing.expectEqual(Constraint.Bend.negative, reach.ik.?.bend);
     try std.testing.expectEqual(@as(f32, 0.75), reach.ik.?.mix);
-    try std.testing.expect(reach.ik.?.stretch);
+    try std.testing.expect(!reach.ik.?.stretch);
     try std.testing.expectEqual(@as(f32, 4), reach.ik.?.softness);
     const point = rig.constraints[3].ik.?;
     try std.testing.expectEqual(@as(?[]const u8, null), point.target);
@@ -717,14 +739,23 @@ test "a constraint that is not whole is refused by name" {
         .{ .error_name = error.RigConstraintIkChainInvalid, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"root\", \"lower\"]}}]" },
         .{ .error_name = error.RigConstraintSoftnessInvalid, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\", \"lower\"], \"softness\": -1}}]" },
         .{ .error_name = error.RigConstraintInheritUnsupported, .constraints = "[{\"name\": \"c\", \"transform\": {\"bone\": \"cape\", \"target\": \"target\", \"space\": \"world\"}}]" },
+        // A chain whose child takes less than all of its parent.
+        .{ .error_name = error.RigConstraintInheritUnsupported, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"root\", \"cape\"]}}]" },
         // A bone its own target, a target under the bone moved, and an ik's target under its chain.
         .{ .error_name = error.RigConstraintCycle, .constraints = "[{\"name\": \"c\", \"transform\": {\"bone\": \"helper\", \"target\": \"helper\"}}]" },
-        .{ .error_name = error.RigConstraintCycle, .constraints = "[{\"name\": \"c\", \"transform\": {\"bone\": \"upper\", \"target\": \"lower\"}}]" },
+        .{ .error_name = error.RigConstraintCycle, .constraints = "[{\"name\": \"c\", \"transform\": {\"bone\": \"upper\", \"target\": \"lower\", \"space\": \"world\"}}]" },
         .{ .error_name = error.RigConstraintCycle, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\", \"lower\"], \"target\": \"lower\"}}]" },
         .{ .error_name = error.RigConstraintCycle, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\"], \"target\": \"lower\"}}]" },
         // A target a later constraint moves, and one under a bone a later constraint moves.
         .{ .error_name = error.RigConstraintOrderInvalid, .constraints = "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"target\"}}, {\"name\": \"b\", \"ik\": {\"bones\": [\"target\"], \"target\": \"upper\"}}]" },
-        .{ .error_name = error.RigConstraintOrderInvalid, .constraints = "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"lower\"}}, {\"name\": \"b\", \"transform\": {\"bone\": \"upper\", \"target\": \"root\"}}]" },
+        .{ .error_name = error.RigConstraintOrderInvalid, .constraints = "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"lower\", \"space\": \"world\"}}, {\"name\": \"b\", \"transform\": {\"bone\": \"upper\", \"target\": \"root\"}}]" },
+        // A local-space reader's target set by a later constraint: what it reads changes after it.
+        .{ .error_name = error.RigConstraintOrderInvalid, .constraints = "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"lower\"}}, {\"name\": \"b\", \"ik\": {\"bones\": [\"upper\", \"lower\"], \"target\": \"target\"}}]" },
+        // The constraint moving the target not the next but one after it.
+        .{ .error_name = error.RigConstraintOrderInvalid, .constraints = "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"target\"}}, {\"name\": \"b\", \"ik\": {\"bones\": [\"cape\"]}}, {\"name\": \"c\", \"ik\": {\"bones\": [\"target\"], \"target\": \"upper\"}}]" },
+        .{ .error_name = error.RigConstraintIkOptionUnsupported, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\"], \"stretch\": true}}]" },
+        .{ .error_name = error.RigConstraintIkOptionUnsupported, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\"], \"softness\": 2}}]" },
+        .{ .error_name = error.RigConstraintIkOptionUnsupported, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\", \"lower\"], \"stretch\": true, \"softness\": 2}}]" },
         .{ .error_name = error.UnknownField, .constraints = "[{\"name\": \"c\", \"transform\": {\"bone\": \"helper\", \"target\": \"target\", \"mix\": 1}}]" },
         .{ .error_name = error.InvalidEnumTag, .constraints = "[{\"name\": \"c\", \"transform\": {\"bone\": \"helper\", \"target\": \"target\", \"space\": \"screen\"}}]" },
     };
@@ -732,6 +763,11 @@ test "a constraint that is not whole is refused by name" {
         const json = try std.mem.concat(allocator, u8, &.{ constraint_test_head, case.constraints, "}" });
         try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, json));
     }
+    // A local-space reader reads its target's own transform, which moving a bone above it leaves alone:
+    // a target under the bone it moves is no cycle, and one under a bone a later constraint moves is in
+    // order.
+    _ = try parse(allocator, constraint_test_head ++ "[{\"name\": \"a\", \"transform\": {\"bone\": \"upper\", \"target\": \"lower\"}}]}");
+    _ = try parse(allocator, constraint_test_head ++ "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"lower\"}}, {\"name\": \"b\", \"transform\": {\"bone\": \"upper\", \"target\": \"root\"}}]}");
     // Values no JSON number spells, when a rig is made in code.
     const bones = [_]Bone{ .{ .name = "a" }, .{ .name = "b" } };
     const nan_mix = [_]Constraint{.{ .name = "c", .transform = .{ .bone = "a", .target = "b", .rotate = std.math.nan(f32) } }};

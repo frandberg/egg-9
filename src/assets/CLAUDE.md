@@ -311,11 +311,17 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     - **The order is checked in the file, not left to a sort at run time**: a constraint reads the
       bones as those before it left them, so one whose target — or a bone above it — a later
       constraint moves is refused (`RigConstraintOrderInvalid`), as is one whose target is a bone it
-      moves or under one (`RigConstraintCycle`, a transform's bone its own target included). An order
-      the runtime worked out would make which constraint wins something no file says.
+      moves or under one (`RigConstraintCycle`, a transform's bone its own target included). A
+      local-space transform constraint reads its target's own transform, which only setting that bone
+      changes, so only that counts for it. An order the runtime worked out would make which
+      constraint wins something no file says.
+    - **What the solver does not do is refused** (`RigConstraintIkOptionUnsupported`): a one-bone ik
+      that stretches or is soft, and a chain both — rather than read and silently dropped.
     - **A world-space transform constraint moves only a bone inheriting `normal`**
       (`RigConstraintInheritUnsupported`): its local is set from its parent's world so it lands
-      where the constraint says, which a bone ignoring part of its parent cannot be made to.
+      where the constraint says, which a bone ignoring part of its parent cannot be made to. **An ik
+      chain's child inherits `normal` too**, by the same name: the chain is bent in the frame the
+      child takes whole from its parent.
     - **What a constraint track keys is checked against the rig's constraint**: one the rig lacks, and
       a key naming a value of the other kind — a transform constraint keyed with `mix` or `bend`, an ik
       constraint with a transform's mixes — are `checkAgainst`'s (`Mismatch.What.constraint`,
