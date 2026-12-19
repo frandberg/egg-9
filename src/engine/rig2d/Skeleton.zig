@@ -1,6 +1,6 @@
 //! A rig as it runs: its bones by index, each with its parent's and its rest pose, its slots and its
-//! parts by index — resolved once from the rig file (`asset.Rig`), whose names and points it borrows,
-//! so it is valid while that file is loaded.
+//! parts by index — resolved once from the rig file (`asset.Rig`), a copy of which it owns, so it runs
+//! on whatever happens to the asset after: a reload replaces the asset, not a skeleton made from it.
 //!
 //! **Bones are placed in the rig's own space** — its pixels, +y up, its root bones under no parent —
 //! and the rig is placed in the world as a whole (`placement`): so what a bone inherits of its parent
@@ -10,6 +10,7 @@
 const std = @import("std");
 const asset = @import("asset");
 const math = @import("math");
+const owned = @import("owned.zig");
 
 const Skeleton = @This();
 
@@ -56,14 +57,16 @@ pub const Attachment = struct {
     /// turn and scale — its size in pixels is the sprite's, which whoever draws it knows.
     placement: Local,
     atlas: asset.AtlasHandle,
-    /// The sprite's name in `atlas`, borrowed from the rig file.
+    /// The sprite's name in `atlas`.
     sprite: []const u8,
-    /// Its points, borrowed from the rig file, each in the part's own frame.
+    /// Its points, each in the part's own frame.
     points: []const asset.Rig.Point,
 };
 
-/// The rig file, borrowed.
-rig: *const asset.Rig,
+/// What everything here is in, the rig's copy included.
+arena: std.heap.ArenaAllocator,
+/// The rig file, its own copy.
+rig: asset.Rig,
 bones: []Bone,
 slots: []Slot,
 attachments: []Attachment,
@@ -72,35 +75,35 @@ scale: f32,
 
 /// The rig's bones, slots and parts by index. An attachment's atlas is checked a uuid by the file's own
 /// validation; it is read here.
-pub fn init(allocator: std.mem.Allocator, rig: *const asset.Rig) std.mem.Allocator.Error!Skeleton {
-    const bones = try allocator.alloc(Bone, rig.bones.len);
-    errdefer allocator.free(bones);
+pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig) std.mem.Allocator.Error!Skeleton {
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    errdefer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const rig = try owned.copy(arena, asset.Rig, file.*);
+    const bones = try arena.alloc(Bone, rig.bones.len);
     for (rig.bones, bones) |bone, *made| made.* = .{
         .parent = if (bone.parent) |parent| @intCast(rig.findBone(parent).?) else null,
         .rest = .{ .x = bone.x, .y = bone.y, .rotation = bone.rotation, .scale_x = bone.scale_x, .scale_y = bone.scale_y, .shear_x = bone.shear_x, .shear_y = bone.shear_y },
         .inherit = bone.inherit,
     };
-    const slots = try allocator.alloc(Slot, rig.slots.len);
-    errdefer allocator.free(slots);
+    const slots = try arena.alloc(Slot, rig.slots.len);
     for (rig.slots, slots) |slot, *made| made.* = .{
         .bone = @intCast(rig.findBone(slot.bone).?),
         .attachment = if (slot.attachment) |name| @intCast(rig.findAttachment(name).?) else null,
         .color = .{ .r = slot.color[0], .g = slot.color[1], .b = slot.color[2], .a = slot.color[3] },
     };
-    const attachments = try allocator.alloc(Attachment, rig.attachments.len);
+    const attachments = try arena.alloc(Attachment, rig.attachments.len);
     for (rig.attachments, attachments) |attachment, *made| made.* = .{
         .placement = .{ .x = attachment.x, .y = attachment.y, .rotation = attachment.rotation, .scale_x = attachment.scale_x, .scale_y = attachment.scale_y },
         .atlas = asset.AtlasHandle.parse(attachment.atlas) catch unreachable, // `asset.Rig.validate` checked it
         .sprite = attachment.sprite,
         .points = attachment.points,
     };
-    return .{ .rig = rig, .bones = bones, .slots = slots, .attachments = attachments, .scale = 1 / rig.pixels_per_unit };
+    return .{ .arena = arena_state, .rig = rig, .bones = bones, .slots = slots, .attachments = attachments, .scale = 1 / rig.pixels_per_unit };
 }
 
-pub fn deinit(self: *Skeleton, allocator: std.mem.Allocator) void {
-    allocator.free(self.bones);
-    allocator.free(self.slots);
-    allocator.free(self.attachments);
+pub fn deinit(self: *Skeleton) void {
+    self.arena.deinit();
 }
 
 /// Each bone's matrix in the rig's space from `locals`, one per bone, into `worlds`: its parent's
@@ -174,7 +177,7 @@ test "a bone is placed by its parent, in bone order, turned and moved as its par
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), testing.rig_json);
     var skeleton = try init(std.testing.allocator, &rig);
-    defer skeleton.deinit(std.testing.allocator);
+    defer skeleton.deinit();
     try std.testing.expectEqual(@as(?u16, 1), skeleton.bones[2].parent);
     try std.testing.expectEqual(@as(?u16, 0), skeleton.slots[1].attachment);
     try std.testing.expectEqual(@as(f32, 0.1), skeleton.scale);

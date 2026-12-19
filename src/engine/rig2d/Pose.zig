@@ -105,10 +105,10 @@ test "a clip is laid over the rest: turns and moves added, scales multiplied, sl
     const asset = @import("asset");
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
     var skeleton = try Skeleton.init(std.testing.allocator, &rig);
-    defer skeleton.deinit(std.testing.allocator);
+    defer skeleton.deinit();
     const file = try asset.RigClip.parse(arena.allocator(), clip_json);
     var clip = try Clip.init(std.testing.allocator, &skeleton, &file);
-    defer clip.deinit(std.testing.allocator);
+    defer clip.deinit();
     var pose = try init(std.testing.allocator, &skeleton);
     defer pose.deinit(std.testing.allocator);
 
@@ -139,10 +139,10 @@ test "a clip counting for part mixes from where the pose is, and shows its slots
     const asset = @import("asset");
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
     var skeleton = try Skeleton.init(std.testing.allocator, &rig);
-    defer skeleton.deinit(std.testing.allocator);
+    defer skeleton.deinit();
     const file = try asset.RigClip.parse(arena.allocator(), clip_json);
     var clip = try Clip.init(std.testing.allocator, &skeleton, &file);
-    defer clip.deinit(std.testing.allocator);
+    defer clip.deinit();
     var pose = try init(std.testing.allocator, &skeleton);
     defer pose.deinit(std.testing.allocator);
 

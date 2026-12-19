@@ -348,8 +348,8 @@ const Fixture = struct {
 
     fn deinit(fixture: *Fixture) void {
         fixture.set.deinit();
-        fixture.clip.deinit(std.testing.allocator);
-        fixture.skeleton.deinit(std.testing.allocator);
+        fixture.clip.deinit();
+        fixture.skeleton.deinit();
         fixture.arena.deinit();
     }
 };

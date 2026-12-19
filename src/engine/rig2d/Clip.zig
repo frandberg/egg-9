@@ -1,6 +1,6 @@
 //! A rig clip as it plays on one skeleton: its tracks by bone and slot index, its draw orders as slot
-//! indices and its events as ids — resolved once from the clip file (`asset.RigClip`), whose keys it
-//! borrows, so it is valid while both that file and the skeleton are loaded.
+//! indices and its events as ids — resolved once from the clip file (`asset.RigClip`), a copy of which
+//! it owns, as a skeleton owns its rig's.
 //!
 //! **Sampling is pure**: a time in, a value out, nothing kept — so a pose sampled twice at one time is
 //! the same pose, and a clip plays the same headless, at any step, run after run.
@@ -9,6 +9,7 @@ const std = @import("std");
 const asset = @import("asset");
 const math = @import("math");
 const Skeleton = @import("Skeleton.zig");
+const owned = @import("owned.zig");
 
 const Clip = @This();
 const RigClip = asset.RigClip;
@@ -21,7 +22,7 @@ pub const BoneTracks = struct {
 pub const SlotTracks = struct {
     slot: u16,
     color: []const RigClip.ColorKey,
-    /// Each attachment key's attachment, by index into the skeleton's, beside the file's keys.
+    /// Each attachment key's attachment, by index into the skeleton's, beside its time.
     attachment_times: []f32,
     attachments: []?u16,
 };
@@ -39,6 +40,8 @@ pub const Event = struct {
     id: u16,
 };
 
+/// What everything here is in, the clip's copy included.
+arena: std.heap.ArenaAllocator,
 duration: f32,
 bones: []BoneTracks,
 slots: []SlotTracks,
@@ -49,72 +52,51 @@ events: []Event,
 /// who knows the clip's name — and out of memory.
 pub const InitError = std.mem.Allocator.Error || error{RigClipNameMissing};
 
-/// `clip` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot or an
+/// `file` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot or an
 /// attachment the skeleton's rig lacks, or a draw order not of its slots (`RigClip.checkAgainst` says
 /// which).
-pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, clip: *const RigClip) InitError!Clip {
-    if (clip.checkAgainst(skeleton.rig.*) != null) return error.RigClipNameMissing;
-    const rig = skeleton.rig;
-    const bones = try allocator.alloc(BoneTracks, clip.bones.len);
-    errdefer allocator.free(bones);
+pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *const RigClip) InitError!Clip {
+    const rig = &skeleton.rig;
+    if (file.checkAgainst(rig.*) != null) return error.RigClipNameMissing;
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    errdefer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const clip = try owned.copy(arena, RigClip, file.*);
+
+    const bones = try arena.alloc(BoneTracks, clip.bones.len);
     for (clip.bones, bones) |*tracks, *made| made.* = .{ .bone = @intCast(rig.findBone(tracks.bone).?), .tracks = tracks };
 
-    const slots = try allocator.alloc(SlotTracks, clip.slots.len);
-    var slots_made: usize = 0;
-    errdefer {
-        for (slots[0..slots_made]) |slot| {
-            allocator.free(slot.attachment_times);
-            allocator.free(slot.attachments);
-        }
-        allocator.free(slots);
-    }
+    const slots = try arena.alloc(SlotTracks, clip.slots.len);
     for (clip.slots, slots) |tracks, *made| {
-        const times = try allocator.alloc(f32, tracks.attachment.len);
-        errdefer allocator.free(times);
-        const attachments = try allocator.alloc(?u16, tracks.attachment.len);
+        const times = try arena.alloc(f32, tracks.attachment.len);
+        const attachments = try arena.alloc(?u16, tracks.attachment.len);
         for (tracks.attachment, times, attachments) |key, *time, *attachment| {
             time.* = key.time;
             attachment.* = if (key.name) |name| @intCast(rig.findAttachment(name).?) else null;
         }
         made.* = .{ .slot = @intCast(rig.findSlot(tracks.slot).?), .color = tracks.color, .attachment_times = times, .attachments = attachments };
-        slots_made += 1;
     }
 
-    const draw_orders = try allocator.alloc(DrawOrder, clip.draw_order.len);
-    var orders_made: usize = 0;
-    errdefer {
-        for (draw_orders[0..orders_made]) |draw_order| allocator.free(draw_order.order);
-        allocator.free(draw_orders);
-    }
+    const draw_orders = try arena.alloc(DrawOrder, clip.draw_order.len);
     for (clip.draw_order, draw_orders) |key, *made| {
-        const order = try allocator.alloc(u16, key.order.len);
+        const order = try arena.alloc(u16, key.order.len);
         for (key.order, order) |name, *slot| slot.* = @intCast(rig.findSlot(name).?);
         made.* = .{ .time = key.time, .order = order };
-        orders_made += 1;
     }
 
-    const names = try clip.listEventNames(allocator);
-    defer allocator.free(names);
-    const events = try allocator.alloc(Event, clip.events.len);
+    const names = try clip.listEventNames(arena);
+    const events = try arena.alloc(Event, clip.events.len);
     for (clip.events, events) |key, *made| {
         const id = for (names, 0..) |name, index| {
             if (std.mem.eql(u8, name, key.name)) break index;
         } else unreachable; // every event's name is listed
         made.* = .{ .time = key.time, .id = @intCast(id) };
     }
-    return .{ .duration = clip.duration, .bones = bones, .slots = slots, .draw_orders = draw_orders, .events = events };
+    return .{ .arena = arena_state, .duration = clip.duration, .bones = bones, .slots = slots, .draw_orders = draw_orders, .events = events };
 }
 
-pub fn deinit(self: *Clip, allocator: std.mem.Allocator) void {
-    allocator.free(self.bones);
-    for (self.slots) |slot| {
-        allocator.free(slot.attachment_times);
-        allocator.free(slot.attachments);
-    }
-    allocator.free(self.slots);
-    for (self.draw_orders) |draw_order| allocator.free(draw_order.order);
-    allocator.free(self.draw_orders);
-    allocator.free(self.events);
+pub fn deinit(self: *Clip) void {
+    self.arena.deinit();
 }
 
 /// The key a track is in at `time`, and how far toward the next: `null` before the first key.
@@ -226,10 +208,10 @@ test "a clip resolves its names to the skeleton's indices, and refuses one the r
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
     var skeleton = try Skeleton.init(std.testing.allocator, &rig);
-    defer skeleton.deinit(std.testing.allocator);
+    defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var clip = try init(std.testing.allocator, &skeleton, &file);
-    defer clip.deinit(std.testing.allocator);
+    defer clip.deinit();
     try std.testing.expectEqual(@as(u16, 1), clip.bones[0].bone);
     try std.testing.expectEqual(@as(u16, 1), clip.slots[0].slot);
     try std.testing.expectEqualSlices(?u16, &.{ 1, null }, clip.slots[0].attachments);
@@ -247,7 +229,7 @@ test "a clip resolving runs out of memory at every allocation, leaving nothing" 
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
     var skeleton = try Skeleton.init(std.testing.allocator, &rig);
-    defer skeleton.deinit(std.testing.allocator);
+    defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var index: usize = 0;
     while (true) : (index += 1) {
@@ -256,7 +238,7 @@ test "a clip resolving runs out of memory at every allocation, leaving nothing" 
             try std.testing.expectEqual(error.OutOfMemory, err);
             continue;
         };
-        clip.deinit(failing.allocator());
+        clip.deinit();
         if (!failing.has_induced_failure) break;
     }
 }
@@ -297,10 +279,10 @@ test "attachments and draw orders step, and events are found once each within a 
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
     var skeleton = try Skeleton.init(std.testing.allocator, &rig);
-    defer skeleton.deinit(std.testing.allocator);
+    defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var clip = try init(std.testing.allocator, &skeleton, &file);
-    defer clip.deinit(std.testing.allocator);
+    defer clip.deinit();
 
     try std.testing.expectEqual(@as(??u16, null), sampleAttachment(clip.slots[0], 0.1));
     try std.testing.expectEqual(@as(??u16, @as(?u16, 1)), sampleAttachment(clip.slots[0], 0.3));

@@ -21,6 +21,7 @@ const Prefabs = @import("Prefabs.zig");
 const load_file = @import("load.zig");
 const dependencies = @import("dependencies.zig");
 const tile_quads = @import("../renderer2d/tilemap/quads.zig");
+const rigs = @import("../rig2d/rigs.zig");
 
 const Scene2D = scenes.Scene2D;
 const SceneLoad = @This();
@@ -45,7 +46,7 @@ const Stage = enum {
     file,
     /// The prefabs its instances name are loading, and those they nest once each is read.
     prefabs,
-    /// What its entities name is loading, and the atlases its drawn maps name once each is read.
+    /// What its entities name is loading, and the atlases its drawn maps and rigs name once each is read.
     assets,
     ready,
 };
@@ -97,7 +98,7 @@ pub fn poll(self: *SceneLoad) PollError!?*const Scene2D {
                 }
                 self.stage = .assets;
             },
-            .assets => if (try self.startMapAssets() == 0) {
+            .assets => if (try self.startReadAssets() == 0) {
                 self.stage = .ready;
             },
             .ready => return &self.scene.?,
@@ -145,14 +146,20 @@ fn startPrefab(self: *SceneLoad, handle: asset.PrefabHandle) !void {
     self.started_prefabs.appendAssumeCapacity(handle);
 }
 
-/// What each drawn map names beside itself, started now its map is read; how many were new.
-fn startMapAssets(self: *SceneLoad) !usize {
+/// What each drawn map and each rig names beside itself — the atlases they draw from — started now
+/// it is read; how many were new.
+fn startReadAssets(self: *SceneLoad) !usize {
     var handles: std.ArrayList(asset.Handle) = .empty;
     defer handles.deinit(self.allocator);
     var drawn = self.scene.?.constQuery(&.{.tilemap});
     while (drawn.next()) |entity| {
         const map = self.assets.tilemap(entity.tilemap.map) orelse continue;
         try tile_quads.listMapAssets(map, self.allocator, &handles);
+    }
+    var rigged = self.scene.?.constQuery(&.{.rig});
+    while (rigged.next()) |entity| {
+        const rig = self.assets.rig(entity.rig.rig) orelse continue;
+        try rigs.Rig.listRigAssets(rig, self.allocator, &handles);
     }
     var started: usize = 0;
     for (handles.items) |handle| {

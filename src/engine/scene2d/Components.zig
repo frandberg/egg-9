@@ -22,6 +22,7 @@ const physics2d = @import("../physics2d/physics2d.zig");
 const cameras = @import("../camera/cameras.zig");
 const audio = @import("../audio/audio.zig");
 const animations = @import("../animation/animations.zig");
+const rigs = @import("../rig2d/rigs.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
 const GameComponents = @import("../scene/GameComponents.zig");
@@ -59,6 +60,9 @@ transform: math.Transform2D,
 sprite: sprites.Sprite,
 /// Which animator its sprite is animated by — an asset its kind shares — and whether it plays.
 animation: animations.Animation,
+/// Drawn as a jointed figure: its rig — bones with sprite parts on them — and the clip it plays from
+/// its spawn, placed by the transform.
+rig: rigs.Rig,
 /// How it moves and collides, placed and turned by the transform.
 body: physics2d.BodyDesc,
 /// A grid of tiles drawn as one entity, its cells an asset.

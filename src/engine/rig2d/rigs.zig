@@ -3,6 +3,8 @@
 //! (`Pose`). Its results are where each bone is and what each slot shows, which whoever owns a
 //! renderer — a world — hands to it; the system names no renderer.
 
+/// The component: the rig an entity is drawn as, and the clip it plays from its spawn.
+pub const Rig = @import("Rig.zig");
 /// A rig as it runs: bones, slots and parts by index.
 pub const Skeleton = @import("Skeleton.zig");
 /// A rig clip resolved against a skeleton.
@@ -15,8 +17,10 @@ pub const RigSet = @import("RigSet.zig");
 // `rigs.zig`, not `rig2d.zig`, beside a `Rig2D.zig` a case-insensitive disk would take it for.
 
 test {
+    _ = @import("Rig.zig");
     _ = @import("Skeleton.zig");
     _ = @import("Clip.zig");
     _ = @import("Pose.zig");
     _ = @import("RigSet.zig");
+    _ = @import("owned.zig");
 }

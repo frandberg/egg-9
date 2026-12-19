@@ -44,6 +44,15 @@ pub const asset = struct {
     pub const MeshHandle = asset_module.MeshHandle;
     pub const CollisionMeshHandle = asset_module.CollisionMeshHandle;
     pub const SoundHandle = asset_module.SoundHandle;
+    pub const RigHandle = asset_module.RigHandle;
+    pub const RigClipHandle = asset_module.RigClipHandle;
+    /// A rig's bones, slots and parts, and a clip's events, each with its asset: what the generated
+    /// `<rig>_bones`, `<rig>_slots`, `<rig>_attachments` and `<clip>_events` name and the world's rig
+    /// calls take.
+    pub const RigBone = asset_module.RigBone;
+    pub const RigSlot = asset_module.RigSlot;
+    pub const RigAttachment = asset_module.RigAttachment;
+    pub const RigEvent = asset_module.RigEvent;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
     /// An entity's identity within its prefab's file, which no scene holds.
@@ -59,6 +68,10 @@ pub const asset = struct {
     /// answers) and how a file says which it is.
     pub const scene = asset_module.scene;
     pub const Tilemap = asset_module.Tilemap;
+    /// A rig file: bones, slots and parts (`rig2d`).
+    pub const Rig = asset_module.Rig;
+    /// A rig clip file: one animation of a rig.
+    pub const RigClip = asset_module.RigClip;
     /// A baked font: its glyphs in a distance-field page, their advances and kerning, its metrics.
     pub const FontLayout = asset_module.FontLayout;
     /// A baked mesh: its buffer of vertices and indices, its submeshes, materials and pages.
