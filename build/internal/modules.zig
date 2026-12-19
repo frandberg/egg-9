@@ -275,7 +275,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         const darwin_zig = b.lazyDependency("darwin_zig", .{
             .target = target,
             .optimize = optimize,
-            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio", "CoreAudioTypes" }),
+            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio", "CoreAudioTypes", "GameController", "CoreHaptics" }),
             .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
         }) orelse break :darwin null;
         break :darwin darwin_zig.module("darwin");

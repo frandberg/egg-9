@@ -6,9 +6,9 @@ on. Made for a macOS target alone. The interface's rules are
 `src/core/CLAUDE.md`'s; this file holds what is Cocoa's.
 
 - **Layout**: `Backend.zig` (the window system: its windows, events, cursor and clipboard), `Window.zig`
-  (one window — AppKit's, its view, which takes the input, and its delegate), `keys.zig` (a key's code,
-  the modifiers and which characters are text, as the engine names them) and `application.zig` (the
-  application and its run loop).
+  (one window — AppKit's, its view, which takes the input, and its delegate), `Gamepads.zig` (the pads,
+  through GameController), `keys.zig` (a key's code, the modifiers and which characters are text, as
+  the engine names them) and `application.zig` (the application and its run loop).
 - **The run loop calls the program** (`application.run`): `NSApplication` run until stopped, calling
   back once it has launched, on a timer in the common modes, and when it is asked to quit. Not a loop
   of the program's own asking AppKit for events: AppKit runs loops of its own — a
@@ -33,9 +33,23 @@ on. Made for a macOS target alone. The interface's rules are
   (`setCursorHidden`). Captured, it is hidden, held at the view's center (`CGWarpMouseCursorPosition`,
   `CGAssociateMouseAndMouseCursorPosition`) while the window is the key one, and its position moved by
   each event's motion, unbounded by the screen's edges.
+- **Gamepads come from Apple's GameController framework** (`Gamepads.zig`), not IOKit's HID: the
+  framework maps every family it knows onto the standard layout by place, honors the user's remapping
+  in System Settings and the system's own use of the home button, and speaks to a pad's motors and
+  lights, where HID would need a mapping database and each vendor's reports. A pad with no extended
+  profile (a remote) is left out. **Its calls come on the main queue**, which AppKit's run loop
+  drains, so a pad's events join the backend's queue in order with the keys' and nothing is locked.
+  **Each change reads the pad's whole state** and reports what differs from the last
+  (`core.Input.Gamepad.findChanges`), rather than a handler per element: one place maps the framework's
+  elements, and a tap between frames is still seen. **A pad's record outlives its going** until the
+  backend's end, since a change the framework queued before the disconnection may still be called
+  with it. Watched from the first window, the backend's address fixed by then; only while the program
+  is in front (`shouldMonitorBackgroundEvents` left off), as keys are.
 - **A trackpad's precise scroll is scaled by a tenth**, so it reads as a wheel's notches.
 - **Cocoa presents through Metal alone**: a window's surface and the display link that calls its frames
   are `metal_cocoa_integration`'s (`src/metal_cocoa/CLAUDE.md`).
 - **The backend logs under `cocoa`.**
 - **Tests**: what needs no window — the key codes, the modifiers, which characters are text
-  (`keys.zig`). The rest needs a window and a person, which only the smoke tests have.
+  (`keys.zig`), a pad's family from its product category (`Gamepads.zig`). The rest needs a window and
+  a person, which only the smoke tests have — and a pad, by hand: connected and gone while running,
+  every button and stick, quiet in the background.

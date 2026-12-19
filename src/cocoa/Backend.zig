@@ -1,4 +1,4 @@
-//! The Cocoa window system: windows, their events, the cursor and the clipboard behind
+//! The Cocoa window system: windows, their events, the gamepads, the cursor and the clipboard behind
 //! `core.WindowSystem.Context`, on AppKit through darwin-zig's bindings. AppKit is the main thread's,
 //! and so is this: a program holds one, made once its application has launched (`application.run`).
 
@@ -7,6 +7,7 @@ const core = @import("core");
 const math = @import("math");
 const darwin = @import("darwin");
 const Window = @import("Window.zig");
+const Gamepads = @import("Gamepads.zig");
 
 const objc = darwin.objc;
 const appkit = darwin.appkit;
@@ -33,6 +34,10 @@ clipboard: std.ArrayList(u8) = .empty,
 key_up_monitor: ?*objc.Object,
 /// Whether this backend hid the cursor: `[NSCursor hide]` counts, so each hide is undone once.
 cursor_hidden: bool = false,
+/// The gamepads, watched from the first window made: from there the backend does not move, which the
+/// framework's calls rely on.
+gamepads: Gamepads = .{},
+gamepads_watched: bool = false,
 
 /// What `init` fails with: nothing.
 pub const InitError = error{};
@@ -50,6 +55,7 @@ pub fn deinit(self: *Backend) void {
     for (self.windows.values()) |window| window.destroy();
     self.windows.deinit(self.allocator);
     if (self.key_up_monitor) |monitor| appkit.Event.removeMonitor(monitor);
+    if (self.gamepads_watched) self.gamepads.stop(self.allocator);
     self.setCursorHidden(false);
     self.events.deinit(self.allocator);
     self.clipboard.deinit(self.allocator);
@@ -145,6 +151,10 @@ fn createWindow(ctx: *anyopaque, spec: WindowSpec) !WindowHandle {
     const pool = objc.autoreleasePoolPush();
     defer objc.autoreleasePoolPop(pool);
     self.windows.putAssumeCapacity(handle, try Window.create(self, handle, spec));
+    if (!self.gamepads_watched) {
+        self.gamepads.start(self);
+        self.gamepads_watched = true;
+    }
     return handle;
 }
 

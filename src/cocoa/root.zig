@@ -8,6 +8,7 @@ pub const application = @import("application.zig");
 test {
     // Every file is named, tests or not, so a test written later runs the day it is written.
     _ = @import("Backend.zig");
+    _ = @import("Gamepads.zig");
     _ = @import("Window.zig");
     _ = @import("application.zig");
     _ = @import("keys.zig");
