@@ -48,11 +48,11 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, rig — its meshes, weights and skins, version 1 read as 2 — rig-clip — its deforms checked against their meshes — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, versions 1 and 2 read as 3 — rig-clip — its deforms and constraint keys checked against their rig — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
-    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind, a rig's bones, slots and parts and a rig clip's events as ids, a clip's rig found by its uuid — a rig, another kind or none,
+    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind, a rig's bones, slots, parts and constraints and a rig clip's events as ids, a clip's rig found by its uuid — a rig, another kind or none,
     the registry's operations failing with an error and a sentence and writing nothing; a game's components described, each field's default written as the JSON the game reads;
     the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
     frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
@@ -159,10 +159,13 @@ At the root:
     when out of memory, a vertex outside its sprite, a bone scaled to nothing and a sprite its atlas
     lacks refused by name, its constraints derived by hand — a local transform eased channel by channel
     the short way round, a world one landing a sheared bone under a turned parent and leaving it under a
-    parent of no size, a bone aimed under a turned parent by its mix, a two-bone chain reaching exactly
-    bent either way and off its parent's axis, straight or stretched past its reach, a softness easing
-    it never straight before the reach and with no jump, zero reach and zero length without NaN, the
-    order each reads, overrides before them, a game's target taken through the rig's placement and
+    parent of no size, keeping a mirrored bone's scale and its rotation's run, a bone aimed under a
+    turned parent by its mix and a mirrored one aimed at its target, a two-bone chain reaching exactly
+    bent either way, off its parent's axis, under a parent or grandparent squashed, sheared or mirrored
+    and under one it inherits less of, straight or stretched past its reach, off its axis too, a
+    softness easing it never straight before the reach and with no jump, zero reach and zero length
+    without NaN, a target at its start moving nothing, the order each reads, three in turn, overrides
+    before them, a mix an overshooting curve keys held to 0 to 1, a game's target taken through the rig's placement and
     cleared, mixes and a bend keyed by a clip, a clip keying a constraint's other kind refused by name,
     out of memory everywhere it allocates; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
@@ -373,7 +376,7 @@ At the root:
   move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
   is — a scene's prefab
   instances spawned over the real asset
-  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name, a mesh part skinned by its bones each step and drawn where they bend it, moved with its entity; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name and one past what the rig has, a mesh part skinned by its bones each step and drawn where they bend it, moved with its entity, an ik target set in the world turning its bone, kept where it was put as the entity moves — posed again at once when moved after its step — and cleared; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its

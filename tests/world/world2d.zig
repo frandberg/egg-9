@@ -1480,7 +1480,10 @@ test "an ik target the game sets in the world turns its chain toward it, kept th
 
     // The flag moved 2 left: the target stays at (1, 3) in the world, so from the tip, now at (-1, 0), it
     // lies along (2, 3) — the tip's x axis two parts across to three up.
+    // Moved after its step, as a game moves what it places: posed again at once, not a step late.
     world.teleport(id, at(-2, 0));
+    turned = try world.findBoneTransform(id, tip);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.0 / 3.0), turned[0][0] / turned[0][1], 1e-4);
     try world.update(1.0 / 60.0);
     turned = try world.findBoneTransform(id, tip);
     try std.testing.expectApproxEqAbs(@as(f32, 2.0 / 3.0), turned[0][0] / turned[0][1], 1e-4);
@@ -1495,4 +1498,9 @@ test "an ik target the game sets in the world turns its chain toward it, kept th
     try std.testing.expectError(error.RigConstraintNotIk, world.setRigIkTarget(id, follow, .{ .x = 0, .y = 0 }));
     try std.testing.expectError(error.RigIdOfAnotherRig, world.setRigIkTarget(id, .{ .rig = puppet, .index = 0 }, null));
     try std.testing.expectError(error.EntityWithoutRig, world.setRigIkTarget(world.findByUuid(testUuid(1)).?, reach, null));
+    // Ids past what the rig has — generated from a newer build of it than the world's — refused by name.
+    try std.testing.expectError(error.RigIdOutOfRange, world.setRigIkTarget(id, .{ .rig = flag, .index = 7 }, null));
+    try std.testing.expectError(error.RigIdOutOfRange, world.findBoneTransform(id, .{ .rig = flag, .index = 9 }));
+    try std.testing.expectError(error.RigIdOutOfRange, world.setRigPart(id, .{ .rig = flag, .index = 0 }, .{ .added = 99 }));
+    try std.testing.expectError(error.RigIdOutOfRange, world.setRigPart(id, .{ .rig = flag, .index = 4 }, null));
 }

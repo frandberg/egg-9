@@ -253,7 +253,8 @@ pub fn sampleMix(keys: []const MixKey, time: f32) ?f32 {
     const span = findSpan(MixKey, keys, time) orelse return null;
     const from = keys[span.index];
     if (span.fraction == 0) return from.value;
-    return from.value + (keys[span.index + 1].value - from.value) * ease(from, span.fraction);
+    // Held to 0 to 1, what a mix is, where a curve that overshoots would carry it past.
+    return std.math.clamp(from.value + (keys[span.index + 1].value - from.value) * ease(from, span.fraction), 0, 1);
 }
 
 /// An ik chain's bend at `time`, which steps; `null` before its first key, or with none.
@@ -515,4 +516,17 @@ test "a clip of constraint tracks resolving runs out of memory at every allocati
         clip.deinit();
         if (!failing.has_induced_failure) break;
     }
+}
+
+test "a mix eased by a curve that overshoots is held to 0 to 1" {
+    // Out-back from 0 to 1 passes 1 by a tenth before it settles; a mix is never more than 1.
+    const keys = [_]MixKey{ .{ .time = 0, .value = 0, .ease = .out_back, .curve = RigClip.default_curve }, .{ .time = 1, .value = 1, .ease = .linear, .curve = RigClip.default_curve } };
+    var highest: f32 = 0;
+    for (0..101) |step| highest = @max(highest, sampleMix(&keys, @as(f32, @floatFromInt(step)) / 100).?);
+    try std.testing.expectEqual(@as(f32, 1), highest);
+    // Out-back from 1 to 0 passes 0 by a tenth; never under it.
+    const falling = [_]MixKey{ .{ .time = 0, .value = 1, .ease = .out_back, .curve = RigClip.default_curve }, .{ .time = 1, .value = 0, .ease = .linear, .curve = RigClip.default_curve } };
+    var lowest: f32 = 1;
+    for (0..101) |step| lowest = @min(lowest, sampleMix(&falling, @as(f32, @floatFromInt(step)) / 100).?);
+    try std.testing.expectEqual(@as(f32, 0), lowest);
 }

@@ -1558,16 +1558,22 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     value out does not pull it back to the rig's, and a value no key names is not touched.
   - **A world-space transform constraint** takes each bone's matrix apart into a position, a rotation,
     scales — the y axis's negative when it mirrors — and the y axis's shear, eases those, and sets the
-    bone's own transform from its parent's matrix so it lands there, its x axis's shear kept. Its offset
-    is added in the rig's axes, not the target's. A parent scaled to nothing leaves the bone as it was.
-  - **An ik chain** is solved in the rig's space: the law of cosines over the parent's reach to its
-    child's start and the child's length, as the pose scales them, the joint to the left of the line to
-    the target for a positive bend; the parent turned so its child's start lands on the joint, keeping
-    the angle it is at off the parent's x axis, then the child turned toward the end — each bone's turn,
-    and a stretch, eased by the mix from where it was posed, Spine's mix. Through what each bone takes
-    of its parent (`Skeleton.composeInherited`), so a bone inheriting less turns right too. A target past
-    the reach points both straight, or stretches the parent along its x axis by the distance over the
-    reach — the child with it — when the chain stretches; a softness, at most the reach, eases the
+    bone's own transform from its parent's matrix so it lands there, its x axis's shear kept — taken
+    apart nearest the bone's own transform, so a mirrored bone keeps its negative x scale and a rotation
+    keeps on from where it was. Its offset is added in the rig's axes, not the target's. A parent scaled
+    to nothing leaves the bone as it was.
+  - **An ik chain** is solved in the frame its parent bone inherits (`Skeleton.composeInherited`), not
+    by the law of cosines in the rig: under a parent or grandparent squashed, sheared or mirrored, the
+    child's reach changes length as the elbow bends across the parent's own scale, which no closed form
+    over two fixed lengths sees. So the chain's end is a function of the child's turn alone, in f64 —
+    the parent's own scale and shear, the child's offset on it and its reach — the distances it spans
+    sampled and refined, the turn reaching the target's distance found by bisection, of its roots the
+    one putting the joint to the left of the line to the target in the rig for a positive bend, then the
+    parent turned onto the line. Each bone's turn, and a stretch, eased by the mix from where it was
+    posed, Spine's mix. **A chain's child inherits normal** (the format refuses less), so its turn is
+    the parent's frame's. A target past the reach points the chain at its farthest, or stretches the
+    parent's x scale — the child with it — until the straight chain reaches it, found by bisection too,
+    when the chain stretches; a one-bone chain aims its x axis, half round when it is mirrored. A softness, at most the reach, eases the
     distance toward the reach from that far short of it (`soften`, Spine's curve) and reaches it only
     that far past, so the chain never snaps straight. **Softness applies only to a chain that does not
     stretch**: Spine's softness ends at the reach, where a stretch would begin, so together they could
@@ -1578,14 +1584,26 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     works**: the game reads the other rig's bone (`boneTransform`) or the part's point (`findPoint`)
     and hands it over each step. Not constraints naming bones of other rigs, which would make one rig's
     pose wait on another's and order the rigs' updates by what they name.
+    **A rig the game moves after its step is posed again at once** when it reaches for a target in the
+    world (`RigSet.setPlacement` answers whether), and `World2D` hands its figure the pose, so the target
+    is never a step stale where the game places the rig after `update`.
+  - **The format orders by what each constraint reads**: a local-space transform constraint reads its
+    target's own transform, which only setting that bone changes; every other reads the target's place
+    in the rig, which moving any bone above it changes. A clip's mix is held to 0 to 1 where an
+    overshooting curve would carry it past.
   - **Not built**: Spine's path and physics constraints, an ik chain of more than two bones, a
-    one-bone ik's stretch, a transform constraint's offset in its target's frame, `uniform` stretching,
-    and constraints keyed by the game's code beyond a target — a mix is a clip's to key.
+    one-bone ik's stretch or softness, a chain both stretching and soft (each refused by name,
+    `RigConstraintIkOptionUnsupported`), a transform constraint's offset in its target's frame,
+    `uniform` stretching, and constraints keyed by the game's code beyond a target — a mix is a clip's
+    to key.
 - **In `World2D`** (`world2d/RigAssets.zig`): a skeleton per rig asset and a clip per clip asset, made
   the first time an entity needs them, a rig's meshes' atlases loaded for their sprites' sizes; each step every rig stepped and posed after the animators, its
   events kept as `rig_events` with their entities, as contacts are, and each figure handed its pose; the
-  game's calls take the ids the build generates (`asset.RigBone`, `RigSlot`, `RigAttachment`) and refuse
-  one of another rig by name (`error.RigIdOfAnotherRig`), as a parameter of another animator is refused.
+  game's calls take the ids the build generates (`asset.RigBone`, `RigSlot`, `RigAttachment`,
+  `RigConstraint`) and refuse one of another rig by name (`error.RigIdOfAnotherRig`), as a parameter of
+  another animator is refused, and one past what the rig has (`error.RigIdOutOfRange`) — a game rebuilt
+  against a newer rig than the one the world made its skeleton from. `setRigIkTarget` sets an ik
+  constraint's target in the world, refusing a transform constraint's id (`error.RigConstraintNotIk`).
   A clip whose file names another rig is refused by name (`error.RigClipOfAnotherRig`). Poses are a
   step's, not blended between steps: the figure's placement is blended as every drawable's is, the
   bones' motion within it steps at the step's rate.

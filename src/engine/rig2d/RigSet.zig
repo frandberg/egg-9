@@ -232,8 +232,21 @@ pub fn playback(self: *const RigSet, handle: Handle) HandleError!?struct { time:
     return .{ .time = current.time, .ended = current.ended };
 }
 
-pub fn setPlacement(self: *RigSet, handle: Handle, placement: math.Mat4f) HandleError!void {
-    (try self.rigs.validate(handle)).placement = placement;
+/// The rig placed in the world at `placement`. A rig reaching for an ik target the game set in the world
+/// is posed again at once, so the target stays where the game put it however the rig is moved after its
+/// step — the answer is whether it was, and its draws then changed. One whose room for its meshes has not
+/// been made since a mesh part was added waits for its next `update`.
+pub fn setPlacement(self: *RigSet, handle: Handle, placement: math.Mat4f) HandleError!bool {
+    const instance = try self.rigs.validate(handle);
+    const moved = !std.meta.eql(instance.placement, placement);
+    instance.placement = placement;
+    if (!moved) return false;
+    for (instance.ik_targets) |target| {
+        if (target != null) break;
+    } else return false;
+    if (instance.vertices.capacity < instance.countVertexCapacity()) return false;
+    posePlaying(instance);
+    return true;
 }
 
 /// The game's own transform for `bone`, relative to its parent and in the rig's units, in place of
@@ -268,6 +281,12 @@ pub fn setAttachment(self: *RigSet, handle: Handle, slot: u16, attachment: ?u16)
 /// returns, which `setAttachment` takes. Its sprite name, points and mesh must stay where they are
 /// while the rig runs. A mesh is placed by the bone of the slot showing it unless it has a skin, whose
 /// bones are the skeleton's; no clip deforms it.
+/// How many parts the rig has: its skeleton's and those the game added (`addAttachment`).
+pub fn countAttachments(self: *const RigSet, handle: Handle) HandleError!usize {
+    const instance = try self.rigs.validate(handle);
+    return instance.skeleton.attachments.len + instance.extra.items.len;
+}
+
 /// Room for one more part on the rig, so the `addAttachment` after it cannot run out of memory: for a
 /// caller that keeps the part somewhere else too, and must not have one side hold it without the other.
 pub fn reserveAttachment(self: *RigSet, handle: Handle) (HandleError || std.mem.Allocator.Error)!void {
@@ -481,7 +500,7 @@ test "a rig plays its clip at the step's pace, placed and scaled into the world"
     const rig = try set.add(&fixture.skeleton);
     // The rig at rest: the hand 15 pixels out, a tenth of a unit each.
     try expectOrigin(.{ 1.5, 0 }, try set.boneTransform(rig, 2));
-    try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 } }).mat4());
+    _ = try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 } }).mat4());
     try set.play(rig, &fixture.clip, .{});
     _ = try set.update(1.0 / 60.0 * 30);
     // Half way the arm has turned 45 degrees: the hand is 0.5 units along it from the arm's start.
@@ -629,7 +648,7 @@ test "a mesh is drawn as its vertices in the rig's frame, placed by its slot's b
     defer set.deinit();
     const rig = try set.add(&fixture.skeleton);
     // Placed far off: the vertices are in the rig's frame, which the placement does not reach.
-    try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 } }).mat4());
+    _ = try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 } }).mat4());
     var draws: std.ArrayList(Draw) = .empty;
     defer draws.deinit(std.testing.allocator);
     try set.listDraws(rig, std.testing.allocator, &draws);
@@ -796,7 +815,7 @@ test "a game's ik target stands in place of the rig's, taken into the rig's spac
     // from the chain's start: the hand on it, and the joint where the law of cosines puts it — at
     // acos((100 + 225 - 100) / (2·10·15)) = acos(0.75) counterclockwise of straight up, 10·0.75 = 7.5
     // pixels up and 10·√(1 - 0.75²) = √43.75 to the left.
-    try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 2 } }).mat4());
+    _ = try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 2 } }).mat4());
     try set.setIkTarget(rig, 0, .{ .x = 100, .y = 3 });
     _ = try set.update(0);
     try expectOrigin(.{ 100, 3 }, try set.boneTransform(rig, ConstraintFixture.hand));
@@ -808,7 +827,7 @@ test "a game's ik target stands in place of the rig's, taken into the rig's spac
     // A placement scaled to nothing takes no target into the rig: the goal bone stands, the lower bone
     // pointing right (-90 from the upper) as it does for the goal.
     try set.setIkTarget(rig, 0, .{ .x = 100, .y = 3 });
-    try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 }, .scale = .{ .x = 0, .y = 0 } }).mat4());
+    _ = try set.setPlacement(rig, (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 }, .scale = .{ .x = 0, .y = 0 } }).mat4());
     _ = try set.update(0);
     try std.testing.expectApproxEqAbs(@as(f32, -90), set.rigs.get(rig).?.pose.locals[ConstraintFixture.lower].rotation, 1e-3);
 }

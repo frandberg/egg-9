@@ -10,12 +10,12 @@
 //! parent is scaled to nothing is left as it is.
 //!
 //! **An ik constraint** turns its one bone so its x axis points at the target, or bends a parent and its
-//! child so the child's end — its length along it — reaches the target: the law of cosines over the
-//! parent's reach to the child and the child's length, each in the rig's space, the joint to the left of
-//! the line to the target for a positive bend. Past the chain's reach both point straight at the target,
-//! or the parent stretches along its x axis to reach it (`stretch`); a softness eases the chain toward
-//! straight from that far short of its reach (`soften`), at most the reach, and applies only to a chain
-//! that does not stretch. Each bone's rotation, and a stretch, is eased by the mix from where it was posed.
+//! child so the child's end — its length along it — reaches the target, solved in the parent's inherited
+//! frame (`bendChain`), the joint to the left of the line to the target in the rig for a positive bend.
+//! Past the chain's reach it points straight at the target, or the parent stretches along its x axis to
+//! reach it (`stretch`); a softness eases the chain toward straight from that far short of its reach
+//! (`soften`), at most the reach. Each bone's rotation, and a stretch, is eased by the mix from where it
+//! was posed.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -50,7 +50,17 @@ fn applyTransform(skeleton: *const Skeleton, transform: Skeleton.Constraint.Tran
             var placed = decompose(worlds[transform.bone], 0);
             easeToward(&placed, decompose(worlds[transform.target], 0), transform.offset, mixes);
             const local = &locals[transform.bone];
-            local.* = decompose(math.Matrix.mulMat(parent_inverse, placed.mat4()), local.shear_x);
+            var next = decompose(math.Matrix.mulMat(parent_inverse, placed.mat4()), local.shear_x);
+            // The same matrix taken apart nearest the bone's own transform: a mirrored bone keeps its
+            // negative x scale, as the clips and constraints after it read it, rather than turning half
+            // round with its y scale negated; and its rotation keeps on from where it was.
+            if ((next.scale_x < 0) != (local.scale_x < 0)) {
+                next.scale_x = -next.scale_x;
+                next.scale_y = -next.scale_y;
+                next.rotation += 180;
+            }
+            next.rotation = local.rotation + wrapDegrees(next.rotation - local.rotation);
+            local.* = next;
         },
     }
 }
@@ -100,57 +110,211 @@ fn applyIk(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, mixes: Skeleto
     bendChain(skeleton, ik, child, mixes, target, locals, worlds);
 }
 
-/// A two-bone chain bent so its end reaches `target`.
+/// A two-bone chain bent so its end reaches `target`, solved in its parent's inherited frame — what the
+/// parent takes of its own parent, which nothing in the chain changes — where the parent's turn moves
+/// the chain rigidly: its end at `R(parent) · M · (child offset + R(child) · child's reach)`, `M` the
+/// parent's own scale and shear. Under a parent scaled the same both ways the reach is a circle and the
+/// law of cosines answers it; under one squashed or sheared it is an ellipse, so the child's turn is
+/// found as the reach equal to the distance — bracketed by sampling the turn, refined by halving — and
+/// the parent's turn then lays that reach along the line to the target. A negative scale is in `M` and
+/// the child's reach like any other, so a mirrored bone bends the right way.
 fn bendChain(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, child: u16, mixes: Skeleton.Mixes, target: math.Vec2f, locals: []Skeleton.Local, worlds: []const math.Mat4f) void {
     const parent = ik.parent;
     const start = findOrigin(worlds[parent]);
-    const joint = findOrigin(worlds[child]);
-    const to_joint: math.Vec2f = .{ .x = joint.x - start.x, .y = joint.y - start.y };
-    const to_target: math.Vec2f = .{ .x = target.x - start.x, .y = target.y - start.y };
-    const upper = measureLength(to_joint);
-    const lower = measureLength(.{ .x = worlds[child][0][0], .y = worlds[child][0][1] }) * skeleton.rig.bones[child].length;
-    const distance = measureLength(to_target);
+    const inherited = Skeleton.composeInherited(findParentWorld(skeleton, worlds, parent), identity, skeleton.bones[parent].inherit);
+    const frame_inverse = Skeleton.invertAffine(inherited) orelse return;
+    // The target from the chain's start, in the inherited frame.
+    const to_target = applyLinear(frame_inverse, .{ .x = target.x - start.x, .y = target.y - start.y });
+    const distance: f64 = measureLength(to_target);
     if (distance == 0) return;
-    const reach = upper + lower;
 
-    // How far from the start the chain's end is put, and how much the parent stretches to put it there.
-    var stretch: f32 = 1;
-    var reached_distance = distance;
-    if (ik.stretch) {
-        if (distance > reach and reach > 0) {
-            stretch = distance / reach;
-            reached_distance = reach;
-        }
-    } else if (ik.softness > 0) reached_distance = soften(distance, reach, @min(ik.softness, reach));
-    const direction: math.Vec2f = .{ .x = to_target.x / distance, .y = to_target.y / distance };
-    // Stretched, the chain is straight, reaching the target itself.
-    const reached: math.Vec2f = if (stretch > 1) target else .{ .x = start.x + direction.x * reached_distance, .y = start.y + direction.y * reached_distance };
-
-    var parent_local = locals[parent];
-    const grandparent_world = findParentWorld(skeleton, worlds, parent);
-    // A parent of no reach has no joint to place: it is left as posed, and the child turns alone.
-    if (upper > 0) {
-        // The angle at the start between the line to the end and the line to the joint, by the law of
-        // cosines — `reached_distance` is never 0 — out of reach none, and nearer than the bones can fold,
-        // all the way round.
-        const cosine = (upper * upper + reached_distance * reached_distance - lower * lower) / (2 * upper * reached_distance);
-        const turn = std.math.acos(std.math.clamp(cosine, -1, 1));
-        const joint_direction = math.rotate(direction, if (mixes.bend == .positive) turn else -turn);
-        // The joint's direction from the start keeps its angle to the parent's x axis as the parent turns.
-        const joint_off_axis = std.math.atan2(to_joint.y, to_joint.x) - std.math.atan2(worlds[parent][0][1], worlds[parent][0][0]);
-        const axis = math.rotate(joint_direction, -joint_off_axis);
-        if (findAim(skeleton, parent, grandparent_world, parent_local, start, .{ .x = start.x + axis.x, .y = start.y + axis.y })) |aim| parent_local.rotation = aim;
-    }
-    parent_local.scale_x *= stretch;
-    // The child turned toward the end from where the parent, fully solved, puts it.
-    const parent_world = Skeleton.composeInherited(grandparent_world, parent_local.mat4(), skeleton.bones[parent].inherit);
+    const parent_local = locals[parent];
     const child_local = locals[child];
-    const child_aim = findAim(skeleton, child, parent_world, child_local, Skeleton.placePoint(parent_world, .{ .x = child_local.x, .y = child_local.y }), reached);
+    const length: f64 = skeleton.rig.bones[child].length;
+    const child_shear = std.math.degreesToRadians(@as(f64, child_local.shear_x));
+    var chain: Chain = .{
+        .scale = .{ parent_local.scale_x, parent_local.shear_x, parent_local.scale_y, parent_local.shear_y },
+        .offset = .{ child_local.x, child_local.y },
+        .reach = .{ @cos(child_shear) * child_local.scale_x * length, @sin(child_shear) * child_local.scale_x * length },
+    };
+
+    // The child's turn, in radians, and how much the parent stretches along its x axis.
+    var stretch: f64 = 1;
+    var bend: f64 = std.math.degreesToRadians(@as(f64, child_local.rotation));
+    const extent = chain.findExtent();
+    // A softness eases the end toward the farthest reach from that far short of it (`soften`), which it
+    // gets to only that far past; a stretching chain is not soft (`asset.Rig.Constraint.Ik`).
+    const reached: f64 = if (!ik.stretch and ik.softness > 0 and extent.most > 0)
+        soften(@floatCast(distance), @floatCast(extent.most), @min(ik.softness, @as(f32, @floatCast(extent.most))))
+    else
+        distance;
+    if (reached >= extent.most) {
+        if (ik.stretch and extent.most > 0) {
+            stretch = chain.findStretch(distance);
+            chain.stretch = stretch;
+            bend = chain.findExtent().most_at;
+        } else bend = extent.most_at;
+    } else if (reached <= extent.least) {
+        bend = extent.least_at;
+    } else if (chain.findBend(reached, inherited, to_target, mixes.bend)) |found| {
+        bend = found;
+    }
+    // The parent turns the chain's end, at this bend, onto the line to the target.
+    const end = chain.findEnd(bend);
+    if (end[0] == 0 and end[1] == 0) return;
+    const turn = std.math.atan2(@as(f64, to_target.y), @as(f64, to_target.x)) - std.math.atan2(end[1], end[0]);
 
     const mix = mixes.mix;
-    locals[parent].rotation += mix * wrapDegrees(parent_local.rotation - locals[parent].rotation);
-    locals[parent].scale_x *= (stretch - 1) * mix + 1;
-    if (child_aim) |aim| locals[child].rotation += mix * wrapDegrees(aim - child_local.rotation);
+    const turn_degrees: f32 = @floatCast(std.math.radiansToDegrees(turn));
+    const bend_degrees: f32 = @floatCast(std.math.radiansToDegrees(bend));
+    locals[parent].rotation += mix * wrapDegrees(turn_degrees - parent_local.rotation);
+    locals[parent].scale_x *= (@as(f32, @floatCast(stretch)) - 1) * mix + 1;
+    locals[child].rotation += mix * wrapDegrees(bend_degrees - child_local.rotation);
+}
+
+/// A two-bone chain in its parent's inherited frame, before the parent turns — in `f64`: near the
+/// chain's full reach its distance barely changes with its bend, which `f32` cannot tell apart.
+const Chain = struct {
+    const Vec = [2]f64;
+
+    /// The parent's own scale and shear: scale_x, shear_x, scale_y, shear_y in degrees.
+    scale: [4]f32,
+    /// Where the child starts, in the parent's frame.
+    offset: Vec,
+    /// The child's reach along its x axis before it turns: its length, scaled and sheared.
+    reach: Vec,
+    /// How much the parent's scale_x is stretched.
+    stretch: f64 = 1,
+
+    /// The parent's own scale and shear applied to `vector`: its x axis by `scale_x`, turned by `shear_x`,
+    /// its y axis by `scale_y`, turned a quarter and `shear_y`, as `Skeleton.Local.mat4` places them.
+    fn scaleBy(chain: Chain, vector: Vec) Vec {
+        const x_turn = std.math.degreesToRadians(@as(f64, chain.scale[1]));
+        const y_turn = std.math.degreesToRadians(90 + @as(f64, chain.scale[3]));
+        const x_scale = @as(f64, chain.scale[0]) * chain.stretch;
+        const y_scale: f64 = chain.scale[2];
+        return .{
+            @cos(x_turn) * x_scale * vector[0] + @cos(y_turn) * y_scale * vector[1],
+            @sin(x_turn) * x_scale * vector[0] + @sin(y_turn) * y_scale * vector[1],
+        };
+    }
+
+    /// The child's end from the chain's start with the child turned `bend` radians and the parent not.
+    fn findEnd(chain: Chain, bend: f64) Vec {
+        const turned: Vec = .{ @cos(bend) * chain.reach[0] - @sin(bend) * chain.reach[1], @sin(bend) * chain.reach[0] + @cos(bend) * chain.reach[1] };
+        return chain.scaleBy(.{ chain.offset[0] + turned[0], chain.offset[1] + turned[1] });
+    }
+
+    fn findDistance(chain: Chain, bend: f64) f64 {
+        const end = chain.findEnd(bend);
+        return @sqrt(end[0] * end[0] + end[1] * end[1]);
+    }
+
+    const samples = 64;
+
+    /// The farthest and nearest the chain's end gets from its start, and the bends that put it there.
+    fn findExtent(chain: Chain) struct { most: f64, most_at: f64, least: f64, least_at: f64 } {
+        var most_at: f64 = sampleBend(0);
+        var least_at: f64 = most_at;
+        var most = chain.findDistance(most_at);
+        var least = most;
+        for (1..samples) |index| {
+            const bend = sampleBend(index);
+            const reached = chain.findDistance(bend);
+            if (reached > most) {
+                most = reached;
+                most_at = bend;
+            }
+            if (reached < least) {
+                least = reached;
+                least_at = bend;
+            }
+        }
+        most_at = chain.refineExtreme(most_at, 1);
+        least_at = chain.refineExtreme(least_at, -1);
+        return .{ .most = chain.findDistance(most_at), .most_at = most_at, .least = chain.findDistance(least_at), .least_at = least_at };
+    }
+
+    /// The bend near `around` — a sample's — at which the distance is greatest (`sign` 1) or least (−1),
+    /// by golden-section search between its neighbouring samples.
+    fn refineExtreme(chain: Chain, around: f64, sign: f64) f64 {
+        const step = 2 * std.math.pi / @as(f64, samples);
+        var low = around - step;
+        var high = around + step;
+        const ratio: f64 = 0.6180339887498949;
+        for (0..80) |_| {
+            const a = high - ratio * (high - low);
+            const b = low + ratio * (high - low);
+            if (sign * chain.findDistance(a) > sign * chain.findDistance(b)) high = b else low = a;
+        }
+        return (low + high) / 2;
+    }
+
+    /// The parent's stretch at which the chain, straight, reaches `distance`: found by halving, as the
+    /// farthest reach grows with the stretch.
+    fn findStretch(chain: Chain, distance: f64) f64 {
+        var low: f64 = 1;
+        var high: f64 = 2;
+        var probe = chain;
+        while (high < 1e4) : (high *= 2) {
+            probe.stretch = high;
+            if (probe.findExtent().most >= distance) break;
+        }
+        for (0..60) |_| {
+            probe.stretch = (low + high) / 2;
+            if (probe.findExtent().most >= distance) high = probe.stretch else low = probe.stretch;
+        }
+        return high;
+    }
+
+    /// A bend that puts the chain's end `distance` from its start with the joint on the side of the line
+    /// to the target that `side` says — counterclockwise of it in the rig for `positive`, through the
+    /// inherited frame `inherited`, which may mirror. `null` when no bend reaches it.
+    fn findBend(chain: Chain, distance: f64, inherited: math.Mat4f, to_target: math.Vec2f, side: asset.Rig.Constraint.Bend) ?f64 {
+        var fallback: ?f64 = null;
+        var previous_bend = sampleBend(0);
+        var previous = chain.findDistance(previous_bend) - distance;
+        for (1..samples + 1) |index| {
+            const bend = sampleBend(index);
+            const here = chain.findDistance(bend) - distance;
+            if ((previous <= 0) != (here <= 0)) {
+                var low = previous_bend;
+                var high = bend;
+                for (0..60) |_| {
+                    const middle = (low + high) / 2;
+                    if ((chain.findDistance(middle) - distance <= 0) == (previous <= 0)) low = middle else high = middle;
+                }
+                const found = (low + high) / 2;
+                if (chain.isOnSide(found, inherited, to_target, side)) return found;
+                if (fallback == null) fallback = found;
+            }
+            previous_bend = bend;
+            previous = here;
+        }
+        return fallback;
+    }
+
+    /// Whether, bent `bend` and turned onto the line to the target, the chain's joint is on `side` of
+    /// that line in the rig.
+    fn isOnSide(chain: Chain, bend: f64, inherited: math.Mat4f, to_target: math.Vec2f, side: asset.Rig.Constraint.Bend) bool {
+        const end = chain.findEnd(bend);
+        const turn = std.math.atan2(@as(f64, to_target.y), @as(f64, to_target.x)) - std.math.atan2(end[1], end[0]);
+        const joint = chain.scaleBy(chain.offset);
+        const turned: math.Vec2f = .{ .x = @floatCast(@cos(turn) * joint[0] - @sin(turn) * joint[1]), .y = @floatCast(@sin(turn) * joint[0] + @cos(turn) * joint[1]) };
+        const in_rig = applyLinear(inherited, turned);
+        const line = applyLinear(inherited, to_target);
+        const cross = line.x * in_rig.y - line.y * in_rig.x;
+        return if (side == .positive) cross > 0 else cross < 0;
+    }
+
+    fn sampleBend(index: usize) f64 {
+        return -std.math.pi + 2 * std.math.pi * @as(f64, @floatFromInt(index)) / @as(f64, samples);
+    }
+};
+
+/// `vector` through `matrix`'s linear part.
+fn applyLinear(matrix: math.Mat4f, vector: math.Vec2f) math.Vec2f {
+    return .{ .x = matrix[0][0] * vector.x + matrix[1][0] * vector.y, .y = matrix[0][1] * vector.x + matrix[1][1] * vector.y };
 }
 
 /// How far from its start a chain reaching `reach` puts its end for a target `distance` away, eased by
@@ -176,7 +340,9 @@ fn findAim(skeleton: *const Skeleton, bone: u16, parent_world: math.Mat4f, local
     const inverse = Skeleton.invertAffine(Skeleton.composeInherited(parent_world, identity, skeleton.bones[bone].inherit)) orelse return null;
     const own_x = inverse[0][0] * x + inverse[1][0] * y;
     const own_y = inverse[0][1] * x + inverse[1][1] * y;
-    return std.math.radiansToDegrees(std.math.atan2(own_y, own_x)) - local.shear_x;
+    const aim = std.math.radiansToDegrees(std.math.atan2(own_y, own_x)) - local.shear_x;
+    // A negative scale points the x axis the other way from its turn: turned half round, it points on.
+    return if (local.scale_x < 0) aim + 180 else aim;
 }
 
 fn findParentWorld(skeleton: *const Skeleton, worlds: []const math.Mat4f, bone: u16) math.Mat4f {
@@ -309,7 +475,8 @@ test "a world transform constraint lands a bone under a turned parent at its tar
     try std.testing.expectApproxEqAbs(@as(f32, 1.5), @sqrt(fixture.worlds[2][0][0] * fixture.worlds[2][0][0] + fixture.worlds[2][0][1] * fixture.worlds[2][0][1]), 1e-4);
     // Relative to its parent, turned 90 at the origin: (10, 7.5) turned back a quarter is (7.5, -10), and
     // 30 is -60 past the parent's 90 — its own shear of 10 kept, so a rotation of -70. Its y axis, turned
-    // 100 past its x axis in the rig as at rest (the shear eased not at all), is so still: no shear of its own.
+    // 80 past its x axis in the rig as at rest — a quarter less its x shear of 10 — is so still, the shear
+    // eased not at all: no shear of its y axis.
     const follower = fixture.pose.locals[2];
     try std.testing.expectApproxEqAbs(@as(f32, 7.5), follower.x, 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, -10), follower.y, 1e-4);
@@ -504,4 +671,144 @@ test "constraints apply in order, each reading the bones as the ones before it l
     apply(&fixture.skeleton, &fixture.pose, &targets, fixture.worlds);
     try expectAngle(95, fixture.pose.locals[bones.cap].rotation);
     try expectAngle(95, findAxisAngle(fixture.worlds[bones.cap]));
+}
+
+/// The constraint rig with `old` replaced by `new`, at rest with every constraint applied.
+fn initVariant(fixture: *Fixture, arena: std.mem.Allocator, old: []const u8, new: []const u8) !void {
+    const json = try std.mem.replaceOwned(u8, arena, Skeleton.testing.constraint_rig_json, old, new);
+    try std.testing.expect(!std.mem.eql(u8, json, Skeleton.testing.constraint_rig_json));
+    try fixture.init(json);
+}
+
+/// Whether the joint at `joint` is counterclockwise of the line from the origin to `target`.
+fn isLeftOf(target: math.Vec2f, joint: math.Vec2f) bool {
+    return target.x * joint.y - target.y * joint.x > 0;
+}
+
+// A chain's reach is not its rest's under a parent or grandparent squashed, sheared or mirrored: the
+// child's reach turns with the parent's own scale, and the inherited frame stretches the target. Each
+// variant still puts the hand exactly on the target, the joint on the side the bend says in the rig.
+test "a chain under a squashed, sheared or mirrored parent or grandparent reaches a reachable target exactly" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const upper = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10}";
+    const lower = "{\"name\": \"lower\", \"parent\": \"upper\", \"x\": 10, \"length\": 10}";
+    const root = "{\"name\": \"root\"}";
+    const Variant = struct { old: []const u8, new: []const u8, target: math.Vec2f };
+    const variants = [_]Variant{
+        // The parent twice as tall: its child's reach doubles as the elbow bends across it.
+        .{ .old = upper, .new = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"scale_y\": 2}", .target = .{ .x = 10, .y = 10 } },
+        .{ .old = upper, .new = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"shear_y\": 30}", .target = .{ .x = 10, .y = 10 } },
+        .{ .old = upper, .new = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"scale_x\": 2}", .target = .{ .x = 5, .y = 20 } },
+        // A grandparent squashed: the target as the chain sees it is stretched.
+        .{ .old = root, .new = "{\"name\": \"root\", \"scale_y\": 2}", .target = .{ .x = 10, .y = 10 } },
+        // Mirrored bones, each in turn, and a mirrored grandparent.
+        .{ .old = upper, .new = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"scale_x\": -1}", .target = .{ .x = 10, .y = 10 } },
+        .{ .old = lower, .new = "{\"name\": \"lower\", \"parent\": \"upper\", \"x\": 10, \"length\": 10, \"scale_x\": -1}", .target = .{ .x = 10, .y = 10 } },
+        .{ .old = root, .new = "{\"name\": \"root\", \"scale_x\": -1}", .target = .{ .x = -10, .y = 10 } },
+    };
+    for (variants) |variant| {
+        var fixture: Fixture = undefined;
+        try initVariant(&fixture, arena.allocator(), variant.old, variant.new);
+        defer fixture.deinit();
+        for ([_]asset.Rig.Constraint.Bend{ .positive, .negative }) |bend| {
+            fixture.pose.reset(&fixture.skeleton);
+            fixture.pose.mixes[0].bend = bend;
+            var targets: [2]?math.Vec2f = .{ variant.target, null };
+            apply(&fixture.skeleton, &fixture.pose, &targets, fixture.worlds);
+            const hand = fixture.findStart(bones.hand);
+            try std.testing.expectApproxEqAbs(variant.target.x, hand.x, 1e-3);
+            try std.testing.expectApproxEqAbs(variant.target.y, hand.y, 1e-3);
+            try std.testing.expectEqual(bend == .positive, isLeftOf(variant.target, fixture.findStart(bones.lower)));
+        }
+    }
+}
+
+test "a one-bone chain of a mirrored bone points its x axis at the target, not away from it" {
+    var fixture: Fixture = undefined;
+    try fixture.init(
+        \\{"format": "egg9.rig", "version": 3, "bones": [{"name": "root"}, {"name": "arm", "parent": "root", "length": 10, "scale_x": -1}],
+        \\ "constraints": [{"name": "aim", "ik": {"bones": ["arm"]}}]}
+    );
+    defer fixture.deinit();
+    fixture.applyReaching(.{ .x = 0, .y = 10 });
+    // The arm's x axis, scaled by -1, points straight up at the target.
+    const axis = fixture.worlds[1][0];
+    try std.testing.expectApproxEqAbs(@as(f32, 0), axis[0], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), axis[1], 1e-5);
+}
+
+test "a stretched chain whose child is off its parent's axis still reaches its target" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var stretching: Fixture = undefined;
+    const json = try std.mem.replaceOwned(u8, arena.allocator(), Skeleton.testing.constraint_rig_json, "\"parent\": \"upper\", \"x\": 10,", "\"parent\": \"upper\", \"x\": 6, \"y\": 8,");
+    try stretching.init(try std.mem.replaceOwned(u8, arena.allocator(), json, "\"target\": \"goal\"}", "\"target\": \"goal\", \"stretch\": true}"));
+    defer stretching.deinit();
+    // 30 up, past the chain's 20: the parent's x scale grows until the straight chain reaches it.
+    stretching.applyReaching(.{ .x = 0, .y = 30 });
+    const hand = stretching.findStart(bones.hand);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), hand.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 30), hand.y, 1e-3);
+    try std.testing.expect(stretching.pose.locals[bones.upper].scale_x > 1);
+}
+
+test "a chain whose parent inherits less than its whole parent bends in the frame it inherits" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    // The root twice as large, the upper bone taking no scale of it: the chain keeps its own size.
+    var keeping: Fixture = undefined;
+    const json = try std.mem.replaceOwned(u8, arena.allocator(), Skeleton.testing.constraint_rig_json, "{\"name\": \"root\"}", "{\"name\": \"root\", \"scale_x\": 2, \"scale_y\": 2}");
+    try keeping.init(try std.mem.replaceOwned(u8, arena.allocator(), json, "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10}", "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"inherit\": \"no_scale\"}"));
+    defer keeping.deinit();
+    keeping.applyReaching(.{ .x = 10, .y = 10 });
+    // Bones of 10 and 10 reaching (10, 10): the joint at (0, 10), as unscaled.
+    try expectVec(.{ 0, 10 }, keeping.findStart(bones.lower));
+    try expectVec(.{ 10, 10 }, keeping.findStart(bones.hand));
+}
+
+test "a world transform constraint keeps a mirrored bone's negative x scale and its rotation's run" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    // The cap mirrored along its x axis and turned 350: a translation alone eased leaves its matrix's
+    // turn and mirror as they were, and must leave its channels as they were too.
+    var fixture: Fixture = undefined;
+    try initVariant(&fixture, arena.allocator(), "{\"name\": \"cap\", \"parent\": \"root\"}", "{\"name\": \"cap\", \"parent\": \"root\", \"scale_x\": -1, \"rotation\": 350}");
+    defer fixture.deinit();
+    fixture.pose.reset(&fixture.skeleton);
+    fixture.pose.mixes[0].mix = 0;
+    fixture.pose.mixes[1].translate = 1;
+    var targets: [2]?math.Vec2f = .{ null, null };
+    apply(&fixture.skeleton, &fixture.pose, &targets, fixture.worlds);
+    const cap = fixture.pose.locals[bones.cap];
+    try std.testing.expectApproxEqAbs(@as(f32, -1), cap.scale_x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), cap.scale_y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 350), cap.rotation, 1e-3);
+    // Moved onto the lower bone's start, 10 along x.
+    try expectVec(.{ 10, 0 }, fixture.findStart(bones.cap));
+}
+
+test "a chain whose target is at its start moves nothing" {
+    var fixture: Fixture = undefined;
+    try fixture.init(Skeleton.testing.constraint_rig_json);
+    defer fixture.deinit();
+    fixture.applyReaching(.{ .x = 0, .y = 0 });
+    try std.testing.expectEqual(fixture.skeleton.bones[bones.upper].rest, fixture.pose.locals[bones.upper]);
+    try std.testing.expectEqual(fixture.skeleton.bones[bones.lower].rest, fixture.pose.locals[bones.lower]);
+}
+
+test "three constraints apply in order, the last reading what the first two left" {
+    var fixture: Fixture = undefined;
+    try fixture.init(
+        \\{"format": "egg9.rig", "version": 3, "bones": [{"name": "root"}, {"name": "a", "parent": "root"}, {"name": "b", "parent": "root"}, {"name": "c", "parent": "root"}],
+        \\ "constraints": [{"name": "first", "transform": {"bone": "a", "target": "root", "rotate": 1, "offset": {"rotation": 30}}},
+        \\                 {"name": "second", "transform": {"bone": "b", "target": "a", "rotate": 1, "offset": {"rotation": 30}}},
+        \\                 {"name": "third", "transform": {"bone": "c", "target": "b", "rotate": 1, "offset": {"rotation": 30}}}]}
+    );
+    defer fixture.deinit();
+    fixture.applyAtRest();
+    // Each takes the one before it plus 30: 30, 60, 90 — the third would be 30 had it read b at rest.
+    try expectAngle(30, fixture.pose.locals[1].rotation);
+    try expectAngle(60, fixture.pose.locals[2].rotation);
+    try expectAngle(90, fixture.pose.locals[3].rotation);
 }

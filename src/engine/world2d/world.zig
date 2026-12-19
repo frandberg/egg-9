@@ -389,7 +389,12 @@ pub fn World(comptime GameComponents: type) type {
             if (instance.body) |body| self.physics.setTransform(body, transform);
             if (instance.source) |source| self.sources.?.setPosition(source, heardAt(transform));
             // A rig the entity has is live: its handle is the world's own.
-            if (instance.rig) |rig| self.rigs.setPlacement(rig.played, transform.mat4()) catch unreachable;
+            if (instance.rig) |rig| {
+                // Posed again when it reaches for a target in the world, which its new place moves it
+                // relative to: the figure is handed the pose at once. Out of memory, the figure keeps the
+                // step's pose until the next step hands it one.
+                if (self.rigs.setPlacement(rig.played, transform.mat4()) catch unreachable) self.handPose(rig) catch {};
+            }
             self.drawInstanceAt(instance, drawn);
         }
 
@@ -415,7 +420,7 @@ pub fn World(comptime GameComponents: type) type {
             const skeleton = try self.rig_assets.findSkeleton(&self.assets, rig.rig);
             const played = try self.rigs.add(skeleton);
             errdefer self.rigs.remove(played);
-            self.rigs.setPlacement(played, placement) catch unreachable; // made above
+            _ = self.rigs.setPlacement(played, placement) catch unreachable; // made above; no target set yet
             const parts = try self.allocator.alloc(Renderer2D.RigPart, skeleton.attachments.len);
             defer self.allocator.free(parts);
             for (skeleton.attachments, parts) |attachment, *part| part.* = .{
@@ -586,8 +591,12 @@ pub fn World(comptime GameComponents: type) type {
             }
             self.rig_events = self.rig_event_list.items;
             var it = self.entities.entries.iterator();
-            while (it.next()) |entry| {
-                const rig = entry.value.instance.rig orelse continue;
+            while (it.next()) |entry| try self.handPose(entry.value.instance.rig orelse continue);
+        }
+
+        /// `rig`'s figure handed the pose its rig was last given.
+        fn handPose(self: *World2D, rig: RigInstance) std.mem.Allocator.Error!void {
+            {
                 self.rig_draws.clearRetainingCapacity();
                 self.rigs.listDraws(rig.played, self.allocator, &self.rig_draws) catch |err| switch (err) {
                     error.OutOfMemory => |e| return e,
@@ -604,9 +613,25 @@ pub fn World(comptime GameComponents: type) type {
             }
         }
 
-        /// What a call on an entity's rig fails with: an entity removed, one with no rig, and an id — a
-        /// bone, a slot, a part — of another rig than the entity's.
-        pub const RigError = error{ EntityHandleStale, EntityWithoutRig, RigIdOfAnotherRig };
+        /// What a call on an entity's rig fails with: an entity removed, one with no rig, an id — a bone, a
+        /// slot, a part or a constraint — of another rig than the entity's, and one past what the entity's
+        /// rig has.
+        pub const RigError = error{ EntityHandleStale, EntityWithoutRig, RigIdOfAnotherRig, RigIdOutOfRange };
+
+        /// An id of `rig`'s — its asset `of` and its index among the rig's bones, slots, parts or
+        /// constraints — checked: one of another rig, and one past what this rig has — an id generated from
+        /// a newer build of the rig than the one the world made its skeleton from — refused by name.
+        fn checkId(self: *const World2D, rig: RigInstance, of: asset.RigHandle, index: u16, kind: enum { bone, slot, attachment, constraint }) RigError!void {
+            if (!of.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            const skeleton = self.rig_assets.skeletons.get(rig.asset).?; // made when the rig spawned
+            const count = switch (kind) {
+                .bone => skeleton.bones.len,
+                .slot => skeleton.slots.len,
+                .attachment => skeleton.attachments.len,
+                .constraint => skeleton.constraints.len,
+            };
+            if (index >= count) return error.RigIdOutOfRange;
+        }
 
         fn findRig(self: *const World2D, id: Id) RigError!RigInstance {
             const entity = self.entities.get(id) orelse return error.EntityHandleStale;
@@ -640,7 +665,7 @@ pub fn World(comptime GameComponents: type) type {
         /// starts, its x axis along it.
         pub fn findBoneTransform(self: *const World2D, id: Id, bone: asset.RigBone) RigError!math.Mat4f {
             const rig = try self.findRig(id);
-            if (!bone.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            try self.checkId(rig, bone.rig, bone.index, .bone);
             return self.rigs.boneTransform(rig.played, bone.index) catch unreachable;
         }
 
@@ -649,7 +674,7 @@ pub fn World(comptime GameComponents: type) type {
         /// spring.
         pub fn setBoneOverride(self: *World2D, id: Id, bone: asset.RigBone, local: ?rig2d.Skeleton.Local) RigError!void {
             const rig = try self.findRig(id);
-            if (!bone.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            try self.checkId(rig, bone.rig, bone.index, .bone);
             self.rigs.setOverride(rig.played, bone.index, local) catch unreachable;
         }
 
@@ -657,13 +682,16 @@ pub fn World(comptime GameComponents: type) type {
         /// game added (`addRigPart`), or nothing. A clip keying the slot still shows its own while it says so.
         pub fn setRigPart(self: *World2D, id: Id, slot: asset.RigSlot, part: ?RigPart) RigError!void {
             const rig = try self.findRig(id);
-            if (!slot.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            try self.checkId(rig, slot.rig, slot.index, .slot);
             const index: ?u16 = if (part) |shown| switch (shown) {
                 .rig => |own| own: {
-                    if (!own.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+                    try self.checkId(rig, own.rig, own.index, .attachment);
                     break :own own.index;
                 },
-                .added => |added| added,
+                .added => |added| added: {
+                    if (added >= self.rigs.countAttachments(rig.played) catch unreachable) return error.RigIdOutOfRange;
+                    break :added added;
+                },
             } else null;
             self.rigs.setAttachment(rig.played, slot.index, index) catch unreachable;
         }
@@ -698,9 +726,8 @@ pub fn World(comptime GameComponents: type) type {
         /// an off hand on a second rig's spear. `error.RigConstraintNotIk` for a transform constraint.
         pub fn setRigIkTarget(self: *World2D, id: Id, constraint: asset.RigConstraint, target: ?math.Vec2f) SetIkTargetError!void {
             const rig = try self.findRig(id);
-            if (!constraint.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
-            const skeleton = self.rig_assets.skeletons.get(rig.asset).?; // made when the rig spawned
-            if (skeleton.constraints[constraint.index].kind != .ik) return error.RigConstraintNotIk;
+            try self.checkId(rig, constraint.rig, constraint.index, .constraint);
+            if (self.rig_assets.skeletons.get(rig.asset).?.constraints[constraint.index].kind != .ik) return error.RigConstraintNotIk;
             self.rigs.setIkTarget(rig.played, constraint.index, target) catch unreachable;
         }
 
@@ -708,7 +735,7 @@ pub fn World(comptime GameComponents: type) type {
         /// `null` when it shows nothing or its part has no such point.
         pub fn findRigPoint(self: *const World2D, id: Id, slot: asset.RigSlot, name: []const u8) RigError!?math.Mat4f {
             const rig = try self.findRig(id);
-            if (!slot.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            try self.checkId(rig, slot.rig, slot.index, .slot);
             return self.rigs.findPoint(rig.played, slot.index, name) catch unreachable;
         }
 
