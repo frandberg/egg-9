@@ -1,5 +1,6 @@
 //! The files under the registry's directory that no entry names: what the Assets panel offers to
-//! register, each with the kind its name and place suggest. A file an entry reaches without naming it —
+//! register, each with the kind its name and place suggest — or, for a JSON file of a format of ours
+//! no directory says, its `"format"`. A file an entry reaches without naming it —
 //! an atlas's page and its normal map, which its layout and metadata name, a model's buffers and images,
 //! which the model names — is not a candidate, and
 //! nor is one no kind fits (a font's license, a note): only an asset can be registered.
@@ -66,7 +67,7 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
         const source_path = try arena.dupeSentinel(u8, entry.path, 0);
         if (std.fs.path.sep != '/') std.mem.replaceScalar(u8, source_path, std.fs.path.sep, '/');
         if (named.contains(source_path)) continue;
-        const kind = guessKind(source_path) orelse continue;
+        const kind = try guessKindByFormat(arena, io, directory, source_path) orelse guessKind(source_path) orelse continue;
         try candidates.append(arena, .{ .source_path = source_path, .kind = kind });
     }
     std.mem.sort(Candidate, candidates.items, {}, struct {
@@ -122,6 +123,26 @@ fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8
 fn joinSource(arena: std.mem.Allocator, directory: []const u8, name: []const u8) ![]const u8 {
     if (directory.len == 0) return name;
     return std.fmt.allocPrint(arena, "{s}/{s}", .{ directory, name });
+}
+
+/// The kind a JSON file says it is by its `"format"`, for the formats of ours no directory is kept to —
+/// a rig and a rig clip, which sit together wherever their art is — or `null`: another format, or a
+/// file that cannot be read or is no JSON object, which `guessKind` judges by its place instead.
+fn guessKindByFormat(arena: std.mem.Allocator, io: std.Io, directory: []const u8, source_path: []const u8) std.mem.Allocator.Error!?asset.Kind {
+    if (!std.ascii.eqlIgnoreCase(std.fs.path.extension(source_path), ".json")) return null;
+    const path = try std.fs.path.join(arena, &.{ directory, source_path });
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(asset.max_source_bytes)) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => return null,
+    };
+    const Envelope = struct { format: []const u8 = "" };
+    const envelope = std.json.parseFromSliceLeaky(Envelope, arena, bytes, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => return null,
+    };
+    if (std.mem.eql(u8, envelope.format, asset.Rig.format_name)) return .rig;
+    if (std.mem.eql(u8, envelope.format, asset.RigClip.format_name)) return .rig_clip;
+    return null;
 }
 
 /// What a file looks like it is, by its extension and, for JSON, the directory each kind keeps to.
@@ -221,4 +242,26 @@ test "the buffers and images a registered model names are not candidates" {
     defer found.deinit();
     try std.testing.expectEqual(@as(usize, 1), found.candidates.len);
     try std.testing.expectEqualStrings("models/barrel.png", found.candidates[0].source_path);
+}
+
+test "a JSON file whose format is a rig's or a rig clip's is suggested as one, wherever it sits" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    try tmp.dir.createDirPath(io, "characters");
+    try tmp.dir.writeFile(io, .{ .sub_path = "registry.json", .data = "[]" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "characters/hero.json", .data = "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": []}" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "characters/hero_run.json", .data = "{\"format\": \"egg9.rig_clip\", \"version\": 1}" });
+    // Another format, and no JSON object at all, are left to their place, which says nothing here.
+    try tmp.dir.writeFile(io, .{ .sub_path = "characters/notes.json", .data = "{\"format\": \"something\"}" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "characters/list.json", .data = "[1, 2]" });
+    const registry_path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "registry.json" });
+    defer std.testing.allocator.free(registry_path);
+    var found = try find(std.testing.allocator, io, registry_path);
+    defer found.deinit();
+    try std.testing.expectEqual(@as(usize, 2), found.candidates.len);
+    try std.testing.expectEqualStrings("characters/hero.json", found.candidates[0].source_path);
+    try std.testing.expectEqual(asset.Kind.rig, found.candidates[0].kind);
+    try std.testing.expectEqualStrings("characters/hero_run.json", found.candidates[1].source_path);
+    try std.testing.expectEqual(asset.Kind.rig_clip, found.candidates[1].kind);
 }
