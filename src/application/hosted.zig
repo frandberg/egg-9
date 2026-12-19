@@ -99,7 +99,7 @@ fn ErrorSetOf(comptime Function: type) type {
 /// A fake app that counts its updates and notes whether space was pressed in the last one — enough to
 /// drive `Hosted`'s control flow, which is the subject; nothing here needs a device.
 const Counter = struct {
-    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     updates: u32 = 0,
     saw_press: bool = false,
     quit_next: bool = false,
@@ -152,7 +152,7 @@ test "an app's fields hold their defaults when its onInit sets only some" {
 
 /// A fake app starting on the scene its host names: what `onInit` was handed.
 const Starting = struct {
-    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
     started_on: asset.SceneHandle,
     pub fn onInit(self: *Starting, _: interface.Context(declaration), start_scene: asset.SceneHandle) !void {
         self.* = .{ .started_on = start_scene };

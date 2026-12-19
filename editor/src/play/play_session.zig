@@ -12,6 +12,11 @@
 //! rule for clearing its edges, which `Hosted.idle` applies while the game is held. A step is one
 //! `tick` while paused.
 //!
+//! **The game's audio is a bus of the editor's mixer** (`GameBus`), made when play starts and lent as a
+//! view rooted at it: paused while the game is, a step leaving it paused, and destroyed when play stops,
+//! after the game's `onDeinit`, taking every voice and bus the game left behind. The game's listener is
+//! that bus's, so the editor's own sounds keep the editor's.
+//!
 //! **Through the game's `GameApi`**, as a loaded game library is played (`application.library`): its
 //! canvases, device and step known at run time and checked when play starts. Its tests play a fake game
 //! through the same api (`Library(Fake)`) with no library: a real game makes a renderer, which needs a
@@ -34,10 +39,14 @@ const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
 /// A game played by a host that declares `host` — the editor's own declaration — through the game's
 /// `GameApi` (`application.library`): its canvases, its device and its step known at run time, so one
 /// editor plays whatever game it has loaded. What the game declares is checked when play starts.
-/// What `start` refuses: a step not the host's, a device or a canvas the host cannot lend, a start
-/// scene the registry lacks, what the scene's save refuses, a game that fails to start, and out of
-/// memory.
-pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsGpu, GameNeedsCanvas, SceneUnregistered, GameFailed, TagEmpty, InvalidUtf8, FloatNotFinite };
+/// What `start` refuses: a step not the host's, a device, audio or a canvas the host cannot lend, a
+/// start scene the registry lacks, what the scene's save refuses, a game that fails to start, a mixer
+/// with no room for the game's bus — every bus taken, or its queue full — and out of memory.
+pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsGpu, GameNeedsAudio, GameNeedsCanvas, SceneUnregistered, GameFailed, TagEmpty, InvalidUtf8, FloatNotFinite, BusCapacityExceeded, CommandQueueFull };
+
+/// What pausing or resuming a game with audio fails with: its mixer's queue full, or out of memory,
+/// the game left as it was.
+pub const PauseError = std.mem.Allocator.Error || error{CommandQueueFull};
 
 pub fn PlaySession(comptime host: application.Declaration) type {
     return struct {
@@ -65,6 +74,21 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             /// The game's allocator: what it allocates is the session's, counted and freed when play
             /// stops, whatever the game forgot.
             heap: engine.utils.TrackingAllocator,
+            /// Where the game's audio plays, for a game declaring it.
+            audio: ?GameBus = null,
+        };
+
+        /// A bus of the host's mixer, made for one play: the game is lent its view (`view`), so all
+        /// it makes and plays is under it, paused with the game and destroyed with its play.
+        pub const GameBus = struct {
+            /// The host's audio, which made the bus and destroys it.
+            host: engine.Audio,
+            bus: engine.Audio.Bus.Handle,
+
+            /// What the game is lent: the host's mixer rooted at the bus.
+            pub fn view(self: GameBus) engine.Audio {
+                return self.host.viewAt(self.bus);
+            }
         };
 
         /// An error's name, cut at the capacity: names are identifiers, so the cut is a byte boundary.
@@ -88,6 +112,9 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         failure: ?Failure = null,
         /// What the last play's game left allocated when it stopped — freed with it, and logged.
         leaked: engine.utils.TrackingAllocator.Count = .{},
+        /// A play's bus its mixer had no room to destroy when the play ended, destroyed by
+        /// `destroyKeptBus`: until it is, what the game left playing goes on.
+        kept_bus: ?GameBus = null,
         /// The captures the game asked for (`application.Request.capture`), the editor's copies of their
         /// paths, in the editor's memory (`Playing.heap.backing`): its first canvas as the next frame it
         /// draws leaves it, written once read back. Only while it plays.
@@ -135,6 +162,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             // known only at run time.
             if (api.time_step.toNanoseconds() != host.time_step.toNanoseconds()) return error.TimeStepMismatch;
             if (api.gpu and !host.gpu) return error.GameNeedsGpu;
+            if (api.audio and !host.audio) return error.GameNeedsAudio;
             if (api.canvases.len > 0 and (host.canvases.len == 0 or primary == null)) return error.GameNeedsCanvas;
             if (api.start_scene and scene == null) return error.SceneUnregistered;
 
@@ -150,6 +178,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             self.current = .{ .api = api, .memory = memory, .served = .init(ctx.allocator, assets, scene, try out.toOwnedSlice()), .primary = primary, .heap = .init(ctx.allocator, ctx.io) };
             const current = &self.current.?;
             errdefer {
+                if (current.audio) |audio| self.destroyBus(audio);
                 releaseCanvases(ctx.allocator, current);
                 current.served.deinit();
                 current.heap.deinit();
@@ -169,12 +198,22 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 try current.canvases.append(ctx.allocator, .{ .name = name, .canvas = shown.asCanvas() });
             }
 
+            if (comptime host.audio) if (api.audio) {
+                const bus = ctx.audio().createBus(.{}) catch |err| switch (err) {
+                    error.OutOfMemory, error.BusCapacityExceeded, error.CommandQueueFull => |e| return e,
+                    // A bus under the host's root, which the host keeps: no handle is refused.
+                    else => unreachable,
+                };
+                current.audio = .{ .host = ctx.audio(), .bus = bus };
+            };
+
             const lent: application.library.Lent = .{
                 .allocator = current.heap.allocator(),
                 .assets = current.served.assets(),
                 .environ = ctx.environ,
                 .args = ctx.args,
                 .device = if (comptime host.gpu) ctx.gpu() else null,
+                .audio = if (current.audio) |audio| audio.view() else null,
                 .clipboard = if (comptime host.canvases.len > 0) ctx.clipboard() else null,
                 .canvases = current.canvases.items,
                 .start_scene = scene,
@@ -191,7 +230,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// memory, heap, canvases and input kept: the game's `onReload` runs once. Refused, the game
         /// untouched, as `error.LayoutChanged` when the rebuilt code lays its state out differently
         /// (`GameApi.state_layout`), and as `error.DeclarationChanged` when it declares other canvases,
-        /// another step or the device differently from what play lent it. A reload the game fails is
+        /// another step, or the device or audio differently from what play lent it. A reload the game fails is
         /// `error.GameFailed`, its error's name in `failure`, the game then on `api`'s code.
         pub fn swap(self: *Self, api: *const GameApi) error{ LayoutChanged, DeclarationChanged, GameFailed }!void {
             const current = if (self.current) |*current| current else return;
@@ -205,7 +244,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         }
 
         fn declaresTheSame(a: *const GameApi, b: *const GameApi) bool {
-            if (a.gpu != b.gpu or a.time_step.toNanoseconds() != b.time_step.toNanoseconds()) return false;
+            if (a.gpu != b.gpu or a.audio != b.audio or a.time_step.toNanoseconds() != b.time_step.toNanoseconds()) return false;
             if (a.canvases.len != b.canvases.len) return false;
             for (a.canvases, b.canvases) |x, y| if (!std.mem.eql(u8, x, y)) return false;
             return true;
@@ -213,8 +252,9 @@ pub fn PlaySession(comptime host: application.Declaration) type {
 
         /// Drop the game and everything it built. Ownership is explicit, so there is nothing to reset by
         /// hand: the authored scene was never the game's, and the assets it loaded are counted, so the
-        /// editor's own outlive it. Its canvases go after it, since it drew into them. What the game
-        /// left allocated is counted into `leaked`, logged, and freed.
+        /// editor's own outlive it. Its canvases go after it, since it drew into them, and its bus,
+        /// with every voice and bus the game left under it. What the game left allocated is counted
+        /// into `leaked`, logged, and freed.
         pub fn stop(self: *Self, allocator: std.mem.Allocator) void {
             const current = if (self.current) |*current| current else return;
             self.captures.drop(current.heap.backing, "play stopped first");
@@ -224,6 +264,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             if (self.capture_readback) |readback| readback.gpu.destroyBuffer(readback.buffer);
             self.capture_readback = null;
             current.api.stop(current.memory.ptr);
+            if (current.audio) |audio| self.destroyBus(audio);
             self.leaked = current.heap.count();
 
             if (self.leaked.allocations > 0) log.warn("the game left {d} allocations ({d} bytes) unfreed when it stopped; freed with its play", .{ self.leaked.allocations, self.leaked.bytes });
@@ -234,6 +275,32 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             self.current = null;
             self.paused = false;
             self.stepping = false;
+        }
+
+        /// Destroy the bus a play ended with and its mixer had no room to destroy then (`kept_bus`),
+        /// if there is one, or keep it for the next call. Once an update, between frames, whether a
+        /// game plays or not.
+        pub fn destroyKeptBus(self: *Self) void {
+            const kept = self.kept_bus orelse return;
+            self.kept_bus = null;
+            self.destroyBus(kept);
+        }
+
+        /// `audio`'s bus destroyed, or, when its mixer's queue has no room or its memory runs out, kept
+        /// in `kept_bus` for `destroyKeptBus` to try again. One is kept: a second while one is still
+        /// kept — the queue full across two plays' ends, which only an output that stopped calling
+        /// leaves it — takes its place, the first left in the mixer.
+        fn destroyBus(self: *Self, audio: GameBus) void {
+            audio.host.destroyBus(audio.bus) catch |err| switch (err) {
+                error.CommandQueueFull, error.OutOfMemory => {
+                    if (self.kept_bus != null) {
+                        log.warn("a game's bus is left in the mixer for good: it has had no room to destroy it ({t})", .{err});
+                    } else log.warn("the game's bus plays on until its mixer has room to destroy it ({t})", .{err});
+                    self.kept_bus = audio;
+                },
+                // A bus the session made under the host's root and destroys once.
+                else => unreachable,
+            };
         }
 
         fn releaseCanvases(allocator: std.mem.Allocator, current: *Playing) void {
@@ -369,13 +436,20 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             self.captures.write(current.heap.backing, io, texels, copied.size, copied.format);
         }
 
-        pub fn togglePause(self: *Self) void {
-            if (self.current == null) return;
+        /// Hold the game still, or let it go on: its audio's bus paused or resumed with it.
+        pub fn togglePause(self: *Self) PauseError!void {
+            const current = if (self.current) |*current| current else return;
+            if (current.audio) |audio| audio.host.setBusPaused(audio.bus, !self.paused) catch |err| switch (err) {
+                error.OutOfMemory, error.CommandQueueFull => |e| return e,
+                // The play's own bus, live while it plays: no handle is refused.
+                else => unreachable,
+            };
             self.paused = !self.paused;
             self.stepping = false;
         }
 
-        /// Update once more while paused; nothing while running.
+        /// Update once more while paused; nothing while running. Its audio stays paused: a step is one
+        /// update, a few milliseconds, which a sound resumed for would only click through.
         pub fn step(self: *Self) void {
             if (self.paused) self.stepping = true;
         }
@@ -393,7 +467,7 @@ var counter_updates: u32 = 0;
 /// is harmless here, as for `application.check`. It declares no canvases and takes no device, and is
 /// played through its api as a loaded game is (`application.library.Library`), with no library.
 const Counter = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     pub fn onInit(_: *Counter, _: application.Context(declaration)) !void {
         counter_updates = 0;
     }
@@ -406,7 +480,7 @@ const Counter = struct {
 
 /// The host a test plays `Counter` from: headless, as `Counter` is, so it lends no device and no
 /// clipboard.
-const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 const TestSession = PlaySession(test_host);
 
 fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostContext {
@@ -417,6 +491,7 @@ fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostCont
         .environ = environ,
         .args = &.{},
         .device = null,
+        .mixer = null,
         .system_clipboard = null,
         .canvases = .initUndefined(),
     });
@@ -435,7 +510,7 @@ test "paused, the game does not update; a step updates it exactly once" {
     defer session.stop(std.testing.allocator);
 
     _ = try session.tick(step_time);
-    session.togglePause();
+    try session.togglePause();
     _ = try session.tick(step_time);
     _ = try session.tick(step_time);
     try std.testing.expectEqual(@as(u32, 1), counter_updates);
@@ -462,7 +537,7 @@ test "a scene that cannot be saved does not play, and says where" {
 
 test "a game stepped at another rate than its host is refused" {
     const Slow = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(30), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(30), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
@@ -480,7 +555,7 @@ test "a game stepped at another rate than its host is refused" {
 
 test "a game needing what its host cannot lend, or failing to start, is refused by name" {
     const Drawing = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = true, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
@@ -488,7 +563,15 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
         }
     };
     const Windowed = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+            return .none;
+        }
+    };
+    const Sounding = struct {
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = true, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
@@ -496,7 +579,7 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
         }
     };
     const Failing = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {
             return error.LevelMissing;
         }
@@ -511,8 +594,9 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    // The test host is headless: no device, no canvas.
+    // The test host is headless: no device, no audio, no canvas.
     try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsAudio, session.start(testHostContext(&environ), application.library.Library(Sounding, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
@@ -524,7 +608,7 @@ var started_on: ?engine.asset.SceneHandle = null;
 
 /// A fake game starting on the scene its host names.
 const Starting = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
     pub fn onInit(_: *Starting, _: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
         started_on = start_scene;
     }
@@ -566,7 +650,7 @@ test "a game's failure is the session's own copy, whatever happens to the librar
 
 test "what a game leaves allocated is counted when it stops, and freed with its play" {
     const Leaky = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), ctx: application.Context(declaration)) !void {
             _ = try ctx.allocator.alloc(u8, 40);
             _ = try ctx.allocator.create(u64);
@@ -599,7 +683,7 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
 /// the session keeps must be its own copy, since the game writes over its buffer at its next step.
 fn Capturing(comptime canvases: []const @EnumLiteral()) type {
     return struct {
-        pub const declaration: application.Declaration = .{ .canvases = canvases, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = canvases, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         steps: u32,
         path: [32]u8,
         pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
@@ -614,7 +698,7 @@ fn Capturing(comptime canvases: []const @EnumLiteral()) type {
 }
 
 /// A host lending one canvas and no device, as `test_host` lends nothing.
-const canvas_host: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+const canvas_host: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 
 // The game's capture reaches the editor as a request, as `.quit` does; the session keeps the path as
 // its own copy, which the game's next step writing over its buffer does not touch, and a play stopped
@@ -634,6 +718,7 @@ test "a capture the game asks for is the session's own copy, kept for its first 
         .environ = &environ,
         .args = &.{},
         .device = null,
+        .mixer = null,
         .system_clipboard = .{ .ctx = undefined, .vtab = undefined },
         .canvases = .initUndefined(),
     });
@@ -723,7 +808,7 @@ const SwapGrown = struct {
     }
 };
 const SwapDrawing = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     count: u32,
     pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
         self.* = .{ .count = 0 };
@@ -788,4 +873,146 @@ test "a game starts on a 3D scene being edited, served its save" {
     const served = session.current.?.served.bytes;
     try std.testing.expect(std.mem.indexOf(u8, served, "\"egg9.scene3d\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, served, "\"orb\"") != null);
+}
+
+/// A host that declares audio, as the editor does, lending a game a bus of a real mixer with no output:
+/// the test renders the mixer itself, as an output's audio thread would. The mixer is imported inside
+/// each test, the only code its module names it in (`editor/build.zig`'s test root).
+const audio_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = true, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+const AudioSession = PlaySession(audio_host);
+
+fn testAudioHostContext(environ: *const std.process.Environ.Map, mixer: engine.Audio) AudioSession.HostContext {
+    return .init(.{
+        .allocator = std.testing.allocator,
+        .io = std.testing.io,
+        .assets = undefined,
+        .environ = environ,
+        .args = &.{},
+        .device = null,
+        .mixer = mixer,
+        .system_clipboard = null,
+        .canvases = .initUndefined(),
+    });
+}
+
+/// What the last `Noisy` was lent and made: test-only globals, as `counter_updates` is.
+var noisy_root: ?engine.Audio.Bus.Handle = null;
+var noisy_bus: ?engine.Audio.Bus.Handle = null;
+var noisy_voice: ?engine.Audio.Voice.Handle = null;
+
+/// A fake game playing a loud, endless sound into a bus of its own, all of which it forgets when it
+/// stops: the sound is left to the mixer, so what ends the voice is the game's bus destroyed, not the
+/// sound — destroying a sound stops its voices.
+const Noisy = struct {
+    pub const declaration = audio_host;
+    pub fn onInit(_: *@This(), ctx: application.Context(declaration)) !void {
+        const audio = ctx.audio();
+        const samples: [64]i16 = @splat(std.math.maxInt(i16));
+        const sound = try audio.createSound(.{ .channels = 1, .rate = 48_000, .samples = &samples });
+        const bus = try audio.createBus(.{});
+        noisy_root = audio.master();
+        noisy_bus = bus;
+        noisy_voice = try audio.play(.{ .sound = sound, .bus = bus, .looping = true });
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+        return .none;
+    }
+};
+
+/// The largest magnitude in two blocks `mixer` — a `*Mixer` — renders: the second block's alone, past
+/// any ramp the first ends.
+fn renderLoudness(mixer: anytype) f32 {
+    var out: [2 * 2 * 128]f32 = undefined;
+    mixer.render(&out);
+    var loudest: f32 = 0;
+    for (out[out.len / 2 ..]) |sample| loudest = @max(loudest, @abs(sample));
+    return loudest;
+}
+
+test "a game's audio is a bus of the host's mixer: paused with it, left paused by a step, and taken whole when it stops" {
+    const Mixer = @import("mixer").Mixer;
+    var mixer: Mixer = try .init(std.testing.allocator, .{});
+    defer mixer.deinit();
+    var authored = AudioSession.Scene2D.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: AudioSession = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
+    const host = mixer.audio();
+    try session.start(testAudioHostContext(&environ, mixer.audio()), application.library.Library(Noisy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
+    var stopped = false;
+    defer if (!stopped) session.stop(std.testing.allocator);
+
+    // The game is rooted at a bus of its own under the host's root, not at the host's root.
+    const root = noisy_root.?;
+    try std.testing.expect(!root.eql(host.master()));
+    try std.testing.expect(root.eql(session.current.?.audio.?.bus));
+    try std.testing.expect(renderLoudness(&mixer) > 0.5);
+
+    try session.togglePause();
+    try std.testing.expectEqual(@as(f32, 0), renderLoudness(&mixer));
+    session.step();
+    _ = try session.tick(step_time);
+    try std.testing.expectEqual(@as(f32, 0), renderLoudness(&mixer));
+    try session.togglePause();
+    try std.testing.expect(renderLoudness(&mixer) > 0.5);
+
+    session.stop(std.testing.allocator);
+    stopped = true;
+    // The game's bus, the bus it made under it and the voice it left playing are gone with the play.
+    try std.testing.expect(!host.isPlaying(noisy_voice.?));
+    try std.testing.expectError(error.BusNotFound, host.setBusVolume(root, 1, .zero));
+    try std.testing.expectError(error.BusNotFound, host.setBusVolume(noisy_bus.?, 1, .zero));
+    try std.testing.expectEqual(@as(f32, 0), renderLoudness(&mixer));
+    mixer.pump();
+    // The sound the game forgot is the mixer's until it goes, freed by `mixer.deinit`.
+}
+
+/// A fake game making a bus of its own, and nothing else.
+const Busy = struct {
+    pub const declaration = audio_host;
+    pub fn onInit(_: *@This(), ctx: application.Context(declaration)) !void {
+        noisy_root = ctx.audio().master();
+        noisy_bus = try ctx.audio().createBus(.{});
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+        return .none;
+    }
+};
+
+test "a game's bus its mixer has no room to pause stays as it was, and one it has no room to destroy goes once there is room" {
+    const Mixer = @import("mixer").Mixer;
+    // Room for two commands: the game's bus, and the bus the game makes under it.
+    var mixer: Mixer = try .init(std.testing.allocator, .{ .command_capacity = 2 });
+    defer mixer.deinit();
+    var authored = AudioSession.Scene2D.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: AudioSession = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
+    const host = mixer.audio();
+    try session.start(testAudioHostContext(&environ, mixer.audio()), application.library.Library(Busy, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, AudioSession.Scene2D, &authored, null, &diagnostics);
+
+    try std.testing.expectError(error.CommandQueueFull, session.togglePause());
+    try std.testing.expect(!session.paused);
+    {
+        // A bus kept is a warning.
+        const log_level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = log_level;
+        session.stop(std.testing.allocator);
+    }
+    const root = noisy_root.?;
+    _ = renderLoudness(&mixer);
+    // Kept: still there, until a call finds room.
+    try host.setBusVolume(root, 1, .zero);
+    _ = renderLoudness(&mixer);
+    session.destroyKeptBus();
+    try std.testing.expectError(error.BusNotFound, host.setBusVolume(root, 1, .zero));
+    try std.testing.expectError(error.BusNotFound, host.setBusVolume(noisy_bus.?, 1, .zero));
+    try std.testing.expectEqual(null, session.kept_bus);
 }

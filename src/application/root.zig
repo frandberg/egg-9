@@ -11,6 +11,7 @@
 //! pub const declaration: application.Declaration = .{
 //!     .canvases = &.{.main},
 //!     .gpu = true,
+//!     .audio = false,
 //!     .time_step = application.hertz(60),
 //!     .on_close = .quit,
 //!     .reload_assets = false,
@@ -47,8 +48,8 @@ const checks = @import("check.zig");
 /// What a program declares to the runtime: the app it runs, its platform, its windows and the scene it
 /// starts on.
 pub const Desc = interface.Desc;
-/// What an app declares about itself: its canvases, the device, its step, what closing means, whether
-/// it reloads assets and whether it starts on a scene.
+/// What an app declares about itself: its canvases, the device, audio, its step, what closing means,
+/// whether it reloads assets and whether it starts on a scene.
 pub const Declaration = interface.Declaration;
 /// `onInit`'s third parameter, the scene an app starts on: `asset.SceneHandle`, or `void` for an app
 /// declaring no start scene.

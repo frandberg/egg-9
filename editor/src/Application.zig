@@ -69,6 +69,8 @@ const Application = @This();
 pub const declaration: application.Declaration = .{
     .canvases = &.{.main},
     .gpu = true,
+    // The editor makes no sound of its own: its audio is what the game it plays is lent a bus of.
+    .audio = true,
     .time_step = application.hertz(60),
     .on_close = .ask,
     // A build from the editor reinstalls the game's assets, which the editor serves; what it
@@ -799,6 +801,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     // Here, between frames, because a frame draws into the target it took: see `applyResize`.
     self.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     self.play.applyResizes();
+    self.play.destroyKeptBus();
     if (self.play.pending) |transition| {
         self.play.pending = null;
         switch (transition) {

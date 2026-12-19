@@ -1,8 +1,8 @@
 # src/application/
 
 Module `application`: the contract between an app and whatever runs it. **What an app declares**:
-a `Declaration`, on its own type — its canvases, whether it takes the device, its step, what closing
-means, whether it reloads assets, whether it starts on a scene. **What it is handed**:
+a `Declaration`, on its own type — its canvases, whether it takes the device and audio, its step, what
+closing means, whether it reloads assets, whether it starts on a scene. **What it is handed**:
 `Context(declaration)`, and the scene it starts on. **What it may ask**: `Request`. **How something runs
 one**: `Hosted(App)`. The runtime is one host; the editor, playing its game, is another. **What a
 program declares to the runtime**: a `Desc` — the app, the platform it runs on, the window each
@@ -10,8 +10,8 @@ canvas becomes, and the scene it starts on. How to write an app is `root.zig`'s 
 shaped as it is.
 
 The root `CLAUDE.md` holds the layering diagram and the project-wide principles. `src/core/CLAUDE.md`
-holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `WindowSystem.Canvas`,
-`Clipboard`); `src/runtime/CLAUDE.md` holds the run loop that drives the contract.
+holds the interfaces the context hands out (`Gpu.Context`, `Audio`, `Assets`, `Input`,
+`WindowSystem.Canvas`, `Clipboard`); `src/runtime/CLAUDE.md` holds the run loop that drives the contract.
 
 ## Its own module
 
@@ -56,6 +56,13 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   because `fromSeconds(1 / 60)` is `0` — both operands are comptime integers — and a zero step hands
   `onUpdate` a zero delta and leaves the loop unlimited. `on_close = .ask` hands `window_quit` to
   `onEvent` and quits only when `onUpdate` returns `.quit` — the editor's unsaved-changes guard.
+- **`audio`: whether the app is handed a view of its host's mixer** (`ctx.audio()`, a `core.Audio`).
+  Declared, as the device is, because a host provides it at a cost: the runtime makes a mixer and opens
+  the platform's output only for an app saying `true`, and an app making no sound says `false` and
+  costs nothing. **What it is handed is a view rooted at a bus the host keeps** (`Audio.viewAt`): the
+  runtime's mixer's root, or a bus a host hosting the app makes for it, which it can pause and destroy
+  whole, taking every voice and bus the app forgot. Buses are the app's to make at run
+  time, under that root; none is declared.
 - **`reload_assets` is opt-in, and written out like every field**, because the obvious default is
   wrong for most games: one that builds its quads from an atlas once, at load — the platformer — would
   draw destroyed textures after a reload. The runtime's side is `src/runtime/CLAUDE.md`; what an
@@ -117,7 +124,9 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   mistake fails at the host, not as a panic in the app at its first `ctx.gpu()`. The runtime and the
   editor's play both build through it.
 - **One shape for every app; the declaration decides which calls compile** (`ctx.gpu()`,
-  `ctx.clipboard()`, `ctx.canvas(.map)` — each a compile error at the call when not declared).
+  `ctx.audio()`, `ctx.clipboard()`, `ctx.canvas(.map)` — each a compile error at the call when not
+  declared). The field `audio()` reads is `mixer`, since a field and a method of one struct cannot
+  share a name, as `gpu()` reads `device`.
   - **Not fields that turn `void` when not declared**: the type of `ctx.gpu` would then depend on a
     line elsewhere, which is too implicit.
   - **Not one opaque context.** A call through a vtable cannot tell which app it is in, so it can only
@@ -221,8 +230,9 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   exported game is compiled into the runtime. A game is written the same either way.
 - **The comptime contract stays inside the library.** A game is generic over its declaration —
   `Context(Game.declaration)`, `Hosted(Game)` — which a host loading any game cannot name. So
-  `GameApi` carries the declaration's facts at run time — `start_scene` among them, the scene lent
-  with the rest (`Lent.start_scene`, refused as `MissingStartScene` when absent) — the game's size and alignment for the host
+  `GameApi` carries the declaration's facts at run time — `audio` and `start_scene` among them, the
+  view and the scene lent with the rest (`Lent.audio`, `Lent.start_scene`, refused as `MissingAudio`
+  and `MissingStartScene` when absent, as the device is as `MissingDevice`) — the game's size and alignment for the host
   to allocate it (through the allocator's raw calls, since the alignment is a run-time value), and
   `Hosted`'s calls taking it as an opaque pointer, so a game played from a library runs exactly as one
   compiled in. The library builds the context from what the host lends and checks it.
@@ -264,7 +274,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   runtime never reloads. A layout the same but meaning something else — a field reused for another
   purpose — is not detected; a host offers a restart for that.
 - Its tests run fake games: started in host memory, stepped, a request and an error carried back (the
-  error as its name), a capture's path crossing as the game's own memory, and a start refused, by name, when the host lends no canvas the game declared or
-  no scene it starts on, and started on the one lent;
+  error as its name), a capture's path crossing as the game's own memory, and a start refused, by
+  name, when the host lends no canvas the game declared, no audio it declared or no scene it starts on,
+  and started on the view and the scene lent;
   two builds of one state, the second carrying on from the first's count and reloaded once, and a
   third, a field grown, of another layout.

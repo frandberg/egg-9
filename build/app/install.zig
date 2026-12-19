@@ -1,7 +1,7 @@
 //! Installing an app: the executable and its assets, plainly or packaged (a macOS `.app` bundle with
 //! its Info.plist). Imports only `std`,
-//! `assets.zig` and the GPU backends' names (`src/config/gpu.zig`, pure `std`) — never `App.zig`, which
-//! imports this.
+//! `assets.zig` and the platform's names (`src/config/gpu.zig`, `window_system.zig` and `audio.zig`,
+//! pure `std`) — never `App.zig`, which imports this.
 
 const std = @import("std");
 const assets = @import("../assets/assets.zig");
@@ -33,6 +33,8 @@ pub const MacOSInfoPlist = union(enum) {
 pub const GpuApi = @import("../../src/config/gpu.zig").GpuApi;
 /// The window systems an app can be built on, as the runtime names them.
 pub const WindowSystemApi = @import("../../src/config/window_system.zig").WindowSystemApi;
+/// The audio outputs an app can be built on, as the runtime names them.
+pub const AudioApi = @import("../../src/config/audio.zig").AudioApi;
 
 /// `default` is a development install: the executable and its manifest, which names the artifacts
 /// where they sit in the build cache. `portable` packages the app with its artifacts, to run anywhere
@@ -55,6 +57,7 @@ pub const InstallInfo = struct {
     helpers: []const *std.Build.Step.Compile = &.{},
     gpu: GpuApi,
     window_system: WindowSystemApi,
+    audio: AudioApi,
     macos_info_plist: ?MacOSInfoPlist,
     /// What a packaged app carries in its bundle beside its assets (`App.Options.resources`).
     resources: []const Resource = &.{},
@@ -89,7 +92,7 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 }
 
 /// The `install_options` module the runtime reads: where the assets sit relative to the executable,
-/// and the GPU backend and window system it is built on. Attached when the executable is created (`App.create`), not when it is installed: the runtime
+/// and the GPU backend, window system and audio output it is built on. Attached when the executable is created (`App.create`), not when it is installed: the runtime
 /// does not compile without it, so an exe built by any other step — a test, a consumer's own run step
 /// — must already have it.
 pub fn addInstallOptions(info: InstallInfo) void {
@@ -100,6 +103,7 @@ pub fn addInstallOptions(info: InstallInfo) void {
     install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info));
     install_options.addOption(GpuApi, "gpu", info.gpu);
     install_options.addOption(WindowSystemApi, "window_system", info.window_system);
+    install_options.addOption(AudioApi, "audio", info.audio);
     info.exe.root_module.addOptions("install_options", install_options);
 }
 

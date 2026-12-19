@@ -76,7 +76,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `application` for those.
 - **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules an app
   uses — `math` and `utils` forwarded whole, `asset` curated to what an app reads; `core`'s vocabulary
-  by its own namespaces (`Gpu`, `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`,
+  by its own namespaces (`Gpu`, `Audio`, `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`,
   `boundary`); and one entry per system. Nothing sits flat beside the namespace that holds it — a
   color is `math.Color`, a frame `rendering.Frame`, an atlas `Assets.Atlas`, a live-entity map
   `utils.SlotMap`, a per-second rate `utils.time.seconds` — so an app imports `egg-9` alone and finds

@@ -6,6 +6,7 @@ const asset = @import("asset");
 
 const WindowSystem = core.WindowSystem;
 const Gpu = core.Gpu;
+const Audio = core.Audio;
 const Assets = core.Assets;
 const paths = @import("paths.zig");
 
@@ -103,6 +104,9 @@ pub const Declaration = struct {
     /// Whether the app is handed the device (`Context.gpu`). An app drawing anything is; a headless one
     /// says `false`, and needs no GPU of the program's platform.
     gpu: bool,
+    /// Whether the app is handed audio (`Context.audio`): a view of its host's mixer, to play sounds
+    /// in. An app making no sound says `false`, and its host opens no output for it.
+    audio: bool,
     /// How long one `onUpdate` step is, and the `time_step` each one is handed; the runtime runs one
     /// step per `time_step`. Write it as `application.hertz(60)`.
     time_step: std.Io.Duration,
@@ -135,7 +139,7 @@ pub fn hertz(comptime rate: u32) std.Io.Duration {
 /// `App`'s declaration. A sentence rather than Zig's own error when it has none: every type here is
 /// made from it, so a missing one would otherwise fail inside the first of them.
 pub fn declarationOf(comptime App: type) Declaration {
-    if (!@hasDecl(App, "declaration")) @compileError("application: " ++ @typeName(App) ++ " must declare `pub const declaration: application.Declaration` — its canvases, whether it takes the GPU, its step, what closing means, whether it reloads assets and whether it starts on a scene");
+    if (!@hasDecl(App, "declaration")) @compileError("application: " ++ @typeName(App) ++ " must declare `pub const declaration: application.Declaration` — its canvases, whether it takes the GPU and audio, its step, what closing means, whether it reloads assets and whether it starts on a scene");
     return App.declaration;
 }
 
@@ -155,13 +159,13 @@ pub fn CanvasName(comptime declaration: Declaration) type {
     return @Enum(u8, .exhaustive, &names, &values);
 }
 
-/// What an app is handed in `onInit`: memory, I/O, the assets, and what it declared — the device, the
-/// clipboard, its canvases. A plain struct any host fills — the runtime for the app it runs, the editor
+/// What an app is handed in `onInit`: memory, I/O, the assets, and what it declared — the device,
+/// audio, the clipboard, its canvases. A plain struct any host fills — the runtime for the app it runs, the editor
 /// for the game it plays.
 ///
 /// **The declaration decides which calls compile.** `ctx.gpu()` in an app declaring `.gpu = false` is
-/// a compile error at that call, naming the declaration to change, and so are `ctx.clipboard()` with
-/// no canvas and `ctx.canvas(.map)` with no `.map`. The type depends on the declaration alone — two
+/// a compile error at that call, naming the declaration to change, and so are `ctx.audio()` in one
+/// declaring `.audio = false`, `ctx.clipboard()` with no canvas and `ctx.canvas(.map)` with no `.map`. The type depends on the declaration alone — two
 /// apps declaring the same things are handed the same type — and never on the platform.
 pub fn Context(comptime declaration: Declaration) type {
     const Name = CanvasName(declaration);
@@ -177,9 +181,12 @@ pub fn Context(comptime declaration: Declaration) type {
         /// The command line the program was started with, after the executable's own name: what its
         /// host was started with. Empty where there was none.
         args: []const [:0]const u8,
-        /// What the host provides of what was declared, read through `gpu`, `clipboard` and `canvas`.
-        /// The device when the app declared it.
+        /// What the host provides of what was declared, read through `gpu`, `audio`, `clipboard` and
+        /// `canvas`. The device when the app declared it.
         device: ?Gpu.Context,
+        /// A view of the host's mixer when the app declared audio: rooted at a bus the host keeps,
+        /// whatever the app makes and plays under it.
+        mixer: ?Audio,
         /// The clipboard, which there is only where there is a canvas: the system's where the host runs on
         /// a window system, the host's own where it runs on none (a run with no window).
         system_clipboard: ?WindowSystem.Clipboard,
@@ -187,11 +194,12 @@ pub fn Context(comptime declaration: Declaration) type {
         canvases: std.enums.EnumArray(Name, WindowSystem.Canvas),
 
         /// A context of what a host provides, checked against the declaration: a device where the app
-        /// declared one, and a clipboard where it declared a canvas. How every host builds one, so a
+        /// declared one, a mixer where it declared audio, and a clipboard where it declared a canvas. How every host builds one, so a
         /// host that forgot either fails here, at the host, rather than in the app at its first
         /// `ctx.gpu()`.
         pub fn init(provided: Self) Self {
             if (comptime declaration.gpu) std.debug.assert(provided.device != null);
+            if (comptime declaration.audio) std.debug.assert(provided.mixer != null);
             if (comptime has_canvases) std.debug.assert(provided.system_clipboard != null);
             return provided;
         }
@@ -200,6 +208,13 @@ pub fn Context(comptime declaration: Declaration) type {
         pub fn gpu(self: Self) Gpu.Context {
             if (comptime !declaration.gpu) @compileError("application: this app declares `.gpu = false`, so it is handed no device; declare `.gpu = true` to use one");
             return self.device.?;
+        }
+
+        /// Audio: sounds, voices, buses and the listener, as a view of the host's mixer rooted at a bus
+        /// the host keeps (`Audio.master`). A compile error in an app declaring `.audio = false`.
+        pub fn audio(self: Self) Audio {
+            if (comptime !declaration.audio) @compileError("application: this app declares `.audio = false`, so it is handed no audio; declare `.audio = true` to play sounds");
+            return self.mixer.?;
         }
 
         /// The clipboard: the system's, or the host's own where it has no window system. A compile error
@@ -240,6 +255,7 @@ pub fn Context(comptime declaration: Declaration) type {
 const two_canvases: Declaration = .{
     .canvases = &.{ .main, .map },
     .gpu = false,
+    .audio = false,
     .time_step = hertz(60),
     .on_close = .quit,
     .reload_assets = false,

@@ -12,6 +12,7 @@ const std = @import("std");
 const math = @import("math");
 const utils = @import("utils");
 const core = @import("core");
+const config = @import("config");
 const command = @import("command.zig");
 const Graph = @import("Graph.zig");
 const Ring = @import("ring.zig").Ring;
@@ -33,18 +34,6 @@ const Mixer = @This();
 pub const rate = Graph.rate;
 /// Left and right, interleaved in what `render` writes.
 pub const channels = Graph.channels;
-
-/// How much a mixer holds, all of it allocated when it is made.
-pub const Options = struct {
-    /// The most voices playing at once; one more is `error.VoiceCapacityExceeded`.
-    max_voices: u32 = 128,
-    /// The most buses, the root among them; one more is `error.BusCapacityExceeded`.
-    max_buses: BusIndex = 64,
-    /// The most calls queued between two of the audio thread's blocks, rounded up to a power of two;
-    /// one more is `error.CommandQueueFull`. A block is a few milliseconds, so this is a frame's calls
-    /// several times over.
-    command_capacity: u32 = 1024,
-};
 
 allocator: std.mem.Allocator,
 /// The audio thread's; the app's thread touches it only before `render` is first called and after it
@@ -85,9 +74,9 @@ const BusEntry = struct {
     parent: BusIndex = Graph.root_bus,
 };
 
-/// A mixer holding `options`' voices, buses and queues, its root bus made, on the calling thread —
-/// the thread every call is to be made on.
-pub fn init(allocator: std.mem.Allocator, options: Options) std.mem.Allocator.Error!Mixer {
+/// A mixer holding `options`' voices, buses and queues — a program's `Config.audio` — its root bus
+/// made, on the calling thread: the thread every call is to be made on.
+pub fn init(allocator: std.mem.Allocator, options: config.AudioConfig) std.mem.Allocator.Error!Mixer {
     std.debug.assert(options.max_buses >= 1);
     var graph: Graph = try .init(allocator, options.max_voices, options.max_buses);
     errdefer graph.deinit(allocator);

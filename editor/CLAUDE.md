@@ -17,9 +17,10 @@ the ImGui integration's rules.
 ## An app, in parts
 
 - **The editor is an app like any other** (`application`, `src/application/CLAUDE.md`). It declares
-  one canvas, `.main`, which its UI draws to, `on_close = .ask` and `reload_assets`; its program
+  one canvas, `.main`, which its UI draws to, the device, audio — which it makes no sound with of its
+  own, and lends the game it plays a bus of — `on_close = .ask` and `reload_assets`; its program
   (`root.zig`) makes that canvas a 1280×800 window, "egg-9 Editor", and the runtime makes the
-  window and its surface. It plays its game the way the runtime runs one — as an app it hosts
+  window and its surface, and its mixer and output. It plays its game the way the runtime runs one — as an app it hosts
   (`play/`, below). It owns one `Renderer2D` of its own, which draws the edit view into the viewport's
   target.
 - **The editor is parts that own their state.** `Application.zig` is the composition and the four
@@ -244,7 +245,7 @@ editor.
 once a second of the steps' time (`Application.watchGame`, `GameLibraries.loadRebuilt`) and loads the rebuilt one before the running one goes, so one
 that cannot be loaded leaves the game as it was. Each build is tried once, so a refused one is not
 retried every second. **While the game plays, its code is swapped under its state** when the rebuilt
-library lays the state out the same and declares the same canvases, step and device
+library lays the state out the same and declares the same canvases, step, device and audio
 (`PlaySession.swap`, `application.library`'s `state_layout`): the game goes on where it was on the new
 code, its `onReload` run once, and the library it ran on is kept loaded until play stops
 (`GameLibraries.retired`), since its state may point into it. Otherwise play starts again on the new
@@ -273,7 +274,7 @@ play stopped first drops it with a warning.
   start or stop waiting for the next `onUpdate`, and what the game is lent. **Run-time, not generic
   over the game**: a game loaded as a library is known only at run time, so its canvases are names
   (panels titled "Game: <name>"), and what it declares is checked when play starts — its step must be
-  the editor's (`error.TimeStepMismatch`), its device and canvases the host's to lend. A game's failure
+  the editor's (`error.TimeStepMismatch`), its device, audio and canvases the host's to lend. A game's failure
   crosses as its error's name, copied into the session when it arrives (`failure`, shown in the status
   line): nothing the session keeps points into the game's library, which may be closed. Its tests play fake games through
   the same api with no library (`Library(Fake).entry()`). **One `?Playing` holds the game and
@@ -313,10 +314,26 @@ play stopped first drops it with a warning.
 - **Pause and step are the session's, not `Hosted`'s** — holding a game still is this host's decision,
   and the runtime never makes it. Paused, a tick calls `Hosted.idle` (edges cleared, no update); a step
   is one `tick`.
+- **The game's audio is a bus of the editor's mixer** (`PlaySession.GameBus`), made when play starts,
+  under the mixer's root, for a game declaring audio, and lent as a view rooted at it
+  (`Audio.viewAt`): everything the game makes and plays is under a bus the editor holds.
+  - **Pausing the game pauses its bus** (`setBusPaused`), so its sounds hold where they were and go
+    on from there; **a step leaves it paused** — one update, a few milliseconds, which a sound resumed
+    for would only click through. A pause the mixer has no room to queue leaves the game as it was, and
+    the status line says so.
+  - **Stop is `onDeinit`, then the bus destroyed**, taking every voice and bus the game left under it:
+    a game that forgets a looping sound is not heard after Stop. A bus the mixer has no room to destroy
+    then is kept, with a warning, and destroyed at the top of a later update (`destroyKeptBus`, every
+    `onUpdate`, playing or not) — one kept at most, since only an output that stopped calling keeps the
+    queue full across two plays' ends, and then nothing is heard.
+  - **The game's listener is its bus's** (`setListener` places the view's root's), so a placed voice
+    of the game's is heard from the game's camera, and the editor's own sounds keep the editor's.
+  - **A code reload keeps its voices**: the mixer is the editor's, not the library's, so a swap
+    (`swap`) leaves the bus and what plays under it alone.
 - **Stop is `onDeinit`.** Ownership is explicit and nothing is global, so there is no state to reset by
   hand. The assets the game loaded are counted (`src/core/CLAUDE.md`), so its atlases going do not take
   the editor's with them. The panels go after the game, which drew into them, and the scene view's
-  viewport forgets the game's cursor.
+  viewport forgets the game's cursor, and its audio's bus with what it left playing (above).
 - **Starting and stopping are applied at the top of `onUpdate`, never where they are asked for.** The
   menu is built in `onRender`, mid-recording; stopping there would destroy the game's renderer while
   the frame being recorded still uses it, since `destroy*` waits only for submitted work. `onUpdate` is

@@ -23,6 +23,7 @@ assets: AssetInfo,
 helpers: []const *std.Build.Step.Compile,
 gpu: GpuApi,
 window_system: WindowSystemApi,
+audio: AudioApi,
 macos_info_plist: ?MacOSInfoPlist,
 resources: []const Resource,
 
@@ -57,12 +58,13 @@ pub const AssetInfo = installation.AssetInfo;
 pub const Resource = installation.Resource;
 pub const GpuApi = installation.GpuApi;
 pub const WindowSystemApi = installation.WindowSystemApi;
+pub const AudioApi = installation.AudioApi;
 
-/// The GPU backend and the window system a program for `os` is built on: Metal on Cocoa on macOS. The
-/// target's alone, never an option: each platform has one of each.
-fn choosePlatform(os: std.Target.Os.Tag) struct { GpuApi, WindowSystemApi } {
+/// The GPU backend, the window system and the audio output a program for `os` is built on: Metal on
+/// Cocoa, and Core Audio, on macOS. The target's alone, never an option: each platform has one of each.
+fn choosePlatform(os: std.Target.Os.Tag) struct { GpuApi, WindowSystemApi, AudioApi } {
     return switch (os) {
-        .macos => .{ .metal, .cocoa },
+        .macos => .{ .metal, .cocoa, .coreaudio },
         else => std.debug.panic("egg-9 builds programs for macOS, not {t}: Windows and Linux are the vulkan-glfw branch's", .{os}),
     };
 }
@@ -85,11 +87,13 @@ pub fn create(b: *std.Build, options: Options) App {
         runtime_module.addImport(entry.key_ptr.*, entry.value_ptr.*);
     }
     runtime_module.addImport("app", options.app_module);
-    // The window system's module, the GPU backend's and the one where the two meet, alone: a module
-    // imported is a module whose libraries are linked.
-    const gpu, const window_system = choosePlatform(template.resolved_target.?.result.os.tag);
-    const platform_modules: [3][]const u8 = switch (gpu) {
-        .metal => .{ "cocoa_api", "metal_api", "metal_cocoa_integration" },
+    // The window system's module, the GPU backend's, the one where the two meet and the audio
+    // output's, alone: a module imported is a module whose libraries are linked.
+    const gpu, const window_system, const audio = choosePlatform(template.resolved_target.?.result.os.tag);
+    const platform_modules: [4][]const u8 = switch (gpu) {
+        .metal => .{ "cocoa_api", "metal_api", "metal_cocoa_integration", switch (audio) {
+            .coreaudio => "coreaudio_api",
+        } },
     };
     for (platform_modules) |name| {
         // A macOS module is absent until darwin-zig is fetched, which configuring again follows.
@@ -111,6 +115,7 @@ pub fn create(b: *std.Build, options: Options) App {
         .helpers = options.helpers,
         .gpu = gpu,
         .window_system = window_system,
+        .audio = audio,
         .macos_info_plist = options.macos_info_plist,
         .resources = options.resources,
     };
@@ -136,6 +141,7 @@ fn installInfo(self: App) installation.InstallInfo {
         .helpers = self.helpers,
         .gpu = self.gpu,
         .window_system = self.window_system,
+        .audio = self.audio,
         .macos_info_plist = self.macos_info_plist,
         .resources = self.resources,
     };

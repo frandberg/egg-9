@@ -126,8 +126,8 @@ At the root:
     input fold's edges and focus rules; an app initialized where it lives, at its fields' defaults, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
     scene its host names, the settings directory in Application Support, a game behind its library api — the description of its own components carried — started
-    in the host's memory, on the scene lent or refused without one, a capture's path crossing as the
-    game's own memory,
+    in the host's memory, on the scene and the audio lent or refused without either, a capture's path
+    crossing as the game's own memory,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches; a capture's paths copied from the app's, each written the next frame
     read back — a BGRA readback as the PNG of its pixels in RGBA order — a format with no 8-bit RGBA
@@ -199,6 +199,9 @@ At the root:
     clipboard holding its own copy and, out of memory, what it held; and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
     its directory made, none and a warning for one alone or a count that is no whole number from 1, a
     frame due every Nth presented or when the app asked, written to each, its files numbered from 1;
+    and the silent output rendering a real mixer by the time passed — a one-shot ending and its slot
+    coming back, exactly a step's frames a frame on a clock a step a frame, fractions of a frame added
+    up, a time before the latest rendering nothing and a gap past a second rendering a second;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every
@@ -227,11 +230,13 @@ At the root:
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
-    registry lacks, a capture it asks for kept as the session's own copy of its path and dropped with
-    play, one from a game drawing no canvas not kept — carrying an edit across a selection, a scene's collections — opened with it, what
+    registry lacks, its audio a bus of a real mixer paused with it, left paused by a step and taken
+    whole with what it forgot when it stops, a pause the mixer has no room for refused and a bus it has
+    no room to destroy destroyed once it has, a capture it asks for kept as the session's own copy of
+    its path and dropped with play, one from a game drawing no canvas not kept — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
-    recording their file — what the editor returns itself refused by name: a game needing a device or a canvas
+    recording their file — what the editor returns itself refused by name: a game needing a device, audio or a canvas
     its host cannot lend or failing to start, an entity lacking what drawing it needs and a screen
     entity with no screen, an entity with nothing to make a prefab of, a map or an animator the
     registry lacks, a new file where one is, a game library never built, a second program while one
@@ -639,12 +644,12 @@ math, utils                     leaf modules — no engine dependencies
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size, what writes, passes and targets may ask
-mixer                           core's audio interface in portable Zig, on core, math and utils: voices, buses, fades, pitch, placement (src/mixer/)
+mixer                           core's audio interface in portable Zig, on core, math, utils and config: voices, buses, fades, pitch, placement (src/mixer/)
 coreaudio_api                   the audio output on darwin-zig, no mixer: AudioToolbox's default output unit calling a render function (src/coreaudio/)
 cocoa_api, metal_api            concrete backend implementations of core interfaces (Metal's on gpu_parts;
                                 GLFW's and Vulkan's, and where they meet, are the vulkan-glfw branch's)
   └─ metal_cocoa_integration    where Metal and Cocoa meet: a layer on a window's view, the display link
-       └─ runtime                glues backends + core + an application into one executable; above coreaudio_api, which it does not wire yet
+       └─ runtime                glues backends + core + an application into one executable, and the mixer to coreaudio_api
 ```
 
 The engine never names `application`, and the runtime never names the engine. An app — a game, the
@@ -654,8 +659,9 @@ editor — imports both: the engine for what it builds with, the contract for wh
 **Audio is one implementation and one output.** `core.Audio` is implemented once, by the `mixer`, in
 portable Zig — only the output is per platform, `coreaudio_api` on macOS. The output knows no mixer:
 it calls a render function it is handed on the platform's audio thread (`Mixer.render`), and the
-mixer knows no output. What runs a program wires the two, as it wires a window system to a GPU
-backend — no `*_integration` module, since neither side names the other. Nothing wires them yet.
+mixer knows no output. The runtime wires the two for an app declaring audio, as it wires a window
+system to a GPU backend — no `*_integration` module, since neither side names the other
+(`src/runtime/CLAUDE.md`).
 
 ### Structure
 
@@ -766,6 +772,14 @@ immediate-mode, drawn on `renderer2d`'s screen layer and above it as the worlds 
 - **Layering is enforced by the module graph, not by convention.** What needs two modules neither may
   see sits above both (the `*_integration` modules; an app, above the engine and the contract). A test that crosses modules lives under
   `tests/`; no module's test root imports a module its own code may not.
+  - **Recorded exception: the editor's test root imports `mixer`** (`editor/build.zig`), which the
+    editor's own code never names. The play session's bus — made, paused, destroyed with what the
+    game left under it, kept when the mixer has no room — is tested on the real mixer rather than a
+    fake `core.Audio`, for the reason the GPU's interfaces are not faked (`### Testing`): a fake agrees
+    with itself, not with the mixer. A root under `tests/` cannot reach the session's state —
+    `PlaySession` is the editor's, and its tests read the play's bus and its kept bus. So
+    `@import("mixer")` is written inside those tests alone, never at a file's top level, and the
+    editor's own module still cannot name it.
 
 **Namespaces**
 
@@ -1292,13 +1306,15 @@ live`).
   queued on a lock-free ring to the audio thread and its ends collected by `pump`. Rendered headless
   by its tests. The output is `coreaudio_api` (`src/coreaudio/CLAUDE.md`): AudioToolbox's default
   output unit, taking the f32 format it is made for — the mixer's is 48 kHz stereo — and following the
-  system's device, calling a render function on Core Audio's real-time thread. Nothing wires the two yet, and no host provides audio to an app.
+  system's device, calling a render function on Core Audio's real-time thread. An app declaring audio
+  (`Declaration.audio`) is handed the mixer's `core.Audio` by the runtime, which renders it through
+  the output (`src/runtime/CLAUDE.md`).
 - **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
   run loop calling the program's frames from a display link, its input through the input method (GLFW
   is the `vulkan-glfw` branch's); the runtime drives a program as its window system does
   (`src/runtime/CLAUDE.md`).
-- **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
-  step, what closing means and whether it starts on a scene its host names; any host provides them
+- **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device,
+  audio, its step, what closing means and whether it starts on a scene its host names; any host provides them
   through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
   worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). An app asks its host to quit
@@ -1362,3 +1378,13 @@ decision changes it.
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
   under another fingerprint — which no test root has yet: a dynamic library a build step makes,
   handed to a test root of the build's (`TestRoots`).
+- **A played game's forgotten sounds stay in the editor's mixer until the editor exits.** A sound
+  belongs to no bus: Stop destroys the game's bus with every voice and bus under it, but a sound the
+  game made and never destroyed keeps its frames in the mixer, play after play. Giving a sound to the
+  view it was made through is a change to `core.Audio` and the mixer, left for step 11 of the audio
+  plan — counted sound assets, loaded through the game's served `Assets` and given back with its
+  play — which may settle it for sounds from assets; one made from frames in code would still need it.
+- **A code swap keeping the game's bus and its voices has no test.** `PlaySession.swap` names nothing
+  of the play's audio, so the bus outlives a swap by absence, and a test of it — a sounding game
+  swapped for a copy of the same layout, its voice still heard and its bus still found — pins only
+  that nothing was added. It is written with the first change that makes `swap` touch what play lent.

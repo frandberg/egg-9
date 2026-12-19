@@ -261,7 +261,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/mixer/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, math_import, utils_import },
+        .imports = &.{ core_import, math_import, utils_import, config_import },
     });
 
     // The Metal backend, Cocoa and the audio output: darwin-zig generates their bindings from the SDK
@@ -299,7 +299,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, .{ .name = "cocoa_api", .module = cocoa_api.? } },
     });
     // The audio output, on darwin-zig's AudioToolbox: the default output unit calling a render function.
-    // It names no mixer, and the mixer names no output: what runs a program wires the two (nothing yet).
+    // It names no mixer, and the mixer names no output: the runtime wires the two.
     const coreaudio_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("coreaudio_api", .{
         .root_source_file = b.path("src/coreaudio/root.zig"),
         .target = target,
@@ -307,8 +307,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{.{ .name = "darwin", .module = darwin_module }},
     }) else null;
 
-    // `asset` for the manifest/handle types and the baked formats it reads. No window system or GPU
-    // backend: `App.create` adds the ones the app is built on.
+    // `asset` for the manifest/handle types and the baked formats it reads, and the `mixer` it plays an
+    // app's audio through. No window system, GPU backend or audio output: `App.create` adds the ones
+    // the app is built on.
     //
     // A *template*, not a module anything is built from: `App.create` resolves it by name through
     // `engine_builder.modules.get("runtime")` — the path a downstream consumer has too — and clones
@@ -317,7 +318,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, math_import, asset_import, application_import, config_import },
+        .imports = &.{ core_import, math_import, asset_import, application_import, config_import, .{ .name = "mixer", .module = mixer } },
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import);
@@ -347,7 +348,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
             // the engine into the manager is `asset_set_tests`, under `tests/`.
-            .imports = &.{ core_import, asset_import, math_import, config_import, application_import },
+            .imports = &.{ core_import, asset_import, math_import, config_import, application_import, .{ .name = "mixer", .module = mixer } },
         });
 
         // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
