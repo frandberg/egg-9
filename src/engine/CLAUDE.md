@@ -1309,8 +1309,15 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   fitted to it; `Decl.shape`, remembered with the box): a hexagonal slot answers inside its hexagon,
   so neighbors in a honeycomb, whose boxes overlap, never both answer, and a box's corners outside it
   pass to what is beneath — to the game on the canvas. Without art the shape is drawn as the shape
-  that answers: a hexagon as three rectangles across its pairs of opposite edges, an ellipse as one
-  quad cut to it by the renderer (`Quad.Coverage.ellipse`); art draws it exactly.
+  that answers: an ellipse as one quad cut to it by the renderer (`Quad.Coverage.ellipse`), a hexagon
+  as three rectangles across its pairs of opposite edges — the largest regular hexagon its box holds,
+  which is the one that answers only in a box √3/2 as tall as it is wide, since a rectangle turned
+  cannot be sheared to fit another and the renderer has no coverage left for a hexagon (its texture
+  word's flag bits are spent); art draws any proportion exactly.
+- **What a press is for is the topmost box that takes the pointer** (`hovered_taker`, found as
+  `hovered_root` is): a widget answers only when it is that box, so a button inside an interactive
+  box is pressed and the box is not — a card's reroll button, not the card. Not every box under the
+  pointer answering, which would have the outer box take the press first and the button never see it.
 - **A honeycomb is a grid of cell boxes with negative gaps** (`hexGrid`): each cell half a step
   taller than a slot, holding it at its top in even columns and its bottom in odd ones, its row and
   the rows overlapping by negative gaps (`Layout.Box.gap`) so each slot is the spacing from the six

@@ -213,6 +213,7 @@ const Art = struct {
 
 /// Where a box was: its rectangle cut to what clipped it, and the whole of it and its shape.
 const Remembered = struct {
+    id: Id,
     rect: math.AABB2f,
     root: Id,
     bounds: math.AABB2f,
@@ -260,6 +261,9 @@ const Frame = struct {
     pointer_pressed: bool = false,
     /// The root of the topmost box under the pointer that takes it, where the boxes were last step.
     hovered_root: Id = none,
+    /// The topmost box under the pointer that takes it, where the boxes were last step: the one widget
+    /// a press there is for — a button inside an interactive box, not the box.
+    hovered_taker: Id = none,
     open: utils.BoundedArray(Open, Layout.max_depth) = .{},
     /// The box closed last — what `tooltip` asks about — and its place in the layout, `null` where it
     /// is in none.
@@ -504,8 +508,11 @@ fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2
         .pointer = pointer,
         .pointer_down = polled.isMouseButtonDown(.left),
         .pointer_pressed = polled.wasMouseButtonPressed(.left),
-        .hovered_root = self.findRootAt(pointer),
     };
+    if (self.findTakerAt(pointer)) |taker| {
+        self.frame.hovered_root = taker.root;
+        self.frame.hovered_taker = taker.id;
+    }
     self.step +%= 1;
     self.frame.time_step = time_step;
     // The wheel scrolls the innermost scroll area under the pointer that has more to show.
@@ -1141,7 +1148,7 @@ fn drawLayout(self: *Ui) void {
             const decl = self.decls.items[at];
             // What the pointer meets of it is what is drawn of it.
             const seen = if (node.clip) |clip| cutRect(rect, clip) else rect;
-            const remembered: Remembered = .{ .rect = seen, .root = decl.root, .bounds = rect, .shape = decl.shape };
+            const remembered: Remembered = .{ .id = decl.id, .rect = seen, .root = decl.root, .bounds = rect, .shape = decl.shape };
             self.boxes.put(self.allocator, decl.id, remembered) catch {};
             if (node.box.clip != null) {
                 self.scrollers.append(self.allocator, .{ .id = decl.id, .rect = seen, .root = decl.root }) catch {};
@@ -1284,14 +1291,14 @@ fn forgetStale(map: anytype, step: u32) void {
 }
 
 /// The root of the topmost box that took the pointer at `pointer` last step, or `none`.
-fn findRootAt(self: *const Ui, pointer: math.Vec2f) Id {
+fn findTakerAt(self: *const Ui, pointer: math.Vec2f) ?Remembered {
     var index = self.takers.items.len;
     while (index > 0) {
         index -= 1;
         const taker = self.takers.items[index];
-        if (taker.contains(pointer)) return taker.root;
+        if (taker.contains(pointer)) return taker;
     }
-    return none;
+    return null;
 }
 
 /// Whether the box `id` is under the pointer, where it was last step, with nothing that takes the
@@ -1327,7 +1334,9 @@ fn isInEllipse(box: math.AABB2f, point: math.Vec2f) bool {
 /// How the pointer meets the widget `id`: a press on it makes it active until the button is up, and
 /// it is clicked when that release is on it too.
 fn interact(self: *Ui, id: Id, enabled: bool) State {
-    const hovered = self.isHoveredId(id) and (self.active == none or self.active == id);
+    // Only the topmost of what takes the pointer: a button inside an interactive box is pressed, the
+    // box is not.
+    const hovered = self.isHoveredId(id) and self.frame.hovered_taker == id and (self.active == none or self.active == id);
     if (!enabled) return .{ .hovered = hovered };
     if (hovered and self.frame.pointer_pressed) self.active = id;
     const mine = self.active == id;
@@ -1408,11 +1417,18 @@ fn writeRect(self: *Ui, rect: math.AABB2f, color: math.Color) void {
     self.quads.append(self.allocator, .{ .transform = self.placeInPixels(rect), .texture = null, .tint = color }) catch {};
 }
 
-/// A hexagon of `color` with flat top and bottom edges in `rect`, a box as wide against its height as
-/// a regular one: three rectangles across its pairs of opposite edges, which overlap, so a translucent
-/// color is deeper in the middle.
+/// The largest regular hexagon with flat top and bottom edges that `rect` holds, centered in it, of
+/// `color` — the hexagon fitted to `rect` itself when `rect` is √3/2 as tall as it is wide: three
+/// rectangles across its pairs of opposite edges, which overlap, so a translucent color is deeper in
+/// the middle.
 fn writeHexagon(self: *Ui, rect: math.AABB2f, color: math.Color) void {
-    const pixels = self.placeInPixels(rect);
+    const width = @min(rect.max.x - rect.min.x, (rect.max.y - rect.min.y) * 2 / @sqrt(3.0));
+    const height = width * @sqrt(3.0) / 2;
+    const center: math.Vec2f = .{ .x = (rect.min.x + rect.max.x) / 2, .y = (rect.min.y + rect.max.y) / 2 };
+    const pixels = self.placeInPixels(.{
+        .min = .{ .x = center.x - width / 2, .y = center.y - height / 2 },
+        .max = .{ .x = center.x + width / 2, .y = center.y + height / 2 },
+    });
     for ([_]f32{ 0, std.math.pi / 3.0, -std.math.pi / 3.0 }) |rotation| {
         var transform = pixels;
         transform.scale.x /= 2;
@@ -2154,6 +2170,53 @@ test "an interactive hexagonal box with no background is pressed and clicked ins
     try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
     try std.testing.expectEqual(State{}, stepCard(&ui, &state, card, 4, 4, .release));
     try std.testing.expect(ui.input().wasMouseButtonReleased(.left));
+}
+
+/// One step of a card on the canvas, 200 by 200 from (0, 0), interactive, holding a button "AA" at its
+/// top-left (from (0, 0) to (40, 31.2)), the pointer at (`x`, `y`) and the left button as `action`:
+/// what the card and the button answered.
+fn stepCardWithButton(ui: *Ui, state: *InputState, x: f32, y: f32, action: ?Input.KeyAction) struct { card: State, button: bool } {
+    state.beginFrame();
+    testing.moveTo(state, x, y);
+    if (action) |a| testing.click(state, a);
+    testing.begin(ui, state.input(), testing.view);
+    ui.open(.{ .id = "card", .layout = .{ .width = .{ .fixed = 200 }, .height = .{ .fixed = 200 } }, .interact = .{} });
+    const clicked = ui.button("AA", .{});
+    ui.close();
+    const card = ui.lastState();
+    ui.end();
+    return .{ .card = card, .button = clicked };
+}
+
+test "a button inside an interactive box is pressed and clicked, and the box is not" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    _ = stepCardWithButton(&ui, &state, 20, 15, null);
+    _ = stepCardWithButton(&ui, &state, 20, 15, .press);
+    const released = stepCardWithButton(&ui, &state, 20, 15, .release);
+    try std.testing.expect(released.button);
+    try std.testing.expectEqual(State{}, released.card);
+    // Beside the button, on the card alone: the card answers.
+    _ = stepCardWithButton(&ui, &state, 100, 100, .press);
+    const beside = stepCardWithButton(&ui, &state, 100, 100, .release);
+    try std.testing.expect(!beside.button);
+    try std.testing.expectEqual(State{ .hovered = true, .clicked = true }, beside.card);
+}
+
+test "a hexagon without art in a box of another proportion is drawn as the regular hexagon the box holds" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    testing.begin(&ui, state.input(), testing.view);
+    ui.open(.{ .layout = .{ .width = .{ .fixed = 200 }, .height = .{ .fixed = 50 } }, .background = .{ .color = .white }, .interact = .{ .shape = .hexagon_flat } });
+    ui.close();
+    ui.end();
+    // 50 tall holds a regular hexagon 100/√3 wide: each rectangle half that wide by 50, about the
+    // box's center (100, 25) — none reaching past the box's top and bottom when turned.
+    const width: f32 = 50.0 * 2.0 / @sqrt(3.0);
+    try std.testing.expectEqual(@as(usize, 3), ui.quads.items.len);
+    for (ui.quads.items) |quad| try testing.expectQuad(quad, .{ .x = 100, .y = 600 - 25 }, .{ .x = width / 2, .y = 50 });
 }
 
 test "an interactive round box's corners are the game's, and its background is drawn cut to its ellipse" {

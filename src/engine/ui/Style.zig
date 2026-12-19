@@ -135,7 +135,9 @@ pub const Shape = enum {
     /// A hexagon with flat top and bottom edges, its left and right corners at the middles of the
     /// box's sides and its top and bottom edges the middle halves of the box's: regular in a box
     /// √3/2 as tall as it is wide, as a slot's is — `slot_size` wide and `slot_size` × √3/2 tall.
-    /// `Ui.hexGrid` lays such slots out as a honeycomb.
+    /// `Ui.hexGrid` lays such slots out as a honeycomb. Without art it is drawn as the largest regular
+    /// hexagon its box holds, which is the one that answers only in a box of that proportion: a
+    /// hexagon of another proportion takes art.
     hexagon_flat,
     /// The ellipse inscribed in the box: a circle in a square one.
     ellipse,
