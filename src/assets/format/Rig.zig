@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig", "version": 1,
+//!   "format": "egg9.rig", "version": 2,
 //!   "pixels_per_unit": 100,
 //!   "bones": [
 //!     { "name": "root" },
@@ -18,7 +18,9 @@
 //!   "attachments": [
 //!     { "name": "body", "atlas": "<atlas uuid>", "sprite": "body", "y": 20 },
 //!     { "name": "sword", "atlas": "<atlas uuid>", "sprite": "sword", "x": 28, "rotation": -90,
-//!       "points": [{ "name": "tip", "x": 40 }] }
+//!       "points": [{ "name": "tip", "x": 40 }] },
+//!     { "name": "belly", "atlas": "<atlas uuid>", "sprite": "belly", "y": 20,
+//!       "mesh": { "grid": { "columns": 2, "rows": 4 }, "bone": "torso", "skin": { "bones": ["root", "torso"] } } }
 //!   ]
 //! }
 //! ```
@@ -35,6 +37,19 @@
 //! slot showing it, its center at (`x`, `y`) turned and scaled as it says, with named points — a blade's
 //! tip, a grip — that a game reads where they are. Any slot may show any attachment.
 //!
+//! **A part may be a mesh** (`mesh`): its sprite drawn as triangles whose corners move apart, so it
+//! squashes, stretches and bends where a quad could only turn and scale. Its vertices are places on the
+//! sprite's image — given one by one with the triangles over them, or as a grid over the whole sprite —
+//! and each is moved by the bone of the slot showing the part, as a quad's corners are, or by bones it
+//! is weighted to: given per vertex, or worked out from how near each listed bone is at rest (`skin`).
+//! A weighted mesh is laid out on a bone (`bone`), its placement relative to that bone at rest, and its
+//! vertices follow each of their bones as that bone moves from its rest. A clip may move each vertex
+//! too (`RigClip.DeformTrack`).
+//!
+//! **Versions.** A version-1 file is read as a version-2 file without meshes: the version says which
+//! reader a file needs, so a reader of version 1 refuses a file that may hold meshes by its version,
+//! not by a field it does not know.
+//!
 //! Every name is UTF-8 and not empty; names are unique among bones, among slots, among attachments,
 //! and among one attachment's points. The atlases are named inside the file, as a tilemap's is.
 
@@ -48,7 +63,9 @@ const Rig = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig";
-pub const format_version = 1;
+pub const format_version = 2;
+/// The oldest version read, as a file of this version without what later ones added.
+pub const oldest_format_version = 1;
 
 pub const Bone = struct {
     name: []const u8,
@@ -107,7 +124,66 @@ pub const Attachment = struct {
     /// Named places on the part, in its own frame: what a game reads to spawn an effect at a blade's
     /// tip or line a weapon's grip up with a hand.
     points: []const Point = &.{},
+    /// The sprite drawn as a mesh, in place of its quad; none draws the quad.
+    mesh: ?Mesh = null,
 };
+
+/// A part's sprite as triangles. Its vertices are given by `vertices` and `triangles` together or by
+/// `grid` alone. Weighted by `weights` or `skin`, or by neither, when it follows the bone of the slot
+/// showing it, placed by its attachment's placement as a quad is.
+pub const Mesh = struct {
+    /// Each vertex's place on the sprite's image, in its pixels from the untrimmed sprite's top-left,
+    /// y down.
+    vertices: ?[]const [2]f32 = null,
+    /// Three indices into `vertices` each, facing either way.
+    triangles: ?[]const [3]u32 = null,
+    /// The sprite covered whole by a grid of cells: `(columns + 1) * (rows + 1)` vertices, row by row
+    /// from the top-left, each cell two triangles.
+    grid: ?Grid = null,
+    /// A weighted mesh's bone, the one it is laid out on at rest: its attachment's placement is relative
+    /// to this bone's rest. Only a weighted mesh names one.
+    bone: ?[]const u8 = null,
+    /// Per vertex, the bones it follows and how much — from one to `max_weights`, summing to 1.
+    weights: ?[]const []const Weight = null,
+    /// The bones the vertices follow, each weighted by how near it is at rest (`Skin`).
+    skin: ?Skin = null,
+
+    /// Whether bones other than its slot's move it.
+    pub fn isWeighted(self: Mesh) bool {
+        return self.weights != null or self.skin != null;
+    }
+
+    /// How many vertices it has.
+    pub fn vertexCount(self: Mesh) usize {
+        if (self.grid) |grid| return (@as(usize, grid.columns) + 1) * (@as(usize, grid.rows) + 1);
+        return if (self.vertices) |vertices| vertices.len else 0;
+    }
+};
+
+pub const Grid = struct {
+    columns: u16,
+    rows: u16,
+};
+
+pub const Weight = struct {
+    bone: []const u8,
+    weight: f32,
+};
+
+/// Weights worked out at the rig's rest: each vertex weighted to each listed bone by the inverse square
+/// of its distance from the bone — the segment from the bone's origin along its x axis by its length —
+/// the `max_weights` nearest kept and their weights scaled to sum to 1. A vertex on a bone is that
+/// bone's alone.
+pub const Skin = struct {
+    bones: []const []const u8,
+};
+
+/// The most bones one vertex follows.
+pub const max_weights = 4;
+/// The most vertices a mesh has: its triangles index them in 16 bits.
+pub const max_mesh_vertices = 1 << 16;
+/// How far from 1 a vertex's weights may sum.
+pub const weight_sum_tolerance = 1e-3;
 
 pub const Point = struct {
     name: []const u8,
@@ -136,6 +212,35 @@ pub const ValidateError = error{
     RigAttachmentAtlasNotUuid,
     RigPointRepeated,
     RigValueNotFinite,
+    /// Neither vertices with triangles nor a grid, both, or vertices without triangles or triangles
+    /// without vertices.
+    RigMeshShapeInvalid,
+    /// Vertices and triangles, but no vertex or no triangle.
+    RigMeshEmpty,
+    /// A grid of no columns or no rows.
+    RigMeshGridEmpty,
+    /// More vertices than `max_mesh_vertices`.
+    RigMeshVertexCountUnsupported,
+    /// A triangle naming a vertex past the mesh's.
+    RigMeshTriangleOutOfRange,
+    /// Both `weights` and `skin`.
+    RigMeshWeightingInvalid,
+    /// A weighted mesh naming no bone of the rig to be laid out on.
+    RigMeshBoneMissing,
+    /// A bone named by a mesh weighted by none, which its slot's bone moves.
+    RigMeshBoneUnused,
+    /// Weights for another number of vertices than the mesh's.
+    RigMeshWeightsMiscounted,
+    /// A vertex following no bone, or more than `max_weights`.
+    RigMeshWeightCountInvalid,
+    /// A weight's or a skin's bone not of the rig.
+    RigMeshWeightBoneMissing,
+    /// A vertex's weights, or a skin, naming one bone twice.
+    RigMeshWeightBoneRepeated,
+    /// A vertex's weights not each from 0 to 1 and summing to 1 within `weight_sum_tolerance`.
+    RigMeshWeightsUnnormalized,
+    /// A skin of no bone.
+    RigMeshSkinEmpty,
 };
 
 /// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
@@ -143,10 +248,11 @@ pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFr
 
 /// A rig from its file. Every string and slice is owned by `allocator` — pass an arena. The envelope is
 /// checked by name before the body's types: `error.RigFileUnrecognized` for another format,
-/// `RigVersionUnsupported` for another version, then `validate`'s errors.
+/// `RigVersionUnsupported` for a version not from `oldest_format_version` to `format_version`, then
+/// `validate`'s errors.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Rig {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
-    var object = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+    var object = envelope.checkEnvelopeVersions(root, format_name, oldest_format_version, format_version) catch |err| return switch (err) {
         error.OtherFormat => error.RigFileUnrecognized,
         error.VersionUnsupported => error.RigVersionUnsupported,
     };
@@ -160,7 +266,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Rig {
 /// Refuses a rig that is not whole: `pixels_per_unit` not positive and finite, no bone, a name empty or
 /// not UTF-8, two bones, slots, attachments or points of one attachment of one name, a parent not
 /// earlier among the bones, a slot on no bone or showing no attachment of the rig, an atlas that is not
-/// a version-4 uuid, and a number that is not finite.
+/// a version-4 uuid, a number that is not finite, and a mesh that is not whole (`ValidateError`'s
+/// `RigMesh…` errors).
 pub fn validate(self: Rig) ValidateError!void {
     if (!std.math.isFinite(self.pixels_per_unit) or self.pixels_per_unit <= 0) return error.RigPixelsPerUnitInvalid;
     if (self.bones.len == 0) return error.RigBonesEmpty;
@@ -183,6 +290,7 @@ pub fn validate(self: Rig) ValidateError!void {
             if (findName(Point, attachment.points[0..point_index], point.name) != null) return error.RigPointRepeated;
             try checkFinite(&.{ point.x, point.y, point.rotation });
         }
+        if (attachment.mesh) |mesh| try self.validateMesh(mesh);
     }
     for (self.slots, 0..) |slot, index| {
         try checkName(slot.name);
@@ -192,6 +300,51 @@ pub fn validate(self: Rig) ValidateError!void {
             if (self.findAttachment(attachment) == null) return error.RigSlotAttachmentMissing;
         }
         try checkFinite(&slot.color);
+    }
+}
+
+fn validateMesh(self: Rig, mesh: Mesh) ValidateError!void {
+    if (mesh.grid) |grid| {
+        if (mesh.vertices != null or mesh.triangles != null) return error.RigMeshShapeInvalid;
+        if (grid.columns == 0 or grid.rows == 0) return error.RigMeshGridEmpty;
+    } else {
+        const vertices = mesh.vertices orelse return error.RigMeshShapeInvalid;
+        const triangles = mesh.triangles orelse return error.RigMeshShapeInvalid;
+        if (vertices.len == 0 or triangles.len == 0) return error.RigMeshEmpty;
+        for (vertices) |vertex| try checkFinite(&vertex);
+    }
+    const count = mesh.vertexCount();
+    if (count > max_mesh_vertices) return error.RigMeshVertexCountUnsupported;
+    if (mesh.triangles) |triangles| for (triangles) |triangle| for (triangle) |index| {
+        if (index >= count) return error.RigMeshTriangleOutOfRange;
+    };
+    if (!mesh.isWeighted()) {
+        if (mesh.bone != null) return error.RigMeshBoneUnused;
+        return;
+    }
+    if (mesh.weights != null and mesh.skin != null) return error.RigMeshWeightingInvalid;
+    if (self.findBone(mesh.bone orelse return error.RigMeshBoneMissing) == null) return error.RigMeshBoneMissing;
+    if (mesh.skin) |skin| {
+        if (skin.bones.len == 0) return error.RigMeshSkinEmpty;
+        for (skin.bones, 0..) |bone, index| {
+            if (self.findBone(bone) == null) return error.RigMeshWeightBoneMissing;
+            for (skin.bones[0..index]) |earlier| if (std.mem.eql(u8, earlier, bone)) return error.RigMeshWeightBoneRepeated;
+        }
+    }
+    if (mesh.weights) |weights| {
+        if (weights.len != count) return error.RigMeshWeightsMiscounted;
+        for (weights) |vertex| {
+            if (vertex.len == 0 or vertex.len > max_weights) return error.RigMeshWeightCountInvalid;
+            var sum: f32 = 0;
+            for (vertex, 0..) |weight, index| {
+                if (self.findBone(weight.bone) == null) return error.RigMeshWeightBoneMissing;
+                for (vertex[0..index]) |earlier| if (std.mem.eql(u8, earlier.bone, weight.bone)) return error.RigMeshWeightBoneRepeated;
+                try checkFinite(&.{weight.weight});
+                if (weight.weight < 0 or weight.weight > 1) return error.RigMeshWeightsUnnormalized;
+                sum += weight.weight;
+            }
+            if (@abs(sum - 1) > weight_sum_tolerance) return error.RigMeshWeightsUnnormalized;
+        }
     }
 }
 
@@ -255,7 +408,8 @@ test "a rig that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigFileUnrecognized, .json = "{\"format\": \"egg9.tilemap\", \"version\": 1}" },
-        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 2, \"bones\": []}" },
+        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 3, \"bones\": []}" },
+        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 0, \"bones\": []}" },
         .{ .error_name = error.RigBonesEmpty, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": []}" },
         .{ .error_name = error.RigPixelsPerUnitInvalid, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"pixels_per_unit\": 0, \"bones\": [{\"name\": \"a\"}]}" },
         .{ .error_name = error.RigNameEmpty, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": [{\"name\": \"\"}]}" },
@@ -279,4 +433,98 @@ test "a rig that is not whole is refused by name" {
     try std.testing.expectError(error.RigValueNotFinite, (Rig{ .bones = &bones }).validate());
     const bad_name = [_]Bone{.{ .name = "\xff" }};
     try std.testing.expectError(error.RigNameNotUtf8, (Rig{ .bones = &bad_name }).validate());
+}
+
+test "a version-1 rig is read as a version-2 rig without meshes" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const head = "\"bones\": [{\"name\": \"a\"}], \"attachments\": [{\"name\": \"x\", \"atlas\": \"" ++ test_atlas ++ "\", \"sprite\": \"x\"}]}";
+    const old = try parse(arena.allocator(), "{\"format\": \"egg9.rig\", \"version\": 1, " ++ head);
+    const new = try parse(arena.allocator(), "{\"format\": \"egg9.rig\", \"version\": 2, " ++ head);
+    try std.testing.expectEqual(@as(?Mesh, null), old.attachments[0].mesh);
+    try std.testing.expectEqual(@as(?Mesh, null), new.attachments[0].mesh);
+}
+
+test "a mesh is read with its vertices and triangles or its grid, weighted by hand, by a skin or by its slot's bone" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try parse(arena.allocator(),
+        \\{"format": "egg9.rig", "version": 2,
+        \\ "bones": [{"name": "root"}, {"name": "arm", "parent": "root", "length": 10}],
+        \\ "attachments": [
+        \\  {"name": "flag", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "flag",
+        \\   "mesh": {"vertices": [[0, 0], [8, 0], [0, 8]], "triangles": [[0, 1, 2]]}},
+        \\  {"name": "belly", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "belly",
+        \\   "mesh": {"grid": {"columns": 2, "rows": 3}, "bone": "arm", "skin": {"bones": ["root", "arm"]}}},
+        \\  {"name": "tail", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "tail",
+        \\   "mesh": {"vertices": [[0, 0], [8, 0], [0, 8]], "triangles": [[0, 1, 2]], "bone": "root",
+        \\            "weights": [[{"bone": "root", "weight": 1}], [{"bone": "root", "weight": 0.25}, {"bone": "arm", "weight": 0.75}], [{"bone": "arm", "weight": 1}]]}}]}
+    );
+    const flag = rig.attachments[0].mesh.?;
+    try std.testing.expect(!flag.isWeighted());
+    try std.testing.expectEqual(@as(usize, 3), flag.vertexCount());
+    try std.testing.expectEqual([3]u32{ 0, 1, 2 }, flag.triangles.?[0]);
+    // A grid of two columns and three rows: three vertices a row, four rows.
+    const belly = rig.attachments[1].mesh.?;
+    try std.testing.expect(belly.isWeighted());
+    try std.testing.expectEqual(@as(usize, 12), belly.vertexCount());
+    try std.testing.expectEqualStrings("arm", belly.skin.?.bones[1]);
+    const tail = rig.attachments[2].mesh.?;
+    try std.testing.expectEqual(@as(f32, 0.75), tail.weights.?[1][1].weight);
+}
+
+test "a mesh that is not whole is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const head = "{\"format\": \"egg9.rig\", \"version\": 2, \"bones\": [{\"name\": \"root\"}, {\"name\": \"arm\", \"parent\": \"root\"}], " ++
+        "\"attachments\": [{\"name\": \"x\", \"atlas\": \"" ++ test_atlas ++ "\", \"sprite\": \"x\", \"mesh\": ";
+    const tail = "}]}";
+    const triangle = "\"vertices\": [[0, 0], [1, 0], [0, 1]], \"triangles\": [[0, 1, 2]]";
+    const Case = struct { error_name: anyerror, mesh: []const u8 };
+    const cases = [_]Case{
+        .{ .error_name = error.RigMeshShapeInvalid, .mesh = "{}" },
+        .{ .error_name = error.RigMeshShapeInvalid, .mesh = "{\"vertices\": [[0, 0]]}" },
+        .{ .error_name = error.RigMeshShapeInvalid, .mesh = "{" ++ triangle ++ ", \"grid\": {\"columns\": 1, \"rows\": 1}}" },
+        .{ .error_name = error.RigMeshEmpty, .mesh = "{\"vertices\": [], \"triangles\": [[0, 1, 2]]}" },
+        .{ .error_name = error.RigMeshEmpty, .mesh = "{\"vertices\": [[0, 0]], \"triangles\": []}" },
+        .{ .error_name = error.RigMeshGridEmpty, .mesh = "{\"grid\": {\"columns\": 0, \"rows\": 4}}" },
+        // 256 by 256 cells is 257 squared vertices, past what 16 bits index.
+        .{ .error_name = error.RigMeshVertexCountUnsupported, .mesh = "{\"grid\": {\"columns\": 256, \"rows\": 256}}" },
+        .{ .error_name = error.RigMeshTriangleOutOfRange, .mesh = "{\"vertices\": [[0, 0], [1, 0], [0, 1]], \"triangles\": [[0, 1, 3]]}" },
+        .{ .error_name = error.RigMeshWeightingInvalid, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"skin\": {\"bones\": [\"root\"]}, \"weights\": [[{\"bone\": \"root\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}]]}" },
+        .{ .error_name = error.RigMeshBoneMissing, .mesh = "{" ++ triangle ++ ", \"skin\": {\"bones\": [\"root\"]}}" },
+        .{ .error_name = error.RigMeshBoneMissing, .mesh = "{" ++ triangle ++ ", \"bone\": \"leg\", \"skin\": {\"bones\": [\"root\"]}}" },
+        .{ .error_name = error.RigMeshBoneUnused, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\"}" },
+        .{ .error_name = error.RigMeshWeightsMiscounted, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"weights\": [[{\"bone\": \"root\", \"weight\": 1}]]}" },
+        .{ .error_name = error.RigMeshWeightCountInvalid, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"weights\": [[], [{\"bone\": \"root\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}]]}" },
+        .{ .error_name = error.RigMeshWeightBoneMissing, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"weights\": [[{\"bone\": \"leg\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}]]}" },
+        .{ .error_name = error.RigMeshWeightBoneMissing, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"skin\": {\"bones\": [\"leg\"]}}" },
+        .{ .error_name = error.RigMeshWeightBoneRepeated, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"weights\": [[{\"bone\": \"root\", \"weight\": 0.5}, {\"bone\": \"root\", \"weight\": 0.5}], [{\"bone\": \"root\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}]]}" },
+        .{ .error_name = error.RigMeshWeightBoneRepeated, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"skin\": {\"bones\": [\"arm\", \"arm\"]}}" },
+        .{ .error_name = error.RigMeshWeightsUnnormalized, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"weights\": [[{\"bone\": \"root\", \"weight\": 0.5}, {\"bone\": \"arm\", \"weight\": 0.4}], [{\"bone\": \"root\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}]]}" },
+        // Summing to 1, but by a weight past it and one below 0.
+        .{ .error_name = error.RigMeshWeightsUnnormalized, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"weights\": [[{\"bone\": \"root\", \"weight\": 1.5}, {\"bone\": \"arm\", \"weight\": -0.5}], [{\"bone\": \"root\", \"weight\": 1}], [{\"bone\": \"root\", \"weight\": 1}]]}" },
+        .{ .error_name = error.RigMeshSkinEmpty, .mesh = "{" ++ triangle ++ ", \"bone\": \"root\", \"skin\": {\"bones\": []}}" },
+    };
+    for (cases) |case| {
+        const json = try std.mem.concat(allocator, u8, &.{ head, case.mesh, tail });
+        try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, json));
+    }
+    // Five bones for a vertex is one more than it may follow.
+    const five = [_]Bone{ .{ .name = "a" }, .{ .name = "b" }, .{ .name = "c" }, .{ .name = "d" }, .{ .name = "e" } };
+    const fifths = [_]Weight{ .{ .bone = "a", .weight = 0.2 }, .{ .bone = "b", .weight = 0.2 }, .{ .bone = "c", .weight = 0.2 }, .{ .bone = "d", .weight = 0.2 }, .{ .bone = "e", .weight = 0.2 } };
+    const weights = [_][]const Weight{&fifths};
+    const one_vertex = [_][2]f32{.{ 0, 0 }};
+    const degenerate = [_][3]u32{.{ 0, 0, 0 }};
+    var attachments = [_]Attachment{.{ .name = "x", .atlas = test_atlas, .sprite = "x", .mesh = .{ .vertices = &one_vertex, .triangles = &degenerate, .bone = "a", .weights = &weights } }};
+    try std.testing.expectError(error.RigMeshWeightCountInvalid, (Rig{ .bones = &five, .attachments = &attachments }).validate());
+    // A vertex no JSON number spells.
+    const infinite = [_][2]f32{.{ std.math.inf(f32), 0 }};
+    attachments[0].mesh = .{ .vertices = &infinite, .triangles = &degenerate };
+    try std.testing.expectError(error.RigValueNotFinite, (Rig{ .bones = &five, .attachments = &attachments }).validate());
+    const nan_weight = [_]Weight{.{ .bone = "a", .weight = std.math.nan(f32) }};
+    const nan_weights = [_][]const Weight{&nan_weight};
+    attachments[0].mesh = .{ .vertices = &one_vertex, .triangles = &degenerate, .bone = "a", .weights = &nan_weights };
+    try std.testing.expectError(error.RigValueNotFinite, (Rig{ .bones = &five, .attachments = &attachments }).validate());
 }

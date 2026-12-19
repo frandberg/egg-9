@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig_clip", "version": 1,
+//!   "format": "egg9.rig_clip", "version": 2,
 //!   "rig": "<rig uuid>",
 //!   "duration": 0.6,
 //!   "bones": [
@@ -14,7 +14,10 @@
 //!   ],
 //!   "slots": [
 //!     { "slot": "hand_r_item", "attachment": [{ "time": 0.1, "name": "sword_smear" }, { "time": 0.3, "name": "sword" }],
-//!       "color": [{ "time": 0, "color": [1, 1, 1, 1] }] }
+//!       "color": [{ "time": 0, "color": [1, 1, 1, 1] }] },
+//!     { "slot": "body",
+//!       "deform": [{ "attachment": "belly", "keys": [{ "time": 0, "offsets": [[0, 0], [0, 4], [0, 0]], "ease": "out_back" },
+//!                                                    { "time": 0.3, "offsets": [[0, 0], [0, 0], [0, 0]] }] }] }
 //!   ],
 //!   "draw_order": [{ "time": 0.15, "order": ["arm_l", "body", "hand_r_item"] }],
 //!   "events": [{ "time": 0.18, "name": "hit" }]
@@ -32,8 +35,14 @@
 //! 0 to `duration` seconds. An attachment key and a draw-order key step; a draw order names every slot
 //! of the rig once, first behind. An event is reported each time playback passes it.
 //!
-//! What is named — the rig's bones, slots and attachments — is checked against the rig where both are
-//! read (`checkAgainst`): the build, and whatever plays the clip.
+//! **A deform moves a mesh part's vertices** (`DeformTrack`): each key an offset per vertex, in the
+//! part's own frame — its pixels, +y up — added to the vertex before any bone moves it. It is keyed
+//! under a slot, and moves the mesh it names wherever it is shown.
+//!
+//! **Versions.** A version-1 file is read as a version-2 file without deforms (`Rig.zig`'s versions).
+//!
+//! What is named — the rig's bones, slots and attachments, and a deform's vertices — is checked against
+//! the rig where both are read (`checkAgainst`): the build, and whatever plays the clip.
 
 const std = @import("std");
 const envelope = @import("envelope.zig");
@@ -46,7 +55,9 @@ const RigClip = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig_clip";
-pub const format_version = 1;
+pub const format_version = 2;
+/// The oldest version read, as a file of this version without what later ones added.
+pub const oldest_format_version = 1;
 
 /// How a key eases toward the next.
 pub const Ease = enum {
@@ -112,10 +123,26 @@ pub const ColorKey = struct {
     curve: Curve = default_curve,
 };
 
+/// One offset per vertex of a mesh part, in its own frame — its pixels, +y up — added to each vertex.
+pub const DeformKey = struct {
+    time: f32,
+    offsets: []const [2]f32,
+    ease: Ease = .linear,
+    curve: Curve = default_curve,
+};
+
+/// A mesh part's vertices moved over time.
+pub const DeformTrack = struct {
+    /// A mesh attachment of the rig.
+    attachment: []const u8,
+    keys: []const DeformKey,
+};
+
 pub const SlotTracks = struct {
     slot: []const u8,
     attachment: []const AttachmentKey = &.{},
     color: []const ColorKey = &.{},
+    deform: []const DeformTrack = &.{},
 };
 
 pub const DrawOrderKey = struct {
@@ -147,6 +174,10 @@ pub const ValidateError = error{
     RigClipCurveInvalid,
     RigClipBoneRepeated,
     RigClipSlotRepeated,
+    /// One slot's deforms naming one attachment twice.
+    RigClipDeformRepeated,
+    /// A deform's keys not each an offset for as many vertices as the first's.
+    RigClipDeformMiscounted,
     RigNameEmpty,
     RigNameNotUtf8,
 };
@@ -154,10 +185,11 @@ pub const ValidateError = error{
 pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ RigClipFileUnrecognized, RigClipVersionUnsupported } || ValidateError;
 
 /// A clip from its file. Every string and slice is owned by `allocator` — pass an arena. The envelope
-/// first (`RigClipFileUnrecognized`, `RigClipVersionUnsupported`), then `validate`'s errors.
+/// first (`RigClipFileUnrecognized`, `RigClipVersionUnsupported` for a version not from
+/// `oldest_format_version` to `format_version`), then `validate`'s errors.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!RigClip {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
-    var object = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+    var object = envelope.checkEnvelopeVersions(root, format_name, oldest_format_version, format_version) catch |err| return switch (err) {
         error.OtherFormat => error.RigClipFileUnrecognized,
         error.VersionUnsupported => error.RigClipVersionUnsupported,
     };
@@ -170,8 +202,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!RigClip
 
 /// Refuses a clip that is not whole by itself: a rig that is not a version-4 uuid, a duration not
 /// positive and finite, a key outside 0 to the duration or before the one ahead of it in its track, a
-/// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, and a name empty
-/// or not UTF-8. That what it names is its rig's is `checkAgainst`'s.
+/// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, a slot's deforms
+/// naming one attachment twice, a deform's keys of different lengths, and a name empty or not UTF-8.
+/// That what it names is its rig's is `checkAgainst`'s.
 pub fn validate(self: RigClip) ValidateError!void {
     if (!isUuidText(self.rig)) return error.RigClipRigNotUuid;
     if (!std.math.isFinite(self.duration) or self.duration <= 0) return error.RigClipDurationInvalid;
@@ -193,6 +226,15 @@ pub fn validate(self: RigClip) ValidateError!void {
         for (tracks.attachment) |key| if (key.name) |name| try Rig.checkName(name);
         try self.checkKeys(ColorKey, tracks.color);
         for (tracks.color) |key| try checkFinite(&key.color);
+        for (tracks.deform, 0..) |deform, deform_index| {
+            try Rig.checkName(deform.attachment);
+            for (tracks.deform[0..deform_index]) |earlier| if (std.mem.eql(u8, earlier.attachment, deform.attachment)) return error.RigClipDeformRepeated;
+            try self.checkKeys(DeformKey, deform.keys);
+            for (deform.keys) |key| {
+                if (key.offsets.len != deform.keys[0].offsets.len) return error.RigClipDeformMiscounted;
+                for (key.offsets) |offset| try checkFinite(&offset);
+            }
+        }
     }
     try self.checkKeys(DrawOrderKey, self.draw_order);
     for (self.draw_order) |key| for (key.order) |slot| try Rig.checkName(slot);
@@ -224,12 +266,22 @@ pub const Mismatch = struct {
     what: What,
     name: []const u8,
 
-    pub const What = enum { bone, slot, attachment, draw_order };
+    pub const What = enum {
+        bone,
+        slot,
+        attachment,
+        draw_order,
+        /// A deform of a part drawn as its quad, which has no vertices to move; `name` the attachment.
+        deform_not_mesh,
+        /// A deform whose offsets are not one per vertex of its mesh; `name` the attachment.
+        deform_miscounted,
+    };
 };
 
-/// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment — or a draw order
+/// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment — a draw order
 /// that does not name each of its slots once (`what` = `draw_order`, `name` the slot left out or
-/// named twice, or not the rig's). A value, not an error, so a caller names the clip and the name.
+/// named twice, or not the rig's), or a deform of an attachment that is no mesh or of another number
+/// of vertices. A value, not an error, so a caller names the clip and the name.
 pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
     for (self.bones) |tracks| if (rig.findBone(tracks.bone) == null) return .{ .what = .bone, .name = tracks.bone };
     for (self.slots) |tracks| {
@@ -237,6 +289,12 @@ pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
         for (tracks.attachment) |key| if (key.name) |name| {
             if (rig.findAttachment(name) == null) return .{ .what = .attachment, .name = name };
         };
+        for (tracks.deform) |deform| {
+            const index = rig.findAttachment(deform.attachment) orelse return .{ .what = .attachment, .name = deform.attachment };
+            const mesh = rig.attachments[index].mesh orelse return .{ .what = .deform_not_mesh, .name = deform.attachment };
+            // Every key holds as many offsets as the first (`validate`).
+            if (deform.keys.len > 0 and deform.keys[0].offsets.len != mesh.vertexCount()) return .{ .what = .deform_miscounted, .name = deform.attachment };
+        }
     }
     for (self.draw_order) |key| {
         for (key.order, 0..) |slot, index| {
@@ -295,7 +353,10 @@ test "a clip that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigClipFileUnrecognized, .json = "{\"format\": \"egg9.rig\", \"version\": 1}" },
-        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 9}" },
+        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 3}" },
+        .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}, {\"attachment\": \"m\", \"keys\": []}]}]}" },
+        .{ .error_name = error.RigClipDeformMiscounted, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0]]}, {\"time\": 1, \"offsets\": [[0, 0], [1, 1]]}]}]}]}" },
+        .{ .error_name = error.RigClipKeysUnordered, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": [{\"time\": 0.5, \"offsets\": []}, {\"time\": 0, \"offsets\": []}]}]}]}" },
         .{ .error_name = error.RigClipRigNotUuid, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"hero\", \"duration\": 1}" },
         .{ .error_name = error.RigClipDurationInvalid, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 0}" },
         .{ .error_name = error.RigClipKeyTimeInvalid, .json = head ++ ", \"events\": [{\"time\": 1.5, \"name\": \"x\"}]}" },
@@ -307,19 +368,43 @@ test "a clip that is not whole is refused by name" {
         .{ .error_name = error.InvalidEnumTag, .json = head ++ ", \"bones\": [{\"bone\": \"a\", \"rotate\": [{\"time\": 0, \"angle\": 0, \"ease\": \"springy\"}]}]}" },
     };
     for (cases) |case| try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, case.json));
+    // An offset no JSON number spells.
+    const offsets = [_][2]f32{.{ std.math.inf(f32), 0 }};
+    const keys = [_]DeformKey{.{ .time = 0, .offsets = &offsets }};
+    const deforms = [_]DeformTrack{.{ .attachment = "m", .keys = &keys }};
+    const slots = [_]SlotTracks{.{ .slot = "a", .deform = &deforms }};
+    try std.testing.expectError(error.RigClipValueNotFinite, (RigClip{ .rig = test_rig_uuid, .duration = 1, .slots = &slots }).validate());
 }
 
-test "what a clip names is checked against its rig: each bone, slot and attachment, and a whole draw order" {
+test "a version-1 clip is read, and a deform with its keys' defaults" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try parse(arena.allocator(), "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1}");
+    const clip = try parse(arena.allocator(),
+        \\{"format": "egg9.rig_clip", "version": 2, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "slots": [{"slot": "body", "deform": [{"attachment": "belly", "keys": [{"time": 0, "offsets": [[1, 2], [3, 4]], "ease": "stepped"}, {"time": 1, "offsets": [[0, 0], [0, 0]]}]}]}]}
+    );
+    const deform = clip.slots[0].deform[0];
+    try std.testing.expectEqualStrings("belly", deform.attachment);
+    try std.testing.expectEqual(Ease.stepped, deform.keys[0].ease);
+    try std.testing.expectEqual(Ease.linear, deform.keys[1].ease);
+    try std.testing.expectEqual([2]f32{ 3, 4 }, deform.keys[0].offsets[1]);
+}
+
+test "what a clip names is checked against its rig: each bone, slot and attachment, a whole draw order and a deform's mesh" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
     const rig = try Rig.parse(allocator,
-        \\{"format": "egg9.rig", "version": 1, "bones": [{"name": "root"}, {"name": "arm", "parent": "root"}],
+        \\{"format": "egg9.rig", "version": 2, "bones": [{"name": "root"}, {"name": "arm", "parent": "root"}],
         \\ "slots": [{"name": "body", "bone": "root"}, {"name": "hand", "bone": "arm"}],
-        \\ "attachments": [{"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"}]}
+        \\ "attachments": [{"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"},
+        \\                 {"name": "flag", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "flag",
+        \\                  "mesh": {"vertices": [[0, 0], [1, 0], [0, 1]], "triangles": [[0, 1, 2]]}}]}
     );
-    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1";
-    const whole = try parse(allocator, head ++ ", \"bones\": [{\"bone\": \"arm\"}], \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"sword\"}]}], \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"body\"]}]}");
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 2, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1";
+    const whole = try parse(allocator, head ++ ", \"bones\": [{\"bone\": \"arm\"}], \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"sword\"}], " ++
+        "\"deform\": [{\"attachment\": \"flag\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0], [0, 1], [1, 0]]}]}]}], \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"body\"]}]}");
     try std.testing.expectEqual(@as(?Mismatch, null), whole.checkAgainst(rig));
 
     const Case = struct { what: Mismatch.What, name: []const u8, json: []const u8 };
@@ -330,6 +415,10 @@ test "what a clip names is checked against its rig: each bone, slot and attachme
         .{ .what = .draw_order, .name = "body", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\"]}]}" },
         .{ .what = .draw_order, .name = "hand", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"hand\"]}]}" },
         .{ .what = .draw_order, .name = "hat", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"hat\"]}]}" },
+        .{ .what = .attachment, .name = "cape", .json = head ++ ", \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"cape\", \"keys\": []}]}]}" },
+        .{ .what = .deform_not_mesh, .name = "sword", .json = head ++ ", \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"sword\", \"keys\": [{\"time\": 0, \"offsets\": []}]}]}]}" },
+        // The flag has three vertices.
+        .{ .what = .deform_miscounted, .name = "flag", .json = head ++ ", \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"flag\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0], [0, 0]]}]}]}]}" },
     };
     for (cases) |case| {
         const mismatch = (try parse(allocator, case.json)).checkAgainst(rig).?;
