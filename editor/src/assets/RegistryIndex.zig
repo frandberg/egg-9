@@ -41,6 +41,7 @@ pub const Font = Named(engine.asset.FontHandle);
 pub const Animator = Named(engine.asset.AnimatorHandle);
 pub const Mesh = Named(engine.asset.MeshHandle);
 pub const CollisionMesh = Named(engine.asset.CollisionMeshHandle);
+pub const Sound = Named(engine.asset.SoundHandle);
 
 arena: std.heap.ArenaAllocator,
 /// The registry's directory, which every entry's `source_path` is relative to (`makeSourcePath`).
@@ -64,6 +65,8 @@ animators: []const Animator = &.{},
 meshes: []const Mesh = &.{},
 /// By name: what a static body's mesh shape is picked from.
 collision_meshes: []const CollisionMesh = &.{},
+/// By name: what the Assets panel offers to preview, and a source's `sound` field's picker.
+sounds: []const Sound = &.{},
 
 /// The directory the source paths of the registry at `registry_path` are relative to: the one it is
 /// in (`src/assets/CLAUDE.md`, one anchor).
@@ -120,6 +123,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     var animators: std.ArrayList(Animator) = .empty;
     var meshes: std.ArrayList(Mesh) = .empty;
     var collision_meshes: std.ArrayList(CollisionMesh) = .empty;
+    var sounds: std.ArrayList(Sound) = .empty;
     for (registry.entries.items) |entry| {
         // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
@@ -139,6 +143,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
             .animator => |handle| try animators.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .mesh => |handle| try meshes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .collision_mesh => |handle| try collision_meshes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .sound => |handle| try sounds.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},
         }
     }
@@ -150,6 +155,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     std.mem.sort(Animator, animators.items, {}, byName(Animator));
     std.mem.sort(Mesh, meshes.items, {}, byName(Mesh));
     std.mem.sort(CollisionMesh, collision_meshes.items, {}, byName(CollisionMesh));
+    std.mem.sort(Sound, sounds.items, {}, byName(Sound));
     registry_index.textures = textures.items;
     registry_index.atlases = atlases.items;
     registry_index.tilemaps = tilemaps.items;
@@ -159,6 +165,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     registry_index.animators = animators.items;
     registry_index.meshes = meshes.items;
     registry_index.collision_meshes = collision_meshes.items;
+    registry_index.sounds = sounds.items;
     return registry_index;
 }
 
@@ -167,7 +174,8 @@ pub fn deinit(self: *RegistryIndex) void {
 }
 
 /// The first asset listed whose handle is a `Handle` — a texture, an atlas, a tilemap, a scene, a
-/// prefab, a font, an animator or a mesh, by name — or `null` when the registry has none of that kind.
+/// prefab, a font, an animator, a mesh, a collision mesh or a sound, by name — or `null` when the
+/// registry has none of that kind.
 pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
     const entries = if (Handle == engine.asset.TextureHandle)
         self.textures
@@ -187,6 +195,8 @@ pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
         self.meshes
     else if (Handle == engine.asset.CollisionMeshHandle)
         self.collision_meshes
+    else if (Handle == engine.asset.SoundHandle)
+        self.sounds
     else
         @compileError("the registry index lists no " ++ @typeName(Handle));
     return if (entries.len > 0) entries[0].handle else null;
@@ -196,7 +206,7 @@ pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
 pub fn isListed(comptime T: type) bool {
     return T == engine.asset.TextureHandle or T == engine.asset.AtlasHandle or T == engine.asset.TilemapHandle or T == engine.asset.SceneHandle or
         T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.AnimatorHandle or T == engine.asset.MeshHandle or
-        T == engine.asset.CollisionMeshHandle;
+        T == engine.asset.CollisionMeshHandle or T == engine.asset.SoundHandle;
 }
 
 /// The entry for `handle`, or `null` for one the registry does not have — a scene naming an asset
@@ -266,7 +276,7 @@ test "a scene is found by its source file, however the path is spelled" {
     try std.testing.expectEqualStrings("/game/assets/scenes/level.json", source);
 }
 
-test "atlases, tilemaps, prefabs, fonts, meshes and collision meshes are listed by name, and nothing else" {
+test "atlases, tilemaps, prefabs, fonts, meshes, collision meshes and sounds are listed by name, and nothing else" {
     const registry =
         \\[
         \\  { "name": "tiles", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/tiles.json", "metadata": { "atlas": { "color_space": "srgb" } } },
@@ -278,7 +288,10 @@ test "atlases, tilemaps, prefabs, fonts, meshes and collision meshes are listed 
         \\  { "name": "inter", "uuid": "00000000-0000-4000-8000-0000000000a6", "source_path": "fonts/Inter-Regular.ttf", "metadata": { "font": {} } },
         \\  { "name": "pillar", "uuid": "00000000-0000-4000-8000-0000000000a7", "source_path": "meshes/pillar.gltf", "metadata": { "mesh": {} } },
         \\  { "name": "arch", "uuid": "00000000-0000-4000-8000-0000000000a8", "source_path": "meshes/arch.gltf", "metadata": { "mesh": {} } },
-        \\  { "name": "arch_shape", "uuid": "00000000-0000-4000-8000-0000000000a9", "source_path": "meshes/arch.gltf", "metadata": { "collision_mesh": {} } }
+        \\  { "name": "arch_shape", "uuid": "00000000-0000-4000-8000-0000000000a9", "source_path": "meshes/arch.gltf", "metadata": { "collision_mesh": {} } },
+        \\  { "name": "theme", "uuid": "00000000-0000-4000-8000-0000000000aa", "source_path": "sounds/theme.ogg", "metadata": { "sound": {} } },
+        \\  { "name": "jump", "uuid": "00000000-0000-4000-8000-0000000000ab", "source_path": "sounds/jump.wav", "metadata": { "sound": {} } },
+        \\  { "name": "glow", "uuid": "00000000-0000-4000-8000-0000000000ac", "source_path": "shaders/glow.frag", "metadata": { "shader": { "stage": "fragment" } } }
         \\]
     ;
     // From a buffer freed straight after, as the editor reads the file: the index must hold nothing
@@ -304,6 +317,13 @@ test "atlases, tilemaps, prefabs, fonts, meshes and collision meshes are listed 
     try std.testing.expectEqual(@as(usize, 1), registry_index.collision_meshes.len);
     try std.testing.expectEqualStrings("arch_shape", registry_index.collision_meshes[0].name);
     try std.testing.expect(registry_index.findFirst(engine.asset.CollisionMeshHandle).?.eql(try .parse("00000000-0000-4000-8000-0000000000a9")));
+    // Sounds by name, each where its source is — and a shader in the registry names nothing.
+    try std.testing.expectEqual(@as(usize, 2), registry_index.sounds.len);
+    try std.testing.expectEqualStrings("jump", registry_index.sounds[0].name);
+    try std.testing.expectEqualStrings("sounds/jump.wav", registry_index.sounds[0].source_path);
+    try std.testing.expectEqualStrings("theme", registry_index.sounds[1].name);
+    try std.testing.expect(registry_index.findFirst(engine.asset.SoundHandle).?.eql(try .parse("00000000-0000-4000-8000-0000000000ab")));
+    try std.testing.expectEqualStrings("theme", find(Sound, registry_index.sounds, try .parse("00000000-0000-4000-8000-0000000000aa")).?.name);
 
     const tiles = try engine.asset.AtlasHandle.parse("00000000-0000-4000-8000-0000000000a1");
     try std.testing.expectEqualStrings("tiles", find(Atlas, registry_index.atlases, tiles).?.name);

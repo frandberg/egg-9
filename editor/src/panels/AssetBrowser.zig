@@ -1,5 +1,6 @@
-//! The Assets panel: the game's scenes, to open with a double-click, and its atlases, textures,
-//! tilemaps, prefabs and fonts, to drag into the scene.
+//! The Assets panel: the game's scenes, to open with a double-click, its atlases, textures,
+//! tilemaps, prefabs, fonts and meshes, to drag into the scene, and the rest of what it has — animators,
+//! collision meshes, sounds — to drag onto the fields that name them.
 //!
 //! **Dragged, not clicked into place.** A sprite, a texture, a tilemap, a prefab or a font dragged onto
 //! the viewport becomes an entity where it is dropped — a texture, a sprite of the whole texture; a
@@ -135,6 +136,7 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         _ = listDraggable(RegistryIndex.Animator, "Animators", registry_index.animators, payload_kinds.animator, null, "Drag onto an Animation's Animator; the Inspector of an entity it animates edits it");
         _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's Viewport to place it where it lands, or onto a mesh's Mesh");
         _ = listDraggable(RegistryIndex.CollisionMesh, "Collision meshes", registry_index.collision_meshes, payload_kinds.collision_mesh, null, "Drag onto a static body's mesh shape: the triangles it collides as");
+        _ = listDraggable(RegistryIndex.Sound, "Sounds", registry_index.sounds, payload_kinds.sound, null, "Drag onto a source's Sound");
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();

@@ -294,9 +294,9 @@ fn For(comptime format: Format) type {
             .scene2d => .{
                 .{ "prefab", icons.prefab }, .{ "tilemap", icons.tilemap }, .{ "text", icons.text },
                 .{ "sprite", icons.sprite }, .{ "shape", icons.shape },     .{ "light", icons.light },
-                .{ "camera", icons.camera }, .{ "body", icons.body },
+                .{ "camera", icons.camera }, .{ "source", icons.source },   .{ "body", icons.body },
             },
-            .scene3d => .{ .{ "mesh", icons.mesh }, .{ "light", icons.light }, .{ "camera", icons.camera }, .{ "body", icons.body } },
+            .scene3d => .{ .{ "mesh", icons.mesh }, .{ "light", icons.light }, .{ "camera", icons.camera }, .{ "source", icons.source }, .{ "body", icons.body } },
         };
 
         /// What an entity is, as drawn — an instance's components are its prefab's — by the first it has of

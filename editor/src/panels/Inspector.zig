@@ -403,7 +403,7 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
         .{ "shape", icons.shape },                .{ "light", icons.light },
         .{ "camera", icons.camera },              .{ "prefab", icons.prefab },
         .{ "parent", icons.parent },              .{ "screen_anchor", icons.viewport },
-        .{ "mesh", icons.mesh },
+        .{ "mesh", icons.mesh },                  .{ "source", icons.source },
     };
     inline for (pairs) |pair| if (comptime std.mem.eql(u8, pair[0], name)) return pair[1];
     return icons.entity;
@@ -553,9 +553,15 @@ test "a union switched to another variant, or edited in one the target lacks, is
 test "a component added names the registry's first asset of each kind it leaves unset, and nothing else changes" {
     var registry_index = try RegistryIndex.parse(std.testing.allocator, ".",
         \\[{"name": "inter", "uuid": "00000000-0000-4000-8000-0000000000f1", "source_path": "fonts/inter.ttf", "metadata": {"font": {}}},
-        \\ {"name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "tilemaps/ground.json", "metadata": {"tilemap": {}}}]
+        \\ {"name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "tilemaps/ground.json", "metadata": {"tilemap": {}}},
+        \\ {"name": "hum", "uuid": "00000000-0000-4000-8000-0000000000c1", "source_path": "sounds/hum.wav", "metadata": {"sound": {}}}]
     );
     defer registry_index.deinit();
+    // A source gets a sound it can play, chosen by name from then on.
+    var source = engine.scene.storage.makeDefault(engine.audio.Source);
+    fillUnsetAssets(engine.audio.Source, &source, &registry_index);
+    try std.testing.expect(source.sound.eql(.fromInt(0x00000000_0000_4000_8000_0000000000c1)));
+    try std.testing.expectEqual(@as(f32, 1), source.volume);
     var text = engine.scene.storage.makeDefault(engine.renderer2d.text.Text);
     fillUnsetAssets(engine.renderer2d.text.Text, &text, &registry_index);
     try std.testing.expect(text.font.eql(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));

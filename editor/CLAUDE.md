@@ -680,8 +680,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
   reaches, nor a model's buffers and images, which a mesh's model names (`asset.gltf.findExternalFiles`,
   the build's own reading), nor a file no kind fits (a license, a note) — each with the kind its extension and, for JSON,
-  its directory suggest; a `.wav` or an `.ogg` is a sound, built by the next build and used by nothing in
-  the editor yet. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name (empty
+  its directory suggest; a `.wav` or an `.ogg` is a sound, built by the next build and then a source's to
+  play. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name (empty
   takes the one derived from the file) and the kind's metadata, each field by its type, as `asset-reg --
   add` takes them as flags — enums, bools, numbers, strings and optional strings, a compile error for
   any other type, so a new field cannot be left out. Not the inspector's reflection, which refuses the
@@ -693,7 +693,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   tilemaps and animators are used at once, and textures, atlases, fonts, shaders and meshes after the next build, which the
   form says. Scanned when the panel opens, on request and after a registration, never each frame.
 - **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, textures, tilemaps,
-  prefabs, fonts, animators, meshes and collision meshes** from the registry, and an atlas's sprites as thumbnails, filtered by
+  prefabs, fonts, animators, meshes, collision meshes and sounds** from the registry, and an atlas's sprites as thumbnails, filtered by
   name, at a size the slider sets, or a texture chosen, as large as the panel allows with its size. A
   scene double-clicked opens. The panel loads an atlas or a texture the first time it is shown, through
   the editor's `AssetSet`, so the editor holds one reference per atlas and texture it has shown. A
@@ -706,7 +706,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     Hierarchy row, a new child of it; dropped on a field of its kind in the inspector, it sets that
     field. Either is one undo step, by being an edit. `Document.addAsset` is the one way an entity is
     made from a dropped asset, and `payload_kinds.acceptAsset` the one reading of the drop. An animator
-    makes no entity alone, so it is dropped on an Animation's Animator only.
+    makes no entity alone, so it is dropped on an Animation's Animator only, and a sound on a source's
+    Sound only.
   - **A dropped tilemap gets both its components** — the renderer's `Tilemap` and physics'
     `TilemapCollider` — naming the one map: a map is usually both, and taking the collider off scenery
     is one click. A map's cell size is the map file's (`cell_size`), like an atlas's
@@ -1099,7 +1100,7 @@ what it is fitted to.
 - **The editor's own widgets are what needs the game's assets (`panels/widgets.zig`)**, handed to the
   inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a list
   with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map, a
-  `TilemapCollider`'s, a prefab and a font are picked by name, the collider's friction drawn with its
+  `TilemapCollider`'s, a prefab, a font and a source's sound are picked by name, the collider's friction drawn with its
   range, and the rest of each handed back to reflection (`inspector.editOtherFields`). The engine's
   `Sprite` is drawn flat — From (an atlas sprite or a texture), then atlas, sprite and preview, or the
   texture and its preview, then the tint — rather than as a row called "Source" that opens; a sprite or
