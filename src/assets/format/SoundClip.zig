@@ -1,7 +1,7 @@
 //! A sound baked for the mixer: its frames of 16-bit samples at the rate it was recorded at, laid out as
-//! a sound is made from them (`core.Audio.createSound`). What `asset_baker` makes of every sound the
-//! runtime loads — a WAV or an Ogg Vorbis file decoded at build time — and the loader reads with
-//! nothing to decode: the one definition both go through, as `TextureImage.zig` is for textures.
+//! a sound is made from them (`core.Audio.createSound`). What `asset_baker` makes of a WAV or an Ogg
+//! Vorbis file, decoded at build time, so that what reads it has nothing to decode: the one definition
+//! of the file, as `TextureImage.zig` is for textures.
 //!
 //! **The file** (`egg9.sound`): a header of `header_size` bytes — `magic`, then six little-endian
 //! `u32`s: the version, the `Format`, the channels, the rate in frames per second, the number of frames,

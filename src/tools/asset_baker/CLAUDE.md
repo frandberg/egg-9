@@ -223,9 +223,9 @@ it.
   would be a second resampling. The source is told by its first bytes, `RIFF` or `OggS`, not its
   name. **Refused by name before anything is decoded**: no channel or more than two
   (`SoundChannelsUnsupported`) and a rate outside the mixer's 8 to 192 kHz (`SoundRateOutOfRange`) —
-  what `asset.SoundClip` and the mixer refuse, so the build fails rather than the load — and, decoded,
-  no frame (`SoundEmpty`). Not a downmix of more channels: which of them a game wants is the art's
-  to say, in the file it exports.
+  what `asset.SoundClip` and the mixer refuse, so the build fails rather than whatever makes a sound
+  of it — and, decoded, no frame (`SoundEmpty`). Not a downmix of more channels: which of them a game
+  wants is the art's to say, in the file it exports.
 - **Ogg Vorbis through stb_vorbis, behind a shim** (`sound/vorbis_shim.c`, `Vorbis.zig`): the same
   pinned `stb` package as stb_truetype, compiled with its shim into a library of its own (`vorbis`),
   for the same reason — no C in a fuzzed module. From memory only: stdio and the push API are compiled

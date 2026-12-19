@@ -45,8 +45,8 @@ pub const gltf = @import("gltf.zig");
 /// A texture baked for the GPU — every image the runtime loads: its texels and mip levels, ready to
 /// upload. See `TextureImage.zig`.
 pub const TextureImage = @import("TextureImage.zig");
-/// A sound baked for the mixer — every sound the runtime loads: its frames of 16-bit samples at its own
-/// rate. See `SoundClip.zig`.
+/// A sound baked for the mixer — what the baker makes of a WAV or an Ogg Vorbis file: its frames of
+/// 16-bit samples at its own rate. See `SoundClip.zig`.
 pub const SoundClip = @import("SoundClip.zig");
 /// What every page shares — an atlas's, a font's and a mesh's.
 pub const pages = @import("pages.zig");
