@@ -480,9 +480,11 @@ pub fn World(comptime GameComponents: type) type {
         /// places and the camera's move, so a frame drawn between steps draws them from where they were:
         /// physics stepped, every entity whose body moved or turned placed where the body now is, with
         /// everything under it, so what it draws follows; then every animator moved on, each frame it now
-        /// shows handed to the renderer. The step's contacts are `contacts`.
+        /// shows handed to the renderer. The step's contacts are `contacts`. After a reload, each source
+        /// that was playing a sound it replaced plays again from the new one (`SourceSet.refreshSounds`).
         pub fn update(self: *World2D, dt: f32) UpdateError!void {
             self.entities.beginStep();
+            if (self.sources) |*sources| sources.refreshSounds(&self.assets);
             self.previous_camera = self.camera;
             self.contacts = try self.physics.step(dt);
             self.syncBodies();

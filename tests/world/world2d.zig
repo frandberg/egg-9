@@ -1265,3 +1265,32 @@ test "a scene's sources play where their entities are, at z 0, move and stop wit
     try std.testing.expectEqual(null, silent.get(silent.findByUuid(testUuid(2)).?).?.instance.source);
     try std.testing.expect(!silent.assets.holds(.{ .sound = chirp }));
 }
+
+test "after a reload, a world's update plays again each source that was playing a sound it replaced" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(std.testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    const testing_root = asset_manager.testing;
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, audio, try testing_root.makeArtifactRoot(arena.allocator(), &tmp));
+    defer manager.deinit();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    var world: World2D = try .load(std.testing.allocator, manager.assets(), &renderer, audio, testing_root.chiming);
+    defer world.deinit();
+    const bell = world.get(world.findByUuid(try .parse("00000000-0000-4000-8000-000000000051")).?).?.instance.source.?;
+    const before = world.sources.?.voice(bell).?;
+
+    try testing_root.rebuildArtifactRoot(arena.allocator(), &tmp, "next", testing_root.scene_bytes, testing_root.tilemap_bytes);
+    try testing_root.writeSound(arena.allocator(), &tmp, "next/sounds", "chirp", 2, 8000, &testing_root.chirp_stereo_samples);
+    try tmp.dir.createDirPath(std.testing.io, "next/scenes");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/scenes/chiming.json", .data = testing_root.chiming_bytes });
+    _ = try manager.reloadChanged();
+    try std.testing.expect(!audio.isPlaying(before));
+    try world.update(1.0 / 60.0);
+    try std.testing.expect(audio.isPlaying(world.sources.?.voice(bell).?));
+}

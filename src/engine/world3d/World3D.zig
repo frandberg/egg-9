@@ -268,9 +268,11 @@ pub fn remove(self: *World3D, id: Id) bool {
 /// places and the camera's move, so a frame drawn between steps draws them from where they were:
 /// physics stepped (`physics3d.Simulation.step`), and each body it moved carried back to its entity,
 /// which carries what is under it — its drawables, its children. The step's contacts are `contacts`
-/// until the next.
+/// until the next. After a reload, each source that was playing a sound it replaced plays again from
+/// the new one (`SourceSet.refreshSounds`).
 pub fn update(self: *World3D, dt: f32) UpdateError!void {
     self.entities.beginStep();
+    if (self.sources) |*sources| sources.refreshSounds(&self.assets);
     self.previous_camera = self.camera;
     self.contacts = try self.physics.step(dt);
     self.syncBodies();

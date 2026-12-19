@@ -480,3 +480,33 @@ test "a scene's sources play where their entities are, move and stop with them, 
     try std.testing.expectEqual(null, silent.sources);
     try std.testing.expectEqual(null, silent.get(silent.findByUuid(testUuid(2)).?).?.instance.source);
 }
+
+test "after a reload, a world's update plays again each source that was playing a sound it replaced" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(std.testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    const testing_root = asset_manager.testing;
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager: GpuManager = try .init(std.testing.allocator, std.testing.io, backend.gpuContext(), audio, try testing_root.makeArtifactRoot(arena.allocator(), &tmp));
+    defer manager.deinit();
+    var renderer: Renderer3D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    var scene: Scene3D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("brook"), .transform = at(0, 0, 3), .source = .{ .sound = testing_root.chirp, .looping = true } });
+    var world: World3D = try .init(std.testing.allocator, manager.assets(), &renderer, audio, &scene);
+    defer world.deinit();
+    const brook = world.get(world.findByUuid(testUuid(1)).?).?.instance.source.?;
+    const before = world.sources.?.voice(brook).?;
+
+    try testing_root.rebuildArtifactRoot(arena.allocator(), &tmp, "next", testing_root.scene_bytes, testing_root.tilemap_bytes);
+    try testing_root.writeSound(arena.allocator(), &tmp, "next/sounds", "chirp", 2, 8000, &testing_root.chirp_stereo_samples);
+    _ = try manager.reloadChanged();
+    try std.testing.expect(!audio.isPlaying(before));
+    try world.update(1.0 / 60.0);
+    try std.testing.expect(audio.isPlaying(world.sources.?.voice(brook).?));
+}

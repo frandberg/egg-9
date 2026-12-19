@@ -262,3 +262,43 @@ test "a source autoplayed with no voice free is added silent, and plays once ask
     try sources.play(&fixture.assets, second);
     try testing.expect(fixture.mixer.audio().isPlaying(sources.voice(second).?));
 }
+
+test "after a reload, a source playing a sound it replaced plays again from the new one; the rest are left" {
+    var fixture: Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const audio = fixture.mixer.audio();
+    var sources: SourceSet = .init(testing.allocator, audio);
+    defer sources.deinit();
+    const ambience = try sources.add(&fixture.assets, looping_chirp, null);
+    const blip = try sources.add(&fixture.assets, .{ .sound = fixtures.chirp }, null);
+    var waiting = looping_chirp;
+    waiting.autoplay = false;
+    const idle = try sources.add(&fixture.assets, waiting, null);
+    const before = sources.voice(ambience).?;
+    // The one-shot runs out, a tenth of a second of the mixer's 48 kHz, and the frame's flush forgets it.
+    var out: [6000 * Mixer.channels]f32 = undefined;
+    fixture.mixer.render(&out);
+    fixture.mixer.pump();
+    sources.flush();
+    try testing.expectEqual(null, sources.voice(blip));
+    // Nothing reloaded: nothing changes.
+    sources.refreshSounds(&fixture.assets);
+    try testing.expectEqual(before, sources.voice(ambience).?);
+
+    // A build makes the sound stereo: the reload destroys the old one, stopping the voice playing it.
+    const arena = fixture.arena.allocator();
+    try fixtures.rebuildArtifactRoot(arena, &fixture.tmp, "next", fixtures.scene_bytes, fixtures.tilemap_bytes);
+    try fixtures.writeSound(arena, &fixture.tmp, "next/sounds", "chirp", 2, 8000, &fixtures.chirp_stereo_samples);
+    try testing.expectEqual(1, try fixture.manager.reloadChanged());
+    try testing.expect(!audio.isPlaying(before));
+    sources.refreshSounds(&fixture.assets);
+    const after = sources.voice(ambience).?;
+    try testing.expect(audio.isPlaying(after));
+    // Heard as the new sound: a quarter of full scale in each channel, by balance at the center.
+    const heard = fixture.hear();
+    try testing.expectApproxEqAbs(0.25, heard.left, 1e-4);
+    // The one-shot that had ended, and the source never played, stay silent.
+    try testing.expectEqual(null, sources.voice(blip));
+    try testing.expectEqual(null, sources.voice(idle));
+}

@@ -1461,8 +1461,13 @@ how distance is heard (`core.Audio.Voice.Spatial`), placed by its entity's world
   standing. Warned of once; the game's `play` tries again. Out of memory and the source's own refusals
   still fail.
 - **A source's sound is resolved when it plays** (`play` through the `AssetSet` it was added through),
-  so a reload that replaced the sound — stopping the voice playing the old one — plays the new one the
-  next time; a world rebuilt on `revision` starts its autoplayed sources again.
+  **and again after a reload** (`refreshSounds`, from the world's `update`, the step after the runtime
+  reloaded): a reload that replaced a sound destroyed it, stopping its voices, and each source that was
+  playing it plays again from the new sound's start — music and ambience come back after a rebuild,
+  with nothing of the game's. **"Was playing" is the set's own record**: the mixer's `isPlaying` is
+  false alike for a voice the reload stopped and one that ran out, so each frame's `flush` forgets a
+  voice that ended, and a source still holding one when the revision moves was playing — a one-shot
+  that finished is not sounded again.
 - **What a source says is held to the mixer's bounds by both scenes' loads** (`Source.check`: its
   volume, its pitch, its spatial range), each refused by name with the entity, as a turn that is no
   turn is: a value no voice takes is the file's fault, found when the scene is read rather than when

@@ -233,7 +233,10 @@ At the root:
     placed and moved only once flushed, every source moved flushed however many batches it takes, one
     not autoplayed played when asked, again from the start, and stopped, a removed one's voice stopped
     and every voice stopped with the set, one heard unplaced staying so, the set's voices in the root
-    of the view it was made with, and a sound that cannot be loaded refused leaving nothing;
+    of the view it was made with, a sound that cannot be loaded refused leaving nothing, moves a full
+    queue cannot take kept for the next frame and a place no finite point dropped, an autoplay with no
+    voice free added silent, and after a reload the source that was playing the replaced sound playing
+    the new one, a one-shot that had ended and one never played left silent;
   - **`tests/shaders/`**: the engine's committed shaders, SPIR-V and MSL, each mode's variant, byte
     for byte what their sources compile and convert to;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
@@ -343,7 +346,7 @@ At the root:
   move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
   is — a scene's prefab
   instances spawned over the real asset
-  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
@@ -357,7 +360,8 @@ At the root:
   collision mesh, a dynamic crate landing on one and left where it landed when its parent moves, the
   physics drawn into its renderer's lines — its sources in a real mixer heard at their entity's place
   under a turned parent, moved with it — heard on the other side once a frame hands a move across the
-  listener over — and stopped with it, none with no audio — and a mesh ready once waited for — its vertices
+  listener over — and stopped with it, none with no audio, after a reload the next step playing it
+  again from the new sound — and a mesh ready once waited for — its vertices
   addressable, a texture per page — and freed by its unload, a mesh's clusters loaded into a buffer of their own beside the vertices
   they name and their triangles, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
   its vertices, or whose cluster strays more than its parent each refused by name, a wait on an

@@ -12,8 +12,9 @@
 //! point is dropped: each warned of once, and neither fails the frame.
 //!
 //! **A source's sound is resolved each time it plays**, through the `AssetSet` it was added through,
-//! which holds the sound asset: a reload replaces the sound, stopping the voice playing it, and the
-//! next `play` plays the new one.
+//! which holds the sound asset: a reload replaces the sound, stopping the voice playing it, and
+//! `refreshSounds` — once a step, from a world's `update` — starts again from the new sound each source
+//! that was playing the old one, so music and ambience come back after a rebuild.
 
 const std = @import("std");
 const math = @import("math");
@@ -36,8 +37,10 @@ const Entry = struct {
     source: Source,
     /// Where it is heard from, its entity's place; `null` for one heard unplaced, which never moves.
     position: ?math.Vec3f,
-    /// The voice it last played, which may have ended since.
+    /// The voice it plays, forgotten by the first `flush` after it ends.
     voice: ?Voice.Handle = null,
+    /// The mixer's sound that voice plays: what a reload that replaced the sound is told by.
+    playing: ?Audio.Sound.Handle = null,
     /// Moved since its place was last handed to the mixer (`flush`).
     moved: bool = false,
 };
@@ -50,6 +53,10 @@ warned_of_full_queue: bool = false,
 warned_of_invalid_position: bool = false,
 /// Whether `add` has warned of a source it could find no voice for, which it does once.
 warned_of_no_voice: bool = false,
+/// Whether `refreshSounds` has warned of a source it could not start again, which it does once.
+warned_of_no_restart: bool = false,
+/// The `Assets.revision` `refreshSounds` last resolved the sounds at.
+revision: u64 = 0,
 
 /// A set whose voices play through `audio`, into its view's root bus.
 pub fn init(allocator: std.mem.Allocator, audio: Audio) SourceSet {
@@ -112,8 +119,35 @@ pub fn play(self: *SourceSet, assets: *const AssetSet, handle: Handle) PlayError
     const sound = assets.sound(entry.source.sound) orelse return error.AssetNotLoaded;
     if (entry.voice) |playing| try self.audio.stop(playing, .zero);
     entry.voice = null;
+    entry.playing = null;
     entry.voice = try self.audio.play(entry.source.placeAt(sound.handle, entry.position));
+    entry.playing = sound.handle;
     entry.moved = false;
+}
+
+/// Once the assets' revision has moved — a reload after a build — every source that was playing a sound
+/// the reload replaced, which stopped it, played again from the new sound's start; the rest left as
+/// they are. A source that cannot be played again — no voice free, the queue full, the sound now
+/// failing to load — stays silent, warned of once. Once a step, before anything plays: a world's
+/// `update` calls it.
+pub fn refreshSounds(self: *SourceSet, assets: *const AssetSet) void {
+    const now = assets.assets.revision();
+    if (now == self.revision) return;
+    self.revision = now;
+    var it = self.entries.iterator();
+    while (it.next()) |found| {
+        const entry = found.value;
+        const played = entry.playing orelse continue;
+        if (entry.voice == null) continue;
+        if (assets.sound(entry.source.sound)) |sound| if (sound.handle.eql(played)) continue;
+        // Its voice was stopped with the sound it played.
+        entry.voice = null;
+        entry.playing = null;
+        self.play(assets, found.handle) catch |err| if (!self.warned_of_no_restart) {
+            self.warned_of_no_restart = true;
+            log.warn("a source playing a sound a reload replaced could not be played again ({t}): it is silent until played", .{err});
+        };
+    }
 }
 
 /// The source's voice ended, fading out over `fade` first. Nothing for a removed source or one not
@@ -123,10 +157,11 @@ pub fn stop(self: *SourceSet, handle: Handle, fade: std.Io.Duration) Audio.Error
     const playing = entry.voice orelse return;
     try self.audio.stop(playing, fade);
     entry.voice = null;
+    entry.playing = null;
 }
 
-/// The voice the source last played — for the mixer's other calls, `Audio.isPlaying`, `setVolume` —
-/// which may have ended since; `null` for a source that has played none, or a removed one.
+/// The voice the source plays — for the mixer's other calls, `Audio.isPlaying`, `setVolume` — which may
+/// have ended since the last `flush`; `null` for a source playing none, or a removed one.
 pub fn voice(self: *const SourceSet, handle: Handle) ?Voice.Handle {
     return (self.entries.get(handle) orelse return null).voice;
 }
@@ -146,9 +181,9 @@ pub fn setPosition(self: *SourceSet, handle: Handle, at: math.Vec3f) void {
 }
 
 /// Every source moved since the last flush handed to the mixer where it is now (`Audio.setPositions`),
-/// once a frame. A queue too full for a batch keeps it and the rest for the next flush; a place that
-/// is no finite point — bad data of the app's — is dropped, the source heard where it last was. Each
-/// is warned of once.
+/// once a frame, and every voice that ended since forgotten. A queue too full for a batch keeps it and
+/// the rest for the next flush; a place that is no finite point — bad data of the app's — is dropped,
+/// the source heard where it last was. Each is warned of once.
 pub fn flush(self: *SourceSet) void {
     var batch: [64]Voice.PositionUpdate = undefined;
     var in_batch: [64]*Entry = undefined;
@@ -156,6 +191,11 @@ pub fn flush(self: *SourceSet) void {
     var it = self.entries.iterator();
     while (it.next()) |found| {
         const entry = found.value;
+        // A one-shot that ran out: what tells a reload's `refreshSounds` it was not playing.
+        if (entry.voice) |playing| if (!self.audio.isPlaying(playing)) {
+            entry.voice = null;
+            entry.playing = null;
+        };
         if (!entry.moved) continue;
         const at = entry.position.?;
         const live = entry.voice orelse {
