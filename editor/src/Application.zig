@@ -818,7 +818,11 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
             self.stopPlay("stopped: the game's update failed ({s})", .{why});
             return .none;
         };
-        if (request == .quit) self.stopPlay("stopped by the game", .{});
+        switch (request) {
+            .none => {},
+            .quit => self.stopPlay("stopped by the game", .{}),
+            .capture => |capture| self.play.askCapture(capture),
+        }
     }
     return .none;
 }
@@ -847,6 +851,8 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) error{}!voi
 }
 
 pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction: f32) RenderError!void {
+    // The game's frame a capture copied last time, submitted by now, before this one records.
+    self.play.finishCapture(self.ctx.io);
     const now = std.Io.Timestamp.now(self.ctx.io, .awake);
     if (self.last_frame) |last| self.dt = std.math.clamp(engine.utils.time.seconds(last.durationTo(now)), 1e-3, 0.1);
     self.last_frame = now;

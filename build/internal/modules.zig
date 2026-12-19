@@ -220,7 +220,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/application/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, config_import, asset_import },
+        .imports = &.{ core_import, config_import, asset_import, math_import, utils_import },
     });
     const application_import = std.Build.Module.Import{ .name = "application", .module = application };
 
@@ -344,7 +344,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
             // the engine into the manager is `asset_set_tests`, under `tests/`.
-            .imports = &.{ core_import, asset_import, math_import, config_import },
+            .imports = &.{ core_import, asset_import, math_import, config_import, application_import },
         });
 
         // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —

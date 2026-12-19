@@ -8,6 +8,7 @@ const AssetManager = @import("asset_manager/manager.zig").Manager;
 const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
 const FixedStep = @import("pacing/FixedStep.zig");
+const Capture = @import("presentation/Capture.zig");
 
 const WindowSystemBackend = @import("platform/window_system.zig").Backend;
 const log = std.log.scoped(.runtime);
@@ -27,6 +28,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
     const CanvasName = application.CanvasName(declaration);
     const has_canvases = declaration.canvases.len > 0;
     const draws = @hasDecl(App, "onRender");
+    // What a capture copies: the first canvas's surface, as a frame the app drew presents it.
+    const captures = draws and has_canvases and config.hasPresentation();
     if (has_canvases and !(config.hasWindowSystem() and config.hasPresentation())) {
         @compileError(@typeName(App) ++ " declares canvases, so the program's platform needs a window system and a GPU with presentation");
     }
@@ -73,6 +76,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// How many of `windows` exist — made in declaration order, so these are the first ones. What
         /// an unwind and `deinit` destroy.
         windows_made: usize = 0,
+        /// The frames written as PNGs: those the app asks for.
+        capture: if (captures) Capture else void,
 
         const Self = @This();
 
@@ -114,11 +119,16 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 .gpu = undefined,
                 .gpu_bootstrap = undefined,
                 .asset_manager = undefined,
+                .capture = undefined,
                 .shutdown = .{},
             };
 
             runtime.frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer runtime.frame_arena.deinit();
+
+            if (comptime captures) runtime.capture = Capture.init(allocator);
+            // Nothing is copied before the app's first frame, so there is no buffer yet.
+            errdefer if (comptime captures) runtime.capture.deinit(null);
 
             // The GPU library, then the window system told where it is, then the window system, then
             // the GPU backend presenting through it (`src/runtime/CLAUDE.md`).
@@ -182,6 +192,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 };
             }
             self.deinitApplication();
+            if (comptime captures) self.capture.deinit(self.gpu.gpuContext());
             // After the app, whose renderers drew to them; the surface before its window.
             if (comptime has_canvases) self.destroyWindows();
             self.asset_manager.deinit();
@@ -236,6 +247,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 try self.renderApplication();
                 try self.gpuBackend().submit();
                 if (comptime config.hasPresentation()) shown = try self.gpuBackend().present();
+                if (comptime captures) self.capture.finish(self.io, self.gpu.gpuContext(), shown);
             }
 
             if (self.quit_requested) {
@@ -346,7 +358,13 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 log.err("application update failed: {}", .{err});
                 return;
             };
-            if (request == .quit) self.quit_requested = true;
+            switch (request) {
+                .none => {},
+                .quit => self.quit_requested = true,
+                .capture => |capture| if (comptime captures) self.capture.ask(capture) else {
+                    log.warn("frame not captured to {s}: the program draws no canvas", .{capture.path});
+                },
+            }
         }
 
         fn renderApplication(self: *Self) !void {
@@ -355,6 +373,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
             hosted.render(frame, self.fixed_step.fraction()) catch |err| {
                 log.err("application render failed: {}", .{err});
             };
+            // After everything the app drew, on a command buffer vended after its own.
+            if (comptime captures) self.capture.copy(self.gpu.gpuContext(), frame, self.windows.getPtr(comptime std.enums.values(CanvasName)[0]).surface);
             try self.gpuBackend().endRendering();
         }
 
