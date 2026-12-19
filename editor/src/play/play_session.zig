@@ -766,13 +766,12 @@ var noisy_root: ?engine.Audio.Bus.Handle = null;
 var noisy_bus: ?engine.Audio.Bus.Handle = null;
 var noisy_voice: ?engine.Audio.Voice.Handle = null;
 
-/// A fake game playing a loud, endless sound into a bus of its own, which it forgets when it stops; its
-/// sound it destroys.
+/// A fake game playing a loud, endless sound into a bus of its own, all of which it forgets when it
+/// stops: the sound is left to the mixer, so what ends the voice is the game's bus destroyed, not the
+/// sound — destroying a sound stops its voices.
 const Noisy = struct {
     pub const declaration = audio_host;
-    audio: engine.Audio,
-    sound: engine.Audio.Sound.Handle,
-    pub fn onInit(self: *@This(), ctx: application.Context(declaration)) !void {
+    pub fn onInit(_: *@This(), ctx: application.Context(declaration)) !void {
         const audio = ctx.audio();
         const samples: [64]i16 = @splat(std.math.maxInt(i16));
         const sound = try audio.createSound(.{ .channels = 1, .rate = 48_000, .samples = &samples });
@@ -780,11 +779,8 @@ const Noisy = struct {
         noisy_root = audio.master();
         noisy_bus = bus;
         noisy_voice = try audio.play(.{ .sound = sound, .bus = bus, .looping = true });
-        self.* = .{ .audio = audio, .sound = sound };
     }
-    pub fn onDeinit(self: *@This()) void {
-        self.audio.destroySound(self.sound) catch unreachable;
-    }
+    pub fn onDeinit(_: *@This()) void {}
     pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
         return .none;
     }
@@ -836,6 +832,7 @@ test "a game's audio is a bus of the host's mixer: paused with it, left paused b
     try std.testing.expectError(error.BusNotFound, host.setBusVolume(noisy_bus.?, 1, .zero));
     try std.testing.expectEqual(@as(f32, 0), renderLoudness(&mixer));
     mixer.pump();
+    // The sound the game forgot is the mixer's until it goes, freed by `mixer.deinit`.
 }
 
 /// A fake game making a bus of its own, and nothing else.
