@@ -69,7 +69,8 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: e
     // Made in place: the world keeps a pointer to the renderer.
     self.renderer = try .init(ctx.allocator, ctx.gpu(), .{});
     errdefer self.renderer.deinit();
-    self.world = try .load(ctx.allocator, ctx.assets, &self.renderer, start_scene);
+    // No audio, as declared: a scene's sources play silent. A game declaring audio passes `ctx.audio()`.
+    self.world = try .load(ctx.allocator, ctx.assets, &self.renderer, null, start_scene);
 }
 
 pub fn onDeinit(self: *Game) void {
