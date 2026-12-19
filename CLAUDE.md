@@ -192,7 +192,11 @@ At the root:
     font or mesh load refused by name and a collision mesh read in place, a broken one refused by name, a
     mesh's triangles read into memory — counted apart from the mesh, holding another root back, a
     clustered one's its own, a broken one refused by name, out of memory leaving nothing, read again when
-    a build changed only their buffer; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
+    a build changed only their buffer; a sound made in a real mixer rendered with no output — played as
+    its file holds it, counted, destroyed with its last unload and its voice stopped, refused by name
+    without audio and by the format's name when broken, replaced by a reload that changed it with the
+    old one's voice stopped and kept by one that only moved it, each allocation failed in turn leaving
+    nothing in the manager or the mixer; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
     followed no sooner than nine tenths of the display's period, one no window showed once a step is owed,
@@ -215,7 +219,9 @@ At the root:
     collision mesh, its corners welded to eight, its twelve edges real and no diagonal; and a `.glb`
     sphere of 8192 triangles, the smallest cut into clusters, baked with them; a WAV baked to its samples
     exactly and an Ogg Vorbis tone to within a bound of its sine, each at its own rate), and the
-    engine's `AssetSet` — a failed wait giving back its own reference alone, a sound refused as no load takes one — scene loading, a scene's kind
+    engine's `AssetSet` — a failed wait giving back its own reference alone, a sound refused by name without audio, the
+    pipeline's baked WAV and Ogg loaded into a real mixer at their channels and lengths and the Ogg
+    played with its channels apart — scene loading, a scene's kind
     read from its file, a 3D scene's file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
     poll by name — and drawn bounds against the real manager;
@@ -1228,14 +1234,14 @@ live`).
   committed `registry.json` edited through `asset-reg` (`egg9 build . asset-reg -- …`), a generated manifest, artifacts
   built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, animators, fonts, meshes,
   collision meshes and sounds (textures and the last four baked by `asset_baker`, a mesh and a collision
-  mesh from glTF, a sound from a WAV or an Ogg Vorbis file; no `Assets` entry loads a sound). The formats are
+  mesh from glTF, a sound from a WAV or an Ogg Vorbis file). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset
   manager behind it — counted loads, started and then waited for or polled, their work run through
   the program's `std.Io` and finished on the manager's thread, a failed load's error kept until its
   last unload, residency per resource, every image a texture baked at build time with its mip chain,
-  uploaded as it is read. A
+  uploaded as it is read, every sound made in the program's mixer on the manager's thread. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and
@@ -1388,12 +1394,13 @@ decision changes it.
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
   under another fingerprint — which no test root has yet: a dynamic library a build step makes,
   handed to a test root of the build's (`TestRoots`).
-- **A played game's forgotten sounds stay in the editor's mixer until the editor exits.** A sound
+- **A played game's sounds made in code stay in the editor's mixer until the editor exits.** A sound
   belongs to no bus: Stop destroys the game's bus with every voice and bus under it, but a sound the
-  game made and never destroyed keeps its frames in the mixer, play after play. Giving a sound to the
-  view it was made through is a change to `core.Audio` and the mixer, left for step 11 of the audio
-  plan — counted sound assets, loaded through the game's served `Assets` and given back with its
-  play — which may settle it for sounds from assets; one made from frames in code would still need it.
+  game made from frames (`Audio.createSound`) and never destroyed keeps its frames in the mixer, play
+  after play. A sound asset is the asset manager's, destroyed with its last unload like any asset, so
+  a game that balances its loads leaves none behind; one that forgets to unload leaves its load
+  counted, as it would a texture's — the editor gives back no load of a game's it did not see made.
+  Giving a sound to the view it was made through is a change to `core.Audio` and the mixer.
 - **A code swap keeping the game's bus and its voices has no test.** `PlaySession.swap` names nothing
   of the play's audio, so the bus outlives a swap by absence, and a test of it — a sounding game
   swapped for a copy of the same layout, its voice still heard and its bus still found — pins only

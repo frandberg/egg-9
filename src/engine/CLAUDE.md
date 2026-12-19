@@ -1024,12 +1024,10 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   blocks; a reference is recorded only once the load succeeded, and given back at once when the
   wait reports a failure — but never when `load*` itself refused, which took none: unloading then
   would release *another owner's* reference, the editor's while it hosts a game, and free an asset
-  still in use. **Its getters (`texture`, `atlas`, `font`, `tilemap`) answer for what the set holds, never
+  still in use. **Its getters (`texture`, `atlas`, `font`, `tilemap`, `sound`, …) answer for what the set holds, never
   for what is loaded**: what a hosted game loaded vanishes when the game stops, so "is it loaded?"
   says nothing about whether this owner may rely on it. Each rule has a headless test against a real
   manager (`tests/assets/asset_set.zig`, which crosses from the engine into the runtime).
-  - **A sound is refused at `start`** (`error.Unsupported`): `Assets` has no load for one, and a set
-    is reached by any kind's handle.
   - **One set, not one per kind**: the rules are the count's, and the count knows no kinds, so a set
     per kind — atlases, tilemaps, background textures — is the same list written several times.
   - **`start` takes a reference without waiting**, for loading while the app runs (`SceneLoad`), and

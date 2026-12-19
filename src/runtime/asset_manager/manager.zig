@@ -5,14 +5,14 @@
 //! `install_root.zig` beside it says where an installation keeps its artifacts.
 //!
 //! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadFont`/`loadMesh`/`loadScene`/
-//! `loadPrefab`/`loadTilemap` do the work on the first load and take one more reference on every later one, `unload` drops a
+//! `loadPrefab`/`loadTilemap`/`loadSound` do the work on the first load and take one more reference on every later one, `unload` drops a
 //! reference and frees the asset at zero, and access (`texture`, `shaderCode`, …) never loads — see
 //! `src/core/CLAUDE.md`. A load that fails keeps its error, which `wait` and `status` report, until
 //! its last unload.
 //!
 //! **A load's work runs through the `std.Io` the manager is handed** — reading, decoding, mip levels —
 //! and is finished on the manager's own thread (`finishLoads`, `wait`, `status`), where its textures
-//! are made: see `src/runtime/CLAUDE.md`.
+//! and sounds are made: see `src/runtime/CLAUDE.md`.
 //!
 //! **What is loaded can be reloaded** (`reloadChanged`), for an app that declared `reload_assets`:
 //! the manifest read again, and each loaded asset whose files or metadata changed read again in
@@ -104,8 +104,8 @@ const Loaded = union(asset.Kind) {
     animator: []const u8,
     mesh: LoadedMesh,
     collision_mesh: LoadedCollisionMesh,
-    /// None: no `load*` takes a sound, so none is ever loaded.
-    sound: noreturn,
+    /// The mixer's sound, destroyed with the asset.
+    sound: core.Assets.Sound,
 };
 
 /// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
@@ -139,23 +139,28 @@ pub fn Manager(comptime config: Config) type {
         /// and out of memory.
         pub const StartError = std.mem.Allocator.Error || error{AssetNotFound};
         /// What a load fails with once started, as `wait` and `status` report it: reading the artifact
-        /// (whole, or a shader's words), a handle the manifest lacks, a shader or a tilemap that is
-        /// malformed — and with a device, uploading and decoding an image, an atlas's, a font's or a
+        /// (whole, or a shader's words), a handle the manifest lacks, a shader, a tilemap or a sound that
+        /// is malformed — and with a device, uploading and decoding an image, an atlas's, a font's or a
         /// mesh's layout and pages, and a mesh's buffer; without one, `AssetNeedsGpu` for what must be
         /// uploaded.
-        pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, ShaderArtifactInvalid, TilemapInvalid } || (if (config.hasGpu())
+        pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, ShaderArtifactInvalid, TilemapInvalid } || asset.SoundClip.ParseError || (if (config.hasGpu())
             Gpu.Context.Error || asset.TextureImage.ParseError || asset.MeshLayout.BufferError || error{ TextureImageFormatMismatch, AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, AtlasNormalPageSizeMismatch }
         else
             error{AssetNeedsGpu}) || asset.CollisionMeshLayout.BufferError || error{ CollisionMeshLayoutInvalid, CollisionMeshLayoutUnreadable };
         /// What `wait` and `status` fail with: the load's own error, the device's while it waits for
         /// an upload, and an asset not loaded.
         pub const WaitError = LoadError || error{AssetNotLoaded};
+        /// What `loadSound` fails with at once: `StartError`, and a manager with no audio.
+        pub const SoundStartError = StartError || error{AssetNeedsAudio};
 
         allocator: std.mem.Allocator,
         io: std.Io,
         /// Present only when the platform has a GPU. The texture and atlas operations are compile errors
         /// otherwise; shaders and scenes work headless.
         gpu: if (config.hasGpu()) Gpu.Context else void,
+        /// What sounds are made in, or `null` for a manager whose program has no audio: its sound loads
+        /// fail with `error.AssetNeedsAudio`. Called only on the manager's thread, as the mixer asks.
+        audio: ?core.Audio,
         /// The artifact root and the manifest's path: for the manager's life.
         arena: std.heap.ArenaAllocator,
         /// Everything `manifest` borrows, including the JSON-parsed strings: replaced with it by a reload.
@@ -246,6 +251,8 @@ pub fn Manager(comptime config: Config) type {
             font: struct { arena: std.heap.ArenaAllocator, layout: *asset.FontLayout, page: PreparedImage },
             /// Its buffer as the file holds it, and a page per texture, in the manager's allocator.
             mesh: struct { arena: std.heap.ArenaAllocator, layout: *asset.MeshLayout, buffer: []u8, pages: []PreparedImage },
+            /// Its frames read out of the file, in the manager's allocator, for the mixer to copy.
+            sound: struct { channels: u8, rate: u32, samples: []i16 },
         };
 
         /// A baked texture read and checked, ready to upload: `image` is a view of `bytes`.
@@ -261,10 +268,13 @@ pub fn Manager(comptime config: Config) type {
         /// `artifact_root` is the directory holding `manifest.json` and the artifacts it names. Both it and
         /// the manifest's contents are copied, so the caller's strings need not outlive this call.
         /// `allocator` must be thread-safe: a load's work allocates from it wherever `io` runs it.
+        /// `audio`, where sounds are made, is called on the thread this manager's own calls are made on;
+        /// `null` refuses sound loads.
         pub fn init(
             allocator: std.mem.Allocator,
             io: std.Io,
             gpu: if (config.hasGpu()) Gpu.Context else void,
+            audio: ?core.Audio,
             artifact_root: []const u8,
         ) ManifestError!Self {
             var arena: std.heap.ArenaAllocator = .init(allocator);
@@ -285,6 +295,7 @@ pub fn Manager(comptime config: Config) type {
                 .allocator = allocator,
                 .io = io,
                 .gpu = gpu,
+                .audio = audio,
                 .arena = arena,
                 .manifest_arena = manifest_arena,
                 .manifest = manifest,
@@ -384,8 +395,18 @@ pub fn Manager(comptime config: Config) type {
                     arena.deinit();
                     self.allocator.destroy(loaded_tilemap.map);
                 },
-                .sound => unreachable,
+                .sound => |loaded| self.destroySound(loaded.handle),
             }
+        }
+
+        /// `handle` destroyed in the mixer, its voices stopped. A queue to the audio thread too full to take
+        /// it leaves it to the mixer, which frees what it holds when it goes.
+        fn destroySound(self: *Self, handle: core.Audio.Sound.Handle) void {
+            self.audio.?.destroySound(handle) catch |err| switch (err) {
+                error.CommandQueueFull => log.warn("a sound asset could not be destroyed: the queue to the audio thread is full; the mixer frees it when it goes", .{}),
+                // Destroyed by someone else: the handle `Assets.sound` hands out is the asset's alone.
+                else => log.err("a sound asset could not be destroyed: {t}", .{err}),
+            };
         }
 
         /// Take one more reference to `handle` if it is already loaded. Every `load*` starts here, so a
@@ -499,8 +520,7 @@ pub fn Manager(comptime config: Config) type {
                     .normal_map = if (metadata.normal_map) |normal_map| try self.allocator.dupe(u8, normal_map) else null,
                 } },
                 .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
-                .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh => .none,
-                .sound => unreachable,
+                .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh, .sound => .none,
             } };
         }
 
@@ -527,7 +547,7 @@ pub fn Manager(comptime config: Config) type {
                 .animator => .{ .ready = .{ .animator = try readSceneFile(allocator, io, job) } },
                 .tilemap => .{ .ready = .{ .tilemap = try readTilemap(allocator, io, job.path) } },
                 .collision_mesh => .{ .ready = .{ .collision_mesh = try readCollisionMesh(allocator, io, job.path) } },
-                .sound => unreachable,
+                .sound => try readSound(allocator, io, job.path),
             };
         }
 
@@ -572,6 +592,18 @@ pub fn Manager(comptime config: Config) type {
                     defer for (made.pages) |*page| page.deinit(self.allocator);
                     return .{ .mesh = try self.uploadMesh(&arena, made.layout, made.buffer, made.pages) };
                 },
+                .sound => |made| {
+                    defer self.allocator.free(made.samples);
+                    // A clip is checked against the bounds the mixer refuses by (`readSound`), so making it
+                    // fails only for want of memory.
+                    const handle = self.audio.?.createSound(.{ .channels = made.channels, .rate = made.rate, .samples = made.samples }) catch |err| switch (err) {
+                        error.OutOfMemory => |e| return e,
+                        else => unreachable,
+                    };
+                    const frames: u64 = made.samples.len / made.channels;
+                    const nanoseconds = frames * std.time.ns_per_s / made.rate;
+                    return .{ .sound = .{ .handle = handle, .channels = made.channels, .duration = .fromNanoseconds(@intCast(nanoseconds)) } };
+                },
             }
         }
 
@@ -606,6 +638,7 @@ pub fn Manager(comptime config: Config) type {
                     for (made.pages) |*page| page.deinit(self.allocator);
                     self.allocator.free(made.pages);
                 },
+                .sound => |made| self.allocator.free(made.samples),
             }
         }
 
@@ -937,8 +970,7 @@ pub fn Manager(comptime config: Config) type {
                 .atlas => |loaded_atlas| @max(loaded_atlas.page.upload_ticket, if (loaded_atlas.normal_page) |normal_page| normal_page.upload_ticket else 0),
                 .font => |loaded_font| loaded_font.page.upload_ticket,
                 .mesh => |loaded_mesh| loaded_mesh.upload_ticket,
-                .shader, .scene, .tilemap, .prefab, .animator, .collision_mesh => null,
-                .sound => unreachable,
+                .shader, .scene, .tilemap, .prefab, .animator, .collision_mesh, .sound => null,
             };
         }
 
@@ -1245,6 +1277,36 @@ pub fn Manager(comptime config: Config) type {
             return .{ .parts = made.layout.split(made.buffer), .layout = made.layout };
         }
 
+        /// Reads a baked sound and makes it in the mixer. Counted, like `loadTexture`; refused at once,
+        /// taking no reference, by a manager with no audio (`error.AssetNeedsAudio`).
+        pub fn loadSound(self: *Self, handle: asset.SoundHandle) SoundStartError!void {
+            if (self.audio == null) return error.AssetNeedsAudio;
+            try self.loadCounted(.{ .sound = handle });
+        }
+
+        /// A baked sound's frames, read off the manager's thread and checked whole (`asset.SoundClip`),
+        /// ready for the mixer to copy on it.
+        fn readSound(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Prepared {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .unlimited) catch |err| {
+                if (err != error.OutOfMemory and err != error.Canceled) log.warn("sound '{s}': {t}", .{ path, err });
+                return err;
+            };
+            defer allocator.free(bytes);
+            const clip = asset.SoundClip.parse(bytes) catch |err| {
+                log.warn("sound '{s}' is no sound this build reads: {t}", .{ path, err });
+                return err;
+            };
+            const samples = try allocator.alloc(i16, @as(usize, clip.frame_count) * clip.channels);
+            clip.readSamples(samples);
+            return .{ .sound = .{ .channels = clip.channels, .rate = clip.rate, .samples = samples } };
+        }
+
+        /// The loaded sound, or `null` until it is made. Never loads and never fails.
+        pub fn sound(self: *const Self, handle: asset.SoundHandle) ?core.Assets.Sound {
+            const loaded = self.findResource(.{ .sound = handle }) orelse return null;
+            return loaded.sound;
+        }
+
         /// Reads and parses a tilemap. Counted, like `loadTexture`, and works without a GPU. The tileset atlas it names
         /// is not loaded here — whoever draws the tilemap loads it, and owns its lifetime.
         pub fn loadTilemap(self: *Self, handle: asset.TilemapHandle) StartError!void {
@@ -1486,8 +1548,7 @@ pub fn Manager(comptime config: Config) type {
                     for (loaded_mesh.layout.textures) |page| if (!try self.isSamePage(old, new, page.page)) return false;
                 },
                 .collision_mesh => |loaded| if (!try self.isSamePage(old, new, loaded.layout.buffer)) return false,
-                .texture, .shader, .scene, .prefab, .tilemap, .animator => {},
-                .sound => unreachable,
+                .texture, .shader, .scene, .prefab, .tilemap, .animator, .sound => {},
             }
             return true;
         }
@@ -1580,6 +1641,8 @@ pub fn Manager(comptime config: Config) type {
                 .loadMeshTriangles = &Adapter.loadMeshTriangles,
                 .meshTriangles = &Adapter.meshTriangles,
                 .unloadMeshTriangles = &Adapter.unloadMeshTriangles,
+                .loadSound = &Adapter.loadSound,
+                .sound = &Adapter.sound,
                 .loadShader = &Adapter.loadShader,
                 .shaderCode = &Adapter.shaderCode,
                 .loadScene = &Adapter.loadScene,
@@ -1642,6 +1705,12 @@ pub fn Manager(comptime config: Config) type {
             }
             fn unloadMeshTriangles(ctx: *anyopaque, handle: asset.MeshHandle) void {
                 from(ctx).unloadMeshTriangles(handle);
+            }
+            fn loadSound(ctx: *anyopaque, handle: asset.SoundHandle) !void {
+                return from(ctx).loadSound(handle);
+            }
+            fn sound(ctx: *anyopaque, handle: asset.SoundHandle) ?core.Assets.Sound {
+                return from(ctx).sound(handle);
             }
             fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) !void {
                 return from(ctx).loadShader(handle);
@@ -1748,6 +1817,8 @@ comptime {
     _ = &Headless.loadAnimator;
     _ = &Headless.animatorBytes;
     _ = &Headless.loadTilemap;
+    _ = &Headless.loadSound;
+    _ = &Headless.sound;
     _ = &Headless.tilemap;
     _ = &Headless.unload;
     _ = &Headless.wait;

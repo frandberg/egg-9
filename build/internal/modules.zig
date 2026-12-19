@@ -359,12 +359,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             .imports = &.{ core_import, asset_import, math_import, config_import },
         }) };
-        const asset_set_tests = b.createModule(.{
-            .root_source_file = b.path("tests/assets/asset_set.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ engine_import, asset_manager_tests_import },
-        });
 
         // The pipeline's fixtures, built by the real pipeline — what an app's install does — and
         // handed to the test as paths.
@@ -379,6 +373,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         // The golden test draws text in the fixtures' baked font, read from their artifacts as the
         // pipeline test reads them.
         const fixtures_module = fixture_options.createModule();
+        // The engine's asset sets over the real manager, and the fixtures' baked sounds made in a real mixer.
+        const asset_set_tests = b.createModule(.{
+            .root_source_file = b.path("tests/assets/asset_set.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, asset_manager_tests_import, .{ .name = "fixtures", .module = fixtures_module }, .{ .name = "mixer", .module = mixer } },
+        });
         const asset_pipeline_tests = b.createModule(.{
             .root_source_file = b.path("tests/assets/pipeline.zig"),
             .target = target,

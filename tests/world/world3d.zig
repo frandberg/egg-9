@@ -62,7 +62,7 @@ const Fixture = struct {
         const manifest = try std.Io.Dir.cwd().readFileAlloc(io, pipeline_fixtures.manifest, arena, .limited(1 << 20));
         try self.tmp.dir.writeFile(io, .{ .sub_path = "manifest.json", .data = manifest });
         const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-        self.manager = try .init(std.testing.allocator, io, backend.gpuContext(), try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &self.tmp.sub_path }));
+        self.manager = try .init(std.testing.allocator, io, backend.gpuContext(), null, try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &self.tmp.sub_path }));
         errdefer self.manager.deinit();
         self.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
     }
@@ -316,7 +316,7 @@ test "a 2D scene's file is refused by name" {
     defer tmp.cleanup();
     const testing_root = asset_manager.testing;
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-    var manager: GpuManager = try .init(std.testing.allocator, std.testing.io, backend.gpuContext(), try testing_root.makeArtifactRoot(arena.allocator(), &tmp));
+    var manager: GpuManager = try .init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try testing_root.makeArtifactRoot(arena.allocator(), &tmp));
     defer manager.deinit();
     var renderer: Renderer3D = try .init(std.testing.allocator, backend.gpuContext(), .{});
     defer renderer.deinit();

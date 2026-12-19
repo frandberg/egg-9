@@ -440,7 +440,7 @@ test "a scene's prefab instances spawn as authored, and the map their colliders 
     defer tmp.cleanup();
     const fixtures = asset_manager.testing;
     const root = try fixtures.makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, null, root);
     defer manager.deinit();
     var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.placed);
     defer level.deinit();
@@ -466,7 +466,7 @@ test "a prefab spawned while the world runs is made as an instance would be, and
     defer tmp.cleanup();
     const fixtures = asset_manager.testing;
     const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, null, root);
     defer manager.deinit();
     var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.lamps);
     defer level.deinit();
@@ -512,7 +512,7 @@ test "a prefab the assets lack is refused, and the world is left as it was" {
     defer tmp.cleanup();
     const fixtures = asset_manager.testing;
     const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, null, root);
     defer manager.deinit();
     var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.lamps);
     defer level.deinit();
@@ -591,7 +591,7 @@ test "a game's own components are read typed from its scene and its spawned pref
     try tmp.dir.writeFile(io, .{ .sub_path = "scenes/keepers.json", .data = keepers_bytes });
     const root = try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, io, {}, null, root);
     defer manager.deinit();
     var scene = try engine.scene2d.load(std.testing.allocator, manager.assets(), keepers);
     defer scene.deinit();
@@ -717,7 +717,7 @@ test "an atlas sprite its atlas lacks is refused by name, and one it has is foun
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
     var set: engine.AssetSet = .init(std.testing.allocator, manager.assets());
     defer set.deinit();
@@ -735,7 +735,7 @@ test "waiting on an asset nothing loaded is refused by name" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
     try std.testing.expectError(error.AssetNotLoaded, manager.wait(.{ .texture = test_texture }));
@@ -750,7 +750,7 @@ test "a mesh is ready once waited for, its buffers and textures on the device, a
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
     try manager.loadMesh(quad);
@@ -825,7 +825,7 @@ test "a mesh's clusters load into a buffer of their own, beside the vertices the
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     try writeClusteredQuad(arena_state.allocator(), tmp.dir, false);
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, null, try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
     defer manager.deinit();
 
     try manager.loadMesh(quad);
@@ -851,7 +851,7 @@ test "a mesh whose cluster strays more than its parent is refused by name" {
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
     try writeClusteredQuad(arena_state.allocator(), tmp.dir, true);
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
     defer manager.deinit();
     try manager.loadMesh(quad);
     defer manager.unload(.{ .mesh = quad });
@@ -908,7 +908,7 @@ test "an atlas or a font whose layout cannot be read or used, a texture no baked
         try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps.png.texture", .data = case.page });
         try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps_n.png.texture", .data = case.normal_map });
 
-        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, case.handle, case.artifact));
+        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), null, try makeFixtureRoot(arena, &tmp, case.handle, case.artifact));
         defer manager.deinit();
         // Started, and the failure the load's: reported by the wait, its reference held until unloaded.
         switch (case.handle) {
@@ -958,7 +958,7 @@ test "a mesh whose layout cannot be read or used, or whose buffer holds other th
         }
         try tmp.dir.writeFile(io, .{ .sub_path = "mesh/quad.bin", .data = case.buffer });
 
-        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, .{ .mesh = quad }, case.artifact));
+        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), null, try makeFixtureRoot(arena, &tmp, .{ .mesh = quad }, case.artifact));
         defer manager.deinit();
         // Started, and the failure the load's: reported by the wait, its reference held until unloaded.
         try manager.loadMesh(quad);
@@ -973,7 +973,7 @@ test "a texture sprite spawns drawn, and one an animator names stands still" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
     var scene: Scene2D = .init(std.testing.allocator);
@@ -1017,7 +1017,7 @@ const JumperFixture = struct {
         self.tmp = std.testing.tmpDir(.{});
         errdefer self.tmp.cleanup();
         const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-        self.manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(self.arena.allocator(), &self.tmp, null, ""));
+        self.manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(self.arena.allocator(), &self.tmp, null, ""));
         errdefer self.manager.deinit();
         var scene: Scene2D = .init(std.testing.allocator);
         defer scene.deinit();
@@ -1167,7 +1167,7 @@ test "a world made from a scene requested without blocking loads nothing it did 
         try file[1].save(&out.writer, null);
         try tmp.dir.writeFile(io, .{ .sub_path = file[0], .data = out.written() });
     }
-    var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
+    var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), null, try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
     defer manager.deinit();
 
     var load = try engine.scene2d.SceneLoad.start(std.testing.allocator, manager.assets(), scene_handle);
