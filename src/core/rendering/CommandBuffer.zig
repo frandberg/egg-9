@@ -29,6 +29,7 @@ pub const Error = Gpu.Context.Error || error{
     TargetNotDepthStencilAttachment,
     TargetIsBothAttachmentAndSampled,
     OffscreenTargetNeverRendered,
+    SurfaceNeverRendered,
     OffscreenTargetNotReadable,
     OffscreenTargetNotSampled,
     ReadbackBufferTooSmall,
@@ -152,6 +153,21 @@ pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTar
     self.vtab.copyOffscreenTargetToBuffer(self.ctx, target, buffer) catch |err| return boundary.receive(Error, err);
 }
 
+/// Copy this frame's image of `surface` — what the frame presents there — into a readback buffer, for
+/// `Context.readbackBytes` once the frame has been submitted. Rows tightly packed, top row first, in
+/// the surface's format (`Context.surfaceFormat`): its channels in that format's order and encoding.
+/// The buffer holds `OffscreenTarget.computeReadbackSize(size, .{ .color = format })` bytes for the
+/// surface's `Context.surfaceSize`.
+///
+/// Outside a pass, as `copyOffscreenTargetToBuffer`, and after the passes that drew the surface this
+/// frame: on this command buffer, or one vended after theirs, since a frame's buffers run in the order
+/// they were vended. `error.SurfaceNeverRendered` when no pass of this frame drew the surface, whose
+/// image is undefined until one does; `error.AttachmentUnavailable` when the frame has no image of it
+/// — its window hidden or minimized, or no pixels — and shows nothing there.
+pub fn copySurfaceToBuffer(self: CommandBuffer, surface: Gpu.Surface.Handle, buffer: Buffer.Handle) Error!void {
+    self.vtab.copySurfaceToBuffer(self.ctx, surface, buffer) catch |err| return boundary.receive(Error, err);
+}
+
 /// Restrict the draws that follow to `rect`, in pixels from the attachment's top-left, until the next
 /// call or the end of the render pass. `beginRenderPass` resets it to the whole render area, so a pass
 /// that never calls this draws everywhere.
@@ -253,6 +269,7 @@ pub const VTab = struct {
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) Error!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
     copyOffscreenTargetToBuffer: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle, Buffer.Handle) Error!void,
+    copySurfaceToBuffer: *const fn (*anyopaque, Gpu.Surface.Handle, Buffer.Handle) Error!void,
     setScissor: *const fn (*anyopaque, math.Recti) Error!void,
     setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) Error!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) Error!void,

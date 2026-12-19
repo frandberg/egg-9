@@ -277,7 +277,8 @@ At the root:
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the device's limits —
   its sampler table, anisotropy and constants — texture uploads (a mip chain in one write, staging
   offsets aligned, a chain the texture cannot hold refused, a second write refused), the
-  frame-scoped-write rejections, offscreen frames headless with every slot reused, a canceled frame
+  frame-scoped-write rejections, a surface on a layer no window shows read back as its frame presents
+  it — in its own order, sRGB-encoded, every pixel — and each refusal by name, offscreen frames headless with every slot reused, a canceled frame
   and a refused render pass leaving their targets as the last submitted frame left them, a depth target written by a pass with no color and sampled by the next at frame depths 1
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
   the device allows held to it, stencil targets refused at creation, a target of four samples resolved

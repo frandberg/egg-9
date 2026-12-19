@@ -204,6 +204,9 @@ pub const Surface = struct {
     size: math.Size2Du,
     format: Gpu.Format.Color,
     drawable: ?*quartzcore.MetalDrawable = null,
+    /// Whether a pass of the frame recording drew into `drawable`: what a copy of it reads is undefined
+    /// until one has. Cleared with the drawable.
+    drawn: bool = false,
 };
 
 pub fn ResourceManager(comptime frames: u32) type {
@@ -818,6 +821,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             layer.setDevice(self.device);
             // An sRGB format, so the hardware encodes on write and a pass encodes nothing itself.
             layer.setPixelFormat(.bgra8_unorm_srgb);
+            // Its drawables readable, so a frame can be copied out (`copySurfaceToBuffer`): always,
+            // since the drawable a capture reads is vended before the step asking for it (`CLAUDE.md`).
+            layer.setFramebufferOnly(false);
             layer.setDrawableSize(.{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height) });
             try self.surfaces.put(self.allocator, handle, .{ .layer = objc.retainObject(layer), .size = size, .format = .b8g8r8a8_srgb });
         }
@@ -861,6 +867,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const surface = self.getSurface(handle) orelse return error.SurfaceMissing;
             if (surface.drawable) |previous| previous.release();
             surface.drawable = objc.retainObject(drawable);
+            surface.drawn = false;
         }
 
         /// Have `command_buffer` present every drawable the frame drew into, and forget them. Whether
@@ -872,6 +879,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 command_buffer.presentDrawable(drawable);
                 drawable.release();
                 surface.drawable = null;
+                surface.drawn = false;
                 presented = true;
             };
             return presented;
@@ -884,6 +892,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             while (surfaces.next()) |surface| if (surface.drawable) |drawable| {
                 drawable.release();
                 surface.drawable = null;
+                surface.drawn = false;
             };
         }
 

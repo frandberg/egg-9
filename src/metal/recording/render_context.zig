@@ -302,9 +302,11 @@ pub fn RenderContext(comptime frames: u32) type {
             }
             for (colors, color_resolves) |color, resolve| {
                 if (color.target) |target| target.rendered[recorder.frame_index] = true;
-                if (resolve) |resolved| if (resolved.target) |target| {
-                    target.rendered[recorder.frame_index] = true;
-                };
+                if (color.surface) |surface| surface.drawn = true;
+                if (resolve) |resolved| {
+                    if (resolved.target) |target| target.rendered[recorder.frame_index] = true;
+                    if (resolved.surface) |surface| surface.drawn = true;
+                }
             }
             if (depth) |attachment| if (attachment.target) |target| {
                 target.rendered[recorder.frame_index] = true;
@@ -441,13 +443,16 @@ pub fn RenderContext(comptime frames: u32) type {
             samples: Gpu.Samples,
             /// The offscreen target it is a slot of, `null` for a surface's drawable.
             target: ?*resource_manager.OffscreenTarget(frames),
+            /// The surface whose drawable it is, `null` for an offscreen target's slot.
+            surface: ?*resource_manager.Surface = null,
         };
 
         fn acquire(recorder: *Recorder, target: rendering.RenderTarget) !?Attachment {
             switch (target) {
                 .surface => |surface_handle| {
                     const texture = try recorder.resources.acquireSurfaceTexture(surface_handle) orelse return null;
-                    return .{ .texture = texture, .size = recorder.resources.getSurface(surface_handle).?.size, .kind = .color, .samples = .one, .target = null };
+                    const surface = recorder.resources.getSurface(surface_handle).?;
+                    return .{ .texture = texture, .size = surface.size, .kind = .color, .samples = .one, .target = null, .surface = surface };
                 },
                 .offscreen => |target_handle| {
                     const offscreen = recorder.resources.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
@@ -679,6 +684,44 @@ pub fn RenderContext(comptime frames: u32) type {
             encoder.endEncoding();
         }
 
+        fn copySurfaceToBuffer(ctx: *anyopaque, surface_handle: Gpu.Surface.Handle, buffer_handle: Gpu.Buffer.Handle) !void {
+            const recorder = recorderFrom(ctx);
+            if (recorder.pass != null) return error.RenderPassStillActive;
+            if (recorder.compute != null) return error.ComputePassStillActive;
+            const resources = recorder.resources;
+            const surface = resources.getSurface(surface_handle) orelse return error.SurfaceMissing;
+            const needed = Gpu.OffscreenTarget.computeReadbackSize(surface.size, .{ .color = surface.format }).?;
+            const buffer = resources.getBuffer(buffer_handle) orelse return error.BufferNotFound;
+            const allocation = try buffer.forFrame(null);
+            if (buffer.host != .readable) return error.BufferNotReadable;
+            if (buffer.size < needed) return error.ReadbackBufferTooSmall;
+            const texture = try resources.acquireSurfaceTexture(surface_handle) orelse return error.AttachmentUnavailable;
+            // A drawable handed over before its layer was resized is not yet the surface's size, and
+            // the passes drawing it were refused theirs.
+            if (texture.width() != surface.size.width or texture.height() != surface.size.height) return error.AttachmentUnavailable;
+            if (!surface.drawn) return error.SurfaceNeverRendered;
+            // Every surface's drawables are readable (`ResourceManager.createSurface`); Metal copies one
+            // that is not without a word unless its validation layer is on.
+            std.debug.assert(!texture.isFramebufferOnly());
+
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            const encoder = recorder.command_buffer.blitCommandEncoder() orelse return error.OutOfDeviceMemory;
+            const row = needed / surface.size.height;
+            encoder.copyFromTextureSourceSliceSourceLevelSourceOriginSourceSizeToBufferDestinationOffsetDestinationBytesPerRowDestinationBytesPerImage(
+                texture,
+                0,
+                0,
+                .{ .x = 0, .y = 0, .z = 0 },
+                .{ .width = surface.size.width, .height = surface.size.height, .depth = 1 },
+                allocation,
+                0,
+                row,
+                needed,
+            );
+            encoder.endEncoding();
+        }
+
         /// The allocation of `handle` that indirect arguments of `size` bytes are read from at `offset`.
         fn findIndirect(recorder: *Recorder, handle: Gpu.Buffer.Handle, offset: u64, size: usize) !*metal.Buffer {
             const buffer = recorder.resources.getBuffer(handle) orelse return error.BufferNotFound;
@@ -740,6 +783,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,
             .copyOffscreenTargetToBuffer = &copyOffscreenTargetToBuffer,
+            .copySurfaceToBuffer = &copySurfaceToBuffer,
             .setScissor = &setScissor,
             .setShaderConstants = &setShaderConstants,
             .draw = &draw,
