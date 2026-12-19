@@ -52,6 +52,7 @@ const TextSet = @import("text/TextSet.zig");
 const ShapeSet = @import("shape/ShapeSet.zig");
 const LightSet = @import("light/LightSet.zig");
 const TilemapSet = @import("tilemap/TilemapSet.zig");
+const PartSet = @import("rig/PartSet.zig");
 const Sprite = @import("sprite/Sprite.zig");
 const Text = @import("text/Text.zig");
 const Shape = @import("shape/Shape.zig");
@@ -67,6 +68,12 @@ pub const TextHandle = TextSet.Handle;
 pub const ShapeHandle = ShapeSet.Handle;
 pub const LightHandle = LightSet.Handle;
 pub const TilemapHandle = TilemapSet.Handle;
+/// A rig's figure of parts in the renderer (`addRig`).
+pub const RigHandle = PartSet.Handle;
+/// A part a rig can draw: a sprite of an atlas, by name.
+pub const RigPart = PartSet.Part;
+/// A rig's part as posed: which part, its matrix in the rig's frame and its tint (`poseRig`).
+pub const RigPartPose = PartSet.PartPose;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
 pub const Drawable = union(enum) {
@@ -75,6 +82,7 @@ pub const Drawable = union(enum) {
     shape: ShapeHandle,
     light: LightHandle,
     tilemap: TilemapHandle,
+    rig: RigHandle,
 };
 
 /// How a group looks, and the backdrops behind it.
@@ -95,6 +103,7 @@ texts: TextSet,
 shapes: ShapeSet,
 lights: LightSet,
 tilemaps: TilemapSet,
+rigs: PartSet,
 /// The light the scene is multiplied by: the ambient, and every light added. Made the first time a
 /// frame is lit, at the scene's size, and remade with it — an unlit renderer never has one.
 light_image: ?LightImage = null,
@@ -137,6 +146,8 @@ pub const AddSpriteError = GroupError || SpriteSet.AddError;
 pub const AddTextError = GroupError || TextSet.AddError;
 /// What `addTilemap` fails with: the group, and building the map's quads.
 pub const AddTilemapError = GroupError || TilemapSet.AddError;
+/// What adding a rig or a rig's part fails with: its group, and finding each part's sprite.
+pub const AddRigError = GroupError || PartSet.AddError;
 /// What `setString` fails with. See `TextSet.SetStringError`.
 pub const SetStringError = TextSet.SetStringError;
 
@@ -183,6 +194,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
         .shapes = .init(allocator),
         .lights = .init(allocator),
         .tilemaps = .init(allocator),
+        .rigs = .init(allocator),
         .background_pass = background,
         .sprite_pass = sprites,
         .post_pass = post,
@@ -195,6 +207,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
 /// In reverse: the passes before the images they use. Every group and drawable still held goes too.
 pub fn deinit(self: *Renderer2D) void {
     self.tilemaps.deinit();
+    self.rigs.deinit();
     self.lights.deinit();
     self.shapes.deinit();
     self.texts.deinit();
@@ -230,6 +243,7 @@ pub fn destroyGroup(self: *Renderer2D, group: Group) void {
     self.shapes.removeGroup(group);
     self.lights.removeGroup(group);
     self.tilemaps.removeGroup(group);
+    self.rigs.removeGroup(group);
 }
 
 /// How `group` is lit and tonemapped from the next `render` — usually its scene's
@@ -289,6 +303,27 @@ pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: T
     return self.tilemaps.add(assets, group, tilemap, placement);
 }
 
+/// A rig's figure added to `group` at `placement` — its entity's — drawing none of `parts` until posed
+/// (`poseRig`), their atlases loaded into `assets`. A sprite an atlas lacks is `error.AtlasSpriteUnknown`,
+/// logged with the name.
+pub fn addRig(self: *Renderer2D, group: Group, assets: *AssetSet, parts: []const RigPart, placement: math.Mat4f) AddRigError!RigHandle {
+    _ = try self.groups.validate(group);
+    return self.rigs.add(assets, group, parts, placement);
+}
+
+/// `part` added to the rig, at the index it returns — a part the rig's file does not name, a weapon the
+/// game hands it. Nothing for a removed rig.
+pub fn addRigPart(self: *Renderer2D, rig: RigHandle, assets: *AssetSet, part: RigPart) PartSet.AddError!u16 {
+    return self.rigs.addPart(rig, assets, part);
+}
+
+/// The rig drawing `poses` from the next `render`, in their order at its depth, the first behind: what
+/// its rig system posed, each part's matrix in the rig's frame, which the rig's placement takes into
+/// the world (`setTransform`). Nothing for a removed rig.
+pub fn poseRig(self: *Renderer2D, rig: RigHandle, poses: []const RigPartPose) std.mem.Allocator.Error!void {
+    return self.rigs.pose(rig, poses);
+}
+
 /// `drawable` moved, turned or scaled to `placement`, from the next `render`. Nothing for a removed
 /// one.
 pub fn setTransform(self: *Renderer2D, drawable: Drawable, placement: math.Mat4f) void {
@@ -298,6 +333,7 @@ pub fn setTransform(self: *Renderer2D, drawable: Drawable, placement: math.Mat4f
         .shape => |handle| self.shapes.setTransform(handle, placement),
         .light => |handle| self.lights.setTransform(handle, placement),
         .tilemap => |handle| self.tilemaps.setTransform(handle, placement),
+        .rig => |handle| self.rigs.setTransform(handle, placement),
     }
 }
 
@@ -309,6 +345,7 @@ pub fn transform(self: *const Renderer2D, drawable: Drawable) ?math.Mat4f {
         .shape => |handle| self.shapes.transform(handle),
         .light => |handle| self.lights.transform(handle),
         .tilemap => |handle| self.tilemaps.transform(handle),
+        .rig => |handle| self.rigs.transform(handle),
     };
 }
 
@@ -321,6 +358,7 @@ pub fn findDepthAt(self: *const Renderer2D, drawable: Drawable, point: math.Vec2
         .sprite => |handle| self.sprites.findDepthAt(handle, point),
         .text => |handle| self.texts.findDepthAt(handle, point),
         .shape => |handle| self.shapes.findDepthAt(handle, point),
+        .rig => |handle| self.rigs.findDepthAt(handle, point),
         .light, .tilemap => null,
     };
 }
@@ -334,6 +372,7 @@ pub fn setVisible(self: *Renderer2D, drawable: Drawable, visible: bool) void {
         .shape => |handle| self.shapes.setVisible(handle, visible),
         .light => |handle| self.lights.setVisible(handle, visible),
         .tilemap => |handle| self.tilemaps.setVisible(handle, visible),
+        .rig => |handle| self.rigs.setVisible(handle, visible),
     }
 }
 
@@ -345,6 +384,7 @@ pub fn remove(self: *Renderer2D, drawable: Drawable) void {
         .shape => |handle| self.shapes.remove(handle),
         .light => |handle| self.lights.remove(handle),
         .tilemap => |handle| self.tilemaps.remove(handle),
+        .rig => |handle| self.rigs.remove(handle),
     }
 }
 
@@ -425,13 +465,14 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     const view_projection = camera.viewProjectionMatrix(size);
     const ndc_to_world = camera.ndcToWorld(size);
 
-    // The group's drawables, handed to the passes as they are kept: tiles, shapes, texts, sprites —
+    // The group's drawables, handed to the passes as they are kept: tiles, shapes, texts, sprites, rigs —
     // the order equal depths tie by — then lights.
     const view: screen_space.View = .{ .size = size, .content_scale = content_scale };
     try self.tilemaps.draw(group, &self.sprite_pass);
     try self.shapes.draw(group, &self.sprite_pass, &self.screen_pass, view);
     try self.texts.draw(group, &self.sprite_pass, &self.screen_pass, view);
     try self.sprites.draw(group, &self.sprite_pass, &self.screen_pass, view);
+    try self.rigs.draw(group, &self.sprite_pass);
     try self.lights.draw(group, &self.light_pass);
 
     // Each records its own command buffer, and the order is the dependency: the sprites composite

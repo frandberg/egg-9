@@ -209,6 +209,7 @@ test {
     _ = @import("renderer2d/background.zig");
     _ = @import("renderer2d/light/lights.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
+    _ = @import("renderer2d/rig/PartSet.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("renderer2d/text/texts.zig");
     _ = @import("renderer2d/shape/shapes.zig");

@@ -28,9 +28,9 @@ pub const Event = struct {
     id: u16,
 };
 
-/// A part to draw: an attachment, its quad's matrix in the world — the unit square at the sprite's
-/// place on its bone, in the rig's pixels, the rig placed and scaled — and its slot's color. In draw
-/// order, first behind.
+/// A part to draw: an attachment, its quad's matrix in the rig's frame — the unit square at the
+/// sprite's place on its bone, in the rig's pixels, scaled to world units but not yet placed, so
+/// whatever draws it places the rig as a whole — and its slot's color. In draw order, first behind.
 pub const Draw = struct {
     /// An index into the skeleton's attachments, or past them into the ones the game added
     /// (`addAttachment`).
@@ -89,11 +89,15 @@ const Instance = struct {
         return if (index < own.len) &own[index] else &self.extra.items[index - own.len];
     }
 
-    /// The rig's space into the world: its placement, scaled from its pixels to world units.
-    fn toWorld(self: *const Instance) math.Mat4f {
+    /// The rig's pixels into its frame's world units, before its placement.
+    fn toFrame(self: *const Instance) math.Mat4f {
         const scale = self.skeleton.scale;
-        const pixels: math.Mat4f = .{ .{ scale, 0, 0, 0 }, .{ 0, scale, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } };
-        return math.Matrix.mulMat(self.placement, pixels);
+        return .{ .{ scale, 0, 0, 0 }, .{ 0, scale, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } };
+    }
+
+    /// The rig's pixels into the world: scaled, then placed.
+    fn toWorld(self: *const Instance) math.Mat4f {
+        return math.Matrix.mulMat(self.placement, self.toFrame());
     }
 };
 
@@ -304,16 +308,16 @@ pub fn findPoint(self: *const RigSet, handle: Handle, slot: u16, name: []const u
 }
 
 /// What the rig draws, as the last `update` posed it, appended to `draws` in draw order: each slot
-/// showing a part.
+/// showing a part, in the rig's frame (`Draw`).
 pub fn listDraws(self: *const RigSet, handle: Handle, allocator: std.mem.Allocator, draws: *std.ArrayList(Draw)) (HandleError || std.mem.Allocator.Error)!void {
     const instance = try self.rigs.validate(handle);
-    const to_world = instance.toWorld();
+    const to_frame = instance.toFrame();
     try draws.ensureUnusedCapacity(allocator, instance.pose.order.len);
     for (instance.pose.order) |slot| {
         const shown = instance.pose.attachments[slot] orelse continue;
         const part = instance.attachment(shown);
         const on_bone = math.Matrix.mulMat(instance.worlds[instance.skeleton.slots[slot].bone], part.placement.mat4());
-        draws.appendAssumeCapacity(.{ .attachment = shown, .matrix = math.Matrix.mulMat(to_world, on_bone), .color = instance.pose.colors[slot] });
+        draws.appendAssumeCapacity(.{ .attachment = shown, .matrix = math.Matrix.mulMat(to_frame, on_bone), .color = instance.pose.colors[slot] });
     }
 }
 
