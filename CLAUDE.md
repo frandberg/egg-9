@@ -48,11 +48,11 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig, rig-clip, font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
-    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
+    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind, a rig's bones, slots and parts and a rig clip's events as ids, a clip's rig found by its uuid — a rig, another kind or none,
     the registry's operations failing with an error and a sentence and writing nothing; a game's components described, each field's default written as the JSON the game reads;
     the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
     frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
@@ -193,7 +193,7 @@ At the root:
     stopping distance, an off-center impulse's spin through the inertia in the world, a ball rolling at
     five sevenths of g sin θ — islands sleeping and each thing that wakes them, and seeded scenes
     keeping every invariant, the seed fuzzed;
-  - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
+  - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, rigs, rig clips, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept,
     nothing changed by a reload that runs out of memory — a failed load reported to every owner and
     held until its last unload, out of memory refused at the load or reported by it, leaving nothing,
@@ -229,7 +229,7 @@ At the root:
     collision mesh, its corners welded to eight, its twelve edges real and no diagonal; and a `.glb`
     sphere of 8192 triangles, the smallest cut into clusters, baked with them; a WAV baked to its samples
     exactly and an Ogg Vorbis tone to within a bound of its sine, each at its own rate), and the
-    engine's `AssetSet` — a failed wait giving back its own reference alone, a sound refused by name without audio, the
+    engine's `AssetSet` — a failed wait giving back its own reference alone, a rig and a clip of it loaded headless, a sound refused by name without audio, the
     pipeline's baked WAV and Ogg loaded into a real mixer at their channels and lengths and the Ogg
     played with its channels apart — scene loading, a 2D scene's source the mixer would not play refused by name, a scene's kind
     read from its file, a 3D scene's file refused by it by name, a scene
@@ -256,7 +256,7 @@ At the root:
     written back relative to a parent, the commands' four rules and their keys — a 2D scene's own not
     offered on a 3D one — an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs — never read as none for want of memory — the Hierarchy's natural order and its rows drawn when the top level is scrolled out of view, scenes and
-    prefabs served from source, the unregistered files found — a WAV or an Ogg file suggested as a sound — and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, a source picked by its handle in either view — where its entity shows, over what is drawn — and its reach where its hierarchy places it, unscaled, level rings or whole spheres in 3D and none on the 2D screen layer, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
+    prefabs served from source, the unregistered files found — a WAV or an Ogg file suggested as a sound, a JSON file as a rig or a rig clip by its format — and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, a source picked by its handle in either view — where its entity shows, over what is drawn — and its reach where its hierarchy places it, unscaled, level rings or whole spheres in 3D and none on the 2D screen layer, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
     registry lacks, its audio a bus of a real mixer paused with it, left paused by a step and taken
@@ -1257,11 +1257,11 @@ live`).
 
 - **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `asset-reg` (`egg9 build . asset-reg -- …`), a generated manifest, artifacts
-  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, animators, fonts, meshes,
+  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, rigs and rig clips, prefabs, animators, fonts, meshes,
   collision meshes and sounds (textures and the last four baked by `asset_baker`, a mesh and a collision
   mesh from glTF, a sound from a WAV or an Ogg Vorbis file). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
-  tagged entity, so a rename breaks the build.
+  tagged entity, so a rename breaks the build; the build checks a rig clip against its rig.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset
   manager behind it — counted loads, started and then waited for or polled, their work run through
   the program's `std.Io` and finished on the manager's thread, a failed load's error kept until its

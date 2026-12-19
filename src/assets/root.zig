@@ -1,7 +1,7 @@
 //! The asset vocabulary and file formats: the kinds of asset and their registry metadata, the
 //! registry of source assets and the manifest of built artifacts, the kind-typed handles a game
-//! loads assets by, and the formats of atlases, tilemaps, scenes, fonts, meshes, collision meshes and
-//! sounds.
+//! loads assets by, and the formats of atlases, tilemaps, rigs and their clips, scenes, fonts, meshes,
+//! collision meshes and sounds.
 //!
 //! Two layers, split by whether a thing needs an asset's *identity*: `format/` is pure `std`, so the
 //! build graph can import it too; the handles, `Registry` and `Manifest` need `utils` for the uuid
@@ -90,6 +90,8 @@ pub const AnimatorHandle = handle.AnimatorHandle;
 pub const MeshHandle = handle.MeshHandle;
 pub const CollisionMeshHandle = handle.CollisionMeshHandle;
 pub const SoundHandle = handle.SoundHandle;
+pub const RigHandle = handle.RigHandle;
+pub const RigClipHandle = handle.RigClipHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
 /// An entity of a prefab, apart from a scene's: its uuid in the prefab file, and with its prefab. See
@@ -100,6 +102,12 @@ pub const PrefabEntity = handle.PrefabEntity;
 pub const BoolParameter = handle.BoolParameter;
 pub const FloatParameter = handle.FloatParameter;
 pub const Trigger = handle.Trigger;
+/// A rig's bones, slots and attachments and a rig clip's events, by index: what the generated
+/// `<rig>_bones`, `<rig>_slots`, `<rig>_attachments` and `<clip>_events` name.
+pub const RigBone = handle.RigBone;
+pub const RigSlot = handle.RigSlot;
+pub const RigAttachment = handle.RigAttachment;
+pub const RigEvent = handle.RigEvent;
 
 /// Hand-authored, committed: the source assets a project has.
 pub const Registry = @import("Registry.zig");

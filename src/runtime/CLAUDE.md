@@ -417,7 +417,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 - **`reloadChanged` reads the manifest again and, for each loaded asset whose files or metadata
   changed, reads it again in place** — the same `read` a first load does — keeping its count; the old
   resource is released (a texture freed once no frame in flight samples it) and a
-  tilemap keeps its pointer, its contents replaced. `revision` moves when anything was replaced. An
+  tilemap, a rig and a rig clip keep their pointers, their contents replaced (`Parsed`). `revision` moves when anything was replaced. An
   asset the new manifest lacks is kept, with a warning; one that fails to read is kept as it was. A
   shader's `entry_point` is the manager's own copy, since the manifest it came from is replaced.
   - **Out of memory, a reload changes nothing.** Every changed asset is read under the new manifest
@@ -449,7 +449,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   has neither of. They run `Manager(.{})` with no GPU against a real artifact root in
   `std.testing.tmpDir` (`testing.zig`, shared as `Manager.testing`, test builds only), whose manifest
   is written with `asset.Manifest`'s own `write`, so the tests cannot drift from the format. They
-  cover what works without a GPU — scenes, tilemaps, prefabs and animators, reference counting through them (the
+  cover what works without a GPU — scenes, tilemaps, rigs, rig clips, prefabs and animators, reference counting through them (the
   count is kind-independent, so a tilemap stands for an atlas), a reload on a rebuilt artifact root
   (`testing.rebuildArtifactRoot`: every artifact in a new directory, two of them changed), and a broken
   manifest — and are where a shader load's test belongs. Sounds are made in a real mixer

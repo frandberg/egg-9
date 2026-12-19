@@ -416,6 +416,8 @@ fn pickAsset(allocator: std.mem.Allocator, registry_index: *const RegistryIndex,
         .mesh => pickNamed(RegistryIndex.Mesh, allocator, registry_index.meshes, label, text),
         .collision_mesh => pickNamed(RegistryIndex.CollisionMesh, allocator, registry_index.collision_meshes, label, text),
         .sound => pickNamed(RegistryIndex.Sound, allocator, registry_index.sounds, label, text),
+        .rig => pickNamed(RegistryIndex.Rig, allocator, registry_index.rigs, label, text),
+        .rig_clip => pickNamed(RegistryIndex.RigClip, allocator, registry_index.rig_clips, label, text),
         // The registry index lists no shaders: one is named by its uuid.
         .shader => {
             imgui.inspector.row(label);

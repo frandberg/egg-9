@@ -31,15 +31,15 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 ## Kinds, handles and metadata
 
-- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator/mesh/collision_mesh/sound); `Uuid` (a kind-less asset id, what the
+- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator/mesh/collision_mesh/sound/rig/rig_clip); `Uuid` (a kind-less asset id, what the
   file format stores) and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/
   `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle`/`MeshHandle`/
-  `CollisionMeshHandle`/`SoundHandle` built from it (`Handle.fromUuid`), which
+  `CollisionMeshHandle`/`SoundHandle`/`RigHandle`/`RigClipHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
   (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: color space, pixels per
   unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
   collections file, if it has one; `mesh.zig`: how many simpler levels and whether clusters;
-  `Tilemap.zig`, `prefab.zig`, `collision_mesh.zig` and `sound.zig`: nothing) — plain data only; the compiler and the baker are external,
+  `Tilemap.zig`, `prefab.zig`, `collision_mesh.zig`, `sound.zig`, `Rig.zig` and `RigClip.zig`: nothing) — plain data only; the compiler and the baker are external,
   invoked by the build.
 - **Compiler inputs that aren't authored in the registry** (the target environment, the optimize
   mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they
@@ -50,7 +50,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `shader.stage` has the build. A field nothing reads — a texture's intended usage, say — does not go
   in until something consumes it (compression is the likely first); adding one then is a field plus
   a generated flag, so leaving it out costs no capability.
-- **Empty metadata rather than speculative**, for scenes, prefabs, tilemaps, collision meshes and sounds alike, because the two
+- **Empty metadata rather than speculative**, for scenes, prefabs, tilemaps, rigs, rig clips, collision meshes and sounds alike, because the two
   directions are not symmetric: adding a field later costs nothing, removing one breaks every
   registry that carries it (`Registry.parse`, below). `{"scene": {}}` is what an entry looks like,
   pinned by the registry round-trip test.
@@ -237,7 +237,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`write` emits every palette field, defaults included**, as `Scene2D.save` writes every component
     field: the file says everything about a tile, and a field's place on its line never moves.
   - **Unlike a scene, the build checks it**: the format is pure `std`, so the build parses each
-    tilemap at configure time (`checkTilemap`) and a malformed one fails `zig build` with the format's
+    tilemap at configure time (`checkSource`) and a malformed one fails `zig build` with the format's
     own error name. The runtime parses it too and hands back the parsed map. What neither checks is
     that the palette's sprite names exist in the atlas — that needs the atlas's layout, and is
     reported (once per name) when the tilemap is drawn.
@@ -261,6 +261,37 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`clone` copies a map into an allocator of the caller's**, strings and cells included — how a
     loaded map, which is immutable, is taken to be changed. Its test frees the source before writing
     the copy, so a clone sharing the cells or the names reads freed memory.
+
+## Rigs
+
+- **A rig is a 2D skeleton in a format of its own** (`format/Rig.zig`, `egg9.rig`): bones, each
+  relative to its parent and after it in the file, the slots its parts are drawn in, in order, and the
+  parts — atlas sprites placed on a bone, with named points. **A rig clip is one animation of a rig**
+  (`format/RigClip.zig`, `egg9.rig_clip`): tracks per bone and per slot relative to the rig's pose,
+  draw orders and events, each key eased. Two kinds (`asset-reg -- add --rig=rigs/knight.json`,
+  `--rig-clip=rigs/knight_attack.json`), copied as authored to `rigs/` and `rig_clips/`, parsed by the
+  build and the loader alike and handed back parsed (`Assets.rig`, `Assets.rigClip`), as a tilemap is.
+  - **A clip is an asset of its own, not a list inside its rig**, so a rig gains moves without its file
+    changing and a game loads the moves a scene uses, not every one.
+  - **The atlases are named inside the rig, and the rig inside each clip, by uuid**, not in the
+    registry's metadata, which stays empty. Against the reference rule below this is the "genuinely
+    share a third" case twice over — many clips share one rig, as many maps share one tileset — and
+    the reference belongs in the file for the tilemap's reason: the file is what the tool that authors
+    it writes, and a metadata field would be a second place to keep in step with it. Each format
+    checks only that the text is a version-4 uuid (`uuid_text.zig`).
+  - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot and
+    attachment it names is its rig's, and each draw order names each slot once), which the format
+    alone cannot: it needs the rig the uuid names, and the build never handles a uuid, so it is
+    `asset_registry names`' (`src/tools/asset_registry/CLAUDE.md`), which already reads both files to
+    name their parts. A clip naming no registered rig, or an asset of another kind, fails the step the
+    same way. What neither checks is that a part's sprite exists in its atlas — that needs the atlas's
+    layout, which is for whatever draws the rig to read.
+  - **The ids are this module's** (`handle.zig`): `RigBone`, `RigSlot` and `RigAttachment`, each the
+    rig's handle and an index into its list, and `RigEvent`, the clip's handle and an index into its
+    event names each once (`RigClip.listEventNames`) — what the generated `<rig>_bones`,
+    `<rig>_slots`, `<rig>_attachments` and `<clip>_events` hold, as `BoolParameter` is what
+    `<animator>_parameters` holds. A `u16`, not the animator's `u8`: a rig carrying several skins'
+    parts can have more than 256 of them.
 
 ## Fonts
 
@@ -471,7 +502,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   restriction is the point — **the path you type is the path stored, verbatim**, so there is no
   relativization, no `std.fs.path.relative`, and nothing that can disagree with itself.
   - That is why the asset tree sits *beside* `registry.json` (the examples' `assets/{registry.json,
-    textures/, atlases/, scenes/, tilemaps/, prefabs/, fonts/, meshes/}`) rather than under a `src/` level.
+    textures/, atlases/, scenes/, tilemaps/, prefabs/, fonts/, meshes/, rigs/}`) rather than under a `src/` level.
   - It is also why `AssetInfo` carries `registry_path` and nothing else about paths: the source root
     is `dirname(registry_path)`, and the tool has no `--source-root`.
   - The cost is real but small: `--texture=textures/hero.png` is anchor-relative, so it will not
@@ -506,7 +537,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` (its MSL beside it, `makeShaderMslPath`) / `textures/<name>.texture` / `atlases/<name>` /
   `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `animators/<name>` / `fonts/<stem>.json` /
-  `meshes/<stem>.json` / `collision_meshes/<stem>.json` / `sounds/<stem>.sound` scheme lives in
+  `meshes/<stem>.json` / `collision_meshes/<stem>.json` / `sounds/<stem>.sound` / `rigs/<name>` /
+  `rig_clips/<name>` scheme lives in
   `format/artifact_path.zig` (`makeArtifactPath`), beside `manifest_file_name` — **the single
   definition**, called both when writing `manifest.json` and when deciding where the build writes
   artifacts, so the two cannot drift. It sits in `format/` rather than here because the build needs

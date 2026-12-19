@@ -1,5 +1,5 @@
-//! What the asset manager's tests share: an artifact root on disk — scenes, a tilemap, prefabs, meshes and
-//! sounds, and the manifest naming them, written with `asset.Manifest`'s own `write` so no test drifts from the format.
+//! What the asset manager's tests share: an artifact root on disk — scenes, a tilemap, a rig and its clip,
+//! prefabs, meshes and sounds, and the manifest naming them, written with `asset.Manifest`'s own `write` so no test drifts from the format.
 //!
 //! **Test builds only**, reached as `Manager.testing` — by the manager's own tests and by
 //! `tests/assets/asset_set.zig`, which drives the engine's `AssetSet` against a real manager — as
@@ -105,9 +105,25 @@ pub const tilemap_bytes =
     \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
 ;
 
+/// A rig of two bones, a slot on the second showing its one part.
+pub const knight_bytes =
+    \\{"format":"egg9.rig","version":1,"bones":[{"name":"root"},{"name":"arm","parent":"root","length":20}],
+    \\ "slots":[{"name":"hand","bone":"arm","attachment":"sword"}],
+    \\ "attachments":[{"name":"sword","atlas":"00000000-0000-4000-8000-0000000000a1","sprite":"sword"}]}
+;
+
+/// A clip of that rig: its arm swung, and a hit.
+pub const knight_swing_bytes =
+    \\{"format":"egg9.rig_clip","version":1,"rig":"5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f","duration":0.5,
+    \\ "bones":[{"bone":"arm","rotate":[{"time":0,"angle":0},{"time":0.25,"angle":-90}]}],
+    \\ "events":[{"time":0.2,"name":"hit"}]}
+;
+
 const registry_json =
     \\[{"name":"demo","uuid":"8a6f2c1e-3b4d-4e5f-9a0b-1c2d3e4f5a6b","source_path":"scenes/demo.json","metadata":{"scene":{}}},
     \\ {"name":"ground","uuid":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d","source_path":"tilemaps/ground.json","metadata":{"tilemap":{}}},
+    \\ {"name":"knight","uuid":"5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f","source_path":"rigs/knight.json","metadata":{"rig":{}}},
+    \\ {"name":"knight_swing","uuid":"6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a","source_path":"rigs/knight_swing.json","metadata":{"rig_clip":{}}},
     \\ {"name":"coin","uuid":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","source_path":"prefabs/coin.json","metadata":{"prefab":{}}},
     \\ {"name":"placed","uuid":"6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f","source_path":"scenes/placed.json","metadata":{"scene":{}}},
     \\ {"name":"spinner","uuid":"7e8f9a0b-2c3d-4e4f-9a5b-6c7d8e9f0a1b","source_path":"animators/spinner.json","metadata":{"animator":{}}},
@@ -147,6 +163,10 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/shrill.json", .data = shrill_bytes });
     try tmp.dir.createDirPath(std.testing.io, "tilemaps");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
+    try tmp.dir.createDirPath(std.testing.io, "rigs");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "rigs/knight.json", .data = knight_bytes });
+    try tmp.dir.createDirPath(std.testing.io, "rig_clips");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "rig_clips/knight_swing.json", .data = knight_swing_bytes });
     try tmp.dir.createDirPath(std.testing.io, "prefabs");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "prefabs/coin.json", .data = prefab_bytes });
     try tmp.dir.createDirPath(std.testing.io, "animators");
@@ -333,6 +353,11 @@ pub const demo: asset.SceneHandle = .fromInt(0x8a6f2c1e_3b4d_4e5f_9a0b_1c2d3e4f5
 pub const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);
 
 pub const coin: asset.PrefabHandle = .fromInt(0x3c4d5e6f_7a8b_4c9d_8e0f_1a2b3c4d5e6f);
+
+/// `knight_bytes`, a rig.
+pub const knight: asset.RigHandle = .fromInt(0x5c6d7e8f_9a0b_4c1d_8e2f_3a4b5c6d7e8f);
+/// `knight_swing_bytes`, a clip of `knight`.
+pub const knight_swing: asset.RigClipHandle = .fromInt(0x6d7e8f9a_0b1c_4d2e_9f3a_4b5c6d7e8f9a);
 
 pub const placed: asset.SceneHandle = .fromInt(0x6d7e8f90_1a2b_4c3d_8e4f_5a6b7c8d9e0f);
 

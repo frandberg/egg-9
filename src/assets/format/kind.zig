@@ -11,6 +11,8 @@ const animator = @import("animator.zig");
 const mesh = @import("mesh.zig");
 const collision_mesh = @import("collision_mesh.zig");
 const sound = @import("sound.zig");
+const Rig = @import("Rig.zig");
+const RigClip = @import("RigClip.zig");
 
 pub const Kind = enum {
     texture,
@@ -43,6 +45,14 @@ pub const Kind = enum {
     /// A WAV or an Ogg Vorbis file baked at build time into its frames at 16 bits, at its own rate, in
     /// `SoundClip.zig`'s format: what a voice plays. See `sound.zig`.
     sound,
+    /// A 2D skeleton of bones, the slots its parts are drawn in and the parts — atlas sprites — in
+    /// `Rig.zig`'s format: what entities name to be drawn as a jointed figure. Its atlases are named
+    /// inside the file. Parsed by the build and the loader alike.
+    rig,
+    /// One animation of a rig — its bones moved over time, its parts swapped, its events — in
+    /// `RigClip.zig`'s format. Names its rig inside the file, and the build checks it against that rig.
+    /// Parsed by the build and the loader alike.
+    rig_clip,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -65,4 +75,6 @@ pub const MetaData = union(Kind) {
     mesh: mesh.MetaData,
     collision_mesh: collision_mesh.MetaData,
     sound: sound.MetaData,
+    rig: Rig.MetaData,
+    rig_clip: RigClip.MetaData,
 };

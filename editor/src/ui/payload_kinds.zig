@@ -24,6 +24,10 @@ pub const mesh = "EGG9_MESH";
 pub const collision_mesh = "EGG9_COLLISION_MESH";
 /// An `asset.SoundHandle`: set on a source's Sound, since a sound alone makes no entity.
 pub const sound = "EGG9_SOUND";
+/// An `asset.RigHandle`: set on a rig field.
+pub const rig = "EGG9_RIG";
+/// An `asset.RigClipHandle`: set on a rig clip field.
+pub const rig_clip = "EGG9_RIG_CLIP";
 /// The entity a Hierarchy row's drag started on, an `asset.EntityUuid` — and with it the selection, when
 /// the row was selected.
 pub const entity = "EGG9_ENTITY";

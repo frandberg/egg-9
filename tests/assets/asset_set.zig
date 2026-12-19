@@ -173,6 +173,30 @@ test "two sets share a map: it outlives the set that goes first, and goes with t
     try testing.expect(!bystander.holds(.{ .tilemap = ground }));
 }
 
+test "a set loads a rig and a clip of it headless, answers for them, and gives both back" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
+    defer manager.deinit();
+
+    var set: engine.AssetSet = .init(testing.allocator, manager.assets());
+    try testing.expectEqual(null, set.rig(fixtures.knight));
+    const rig = try set.loadRig(fixtures.knight);
+    const clip = try set.loadRigClip(fixtures.knight_swing);
+    // Asked again, one reference all the same.
+    try testing.expectEqual(rig, try set.loadRig(fixtures.knight));
+    try testing.expectEqual(rig, set.rig(fixtures.knight).?);
+    try testing.expectEqual(clip, set.rigClip(fixtures.knight_swing).?);
+    // What the build checks is what the loaded pair agrees on.
+    try testing.expectEqual(null, clip.checkAgainst(rig.*));
+    set.deinit();
+    try testing.expectEqual(null, manager.rig(fixtures.knight));
+    try testing.expectEqual(null, manager.rigClip(fixtures.knight_swing));
+}
+
 test "a set's getters answer for what it holds, not for what is loaded" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

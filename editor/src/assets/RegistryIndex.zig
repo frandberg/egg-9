@@ -42,6 +42,8 @@ pub const Animator = Named(engine.asset.AnimatorHandle);
 pub const Mesh = Named(engine.asset.MeshHandle);
 pub const CollisionMesh = Named(engine.asset.CollisionMeshHandle);
 pub const Sound = Named(engine.asset.SoundHandle);
+pub const Rig = Named(asset.RigHandle);
+pub const RigClip = Named(asset.RigClipHandle);
 
 arena: std.heap.ArenaAllocator,
 /// The registry's directory, which every entry's `source_path` is relative to (`makeSourcePath`).
@@ -67,6 +69,10 @@ meshes: []const Mesh = &.{},
 collision_meshes: []const CollisionMesh = &.{},
 /// By name: what the Assets panel offers to preview, and a source's `sound` field's picker.
 sounds: []const Sound = &.{},
+/// By name: what a rig field is picked from.
+rigs: []const Rig = &.{},
+/// By name: what a rig clip field is picked from.
+rig_clips: []const RigClip = &.{},
 
 /// The directory the source paths of the registry at `registry_path` are relative to: the one it is
 /// in (`src/assets/CLAUDE.md`, one anchor).
@@ -124,6 +130,8 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     var meshes: std.ArrayList(Mesh) = .empty;
     var collision_meshes: std.ArrayList(CollisionMesh) = .empty;
     var sounds: std.ArrayList(Sound) = .empty;
+    var rigs: std.ArrayList(Rig) = .empty;
+    var rig_clips: std.ArrayList(RigClip) = .empty;
     for (registry.entries.items) |entry| {
         // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
@@ -144,6 +152,8 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
             .mesh => |handle| try meshes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .collision_mesh => |handle| try collision_meshes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .sound => |handle| try sounds.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .rig => |handle| try rigs.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .rig_clip => |handle| try rig_clips.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},
         }
     }
@@ -156,6 +166,8 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     std.mem.sort(Mesh, meshes.items, {}, byName(Mesh));
     std.mem.sort(CollisionMesh, collision_meshes.items, {}, byName(CollisionMesh));
     std.mem.sort(Sound, sounds.items, {}, byName(Sound));
+    std.mem.sort(Rig, rigs.items, {}, byName(Rig));
+    std.mem.sort(RigClip, rig_clips.items, {}, byName(RigClip));
     registry_index.textures = textures.items;
     registry_index.atlases = atlases.items;
     registry_index.tilemaps = tilemaps.items;
@@ -166,6 +178,8 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     registry_index.meshes = meshes.items;
     registry_index.collision_meshes = collision_meshes.items;
     registry_index.sounds = sounds.items;
+    registry_index.rigs = rigs.items;
+    registry_index.rig_clips = rig_clips.items;
     return registry_index;
 }
 
@@ -174,7 +188,7 @@ pub fn deinit(self: *RegistryIndex) void {
 }
 
 /// The first asset listed whose handle is a `Handle` — a texture, an atlas, a tilemap, a scene, a
-/// prefab, a font, an animator, a mesh, a collision mesh or a sound, by name — or `null` when the
+/// prefab, a font, an animator, a mesh, a collision mesh, a sound, a rig or a rig clip, by name — or `null` when the
 /// registry has none of that kind.
 pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
     const entries = if (Handle == engine.asset.TextureHandle)
@@ -197,6 +211,10 @@ pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
         self.collision_meshes
     else if (Handle == engine.asset.SoundHandle)
         self.sounds
+    else if (Handle == asset.RigHandle)
+        self.rigs
+    else if (Handle == asset.RigClipHandle)
+        self.rig_clips
     else
         @compileError("the registry index lists no " ++ @typeName(Handle));
     return if (entries.len > 0) entries[0].handle else null;
@@ -206,7 +224,7 @@ pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
 pub fn isListed(comptime T: type) bool {
     return T == engine.asset.TextureHandle or T == engine.asset.AtlasHandle or T == engine.asset.TilemapHandle or T == engine.asset.SceneHandle or
         T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.AnimatorHandle or T == engine.asset.MeshHandle or
-        T == engine.asset.CollisionMeshHandle or T == engine.asset.SoundHandle;
+        T == engine.asset.CollisionMeshHandle or T == engine.asset.SoundHandle or T == asset.RigHandle or T == asset.RigClipHandle;
 }
 
 /// The entry for `handle`, or `null` for one the registry does not have — a scene naming an asset
@@ -276,7 +294,7 @@ test "a scene is found by its source file, however the path is spelled" {
     try std.testing.expectEqualStrings("/game/assets/scenes/level.json", source);
 }
 
-test "atlases, tilemaps, prefabs, fonts, meshes, collision meshes and sounds are listed by name, and nothing else" {
+test "atlases, tilemaps, prefabs, fonts, meshes, collision meshes, sounds, rigs and rig clips are listed by name, and nothing else" {
     const registry =
         \\[
         \\  { "name": "tiles", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/tiles.json", "metadata": { "atlas": { "color_space": "srgb" } } },
@@ -291,7 +309,10 @@ test "atlases, tilemaps, prefabs, fonts, meshes, collision meshes and sounds are
         \\  { "name": "arch_shape", "uuid": "00000000-0000-4000-8000-0000000000a9", "source_path": "meshes/arch.gltf", "metadata": { "collision_mesh": {} } },
         \\  { "name": "theme", "uuid": "00000000-0000-4000-8000-0000000000aa", "source_path": "sounds/theme.ogg", "metadata": { "sound": {} } },
         \\  { "name": "jump", "uuid": "00000000-0000-4000-8000-0000000000ab", "source_path": "sounds/jump.wav", "metadata": { "sound": {} } },
-        \\  { "name": "glow", "uuid": "00000000-0000-4000-8000-0000000000ac", "source_path": "shaders/glow.frag", "metadata": { "shader": { "stage": "fragment" } } }
+        \\  { "name": "glow", "uuid": "00000000-0000-4000-8000-0000000000ac", "source_path": "shaders/glow.frag", "metadata": { "shader": { "stage": "fragment" } } },
+        \\  { "name": "knight", "uuid": "00000000-0000-4000-8000-0000000000ad", "source_path": "rigs/knight.json", "metadata": { "rig": {} } },
+        \\  { "name": "knight_run", "uuid": "00000000-0000-4000-8000-0000000000ae", "source_path": "rigs/knight_run.json", "metadata": { "rig_clip": {} } },
+        \\  { "name": "knight_attack", "uuid": "00000000-0000-4000-8000-0000000000af", "source_path": "rigs/knight_attack.json", "metadata": { "rig_clip": {} } }
         \\]
     ;
     // From a buffer freed straight after, as the editor reads the file: the index must hold nothing
@@ -324,6 +345,12 @@ test "atlases, tilemaps, prefabs, fonts, meshes, collision meshes and sounds are
     try std.testing.expectEqualStrings("theme", registry_index.sounds[1].name);
     try std.testing.expect(registry_index.findFirst(engine.asset.SoundHandle).?.eql(try .parse("00000000-0000-4000-8000-0000000000ab")));
     try std.testing.expectEqualStrings("theme", find(Sound, registry_index.sounds, try .parse("00000000-0000-4000-8000-0000000000aa")).?.name);
+    // A rig and its clips, each listed apart.
+    try std.testing.expectEqual(@as(usize, 1), registry_index.rigs.len);
+    try std.testing.expectEqualStrings("rigs/knight.json", registry_index.rigs[0].source_path);
+    try std.testing.expectEqual(@as(usize, 2), registry_index.rig_clips.len);
+    try std.testing.expectEqualStrings("knight_attack", registry_index.rig_clips[0].name);
+    try std.testing.expect(registry_index.findFirst(asset.RigClipHandle).?.eql(try .parse("00000000-0000-4000-8000-0000000000af")));
 
     const tiles = try engine.asset.AtlasHandle.parse("00000000-0000-4000-8000-0000000000a1");
     try std.testing.expectEqualStrings("tiles", find(Atlas, registry_index.atlases, tiles).?.name);

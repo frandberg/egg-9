@@ -24,14 +24,14 @@
 //! again.
 //!
 //! **Textures, atlases, fonts and meshes need a GPU.** Without one their loads fail with
-//! `error.AssetNeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs, animators,
+//! `error.AssetNeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, rigs, rig clips, prefabs, animators,
 //! collision meshes and a mesh's triangles load without one.
 //!
 //! **Sounds need audio.** Without it — an app that declared none, a manager made with none — a sound's
 //! load fails with `error.AssetNeedsAudio` and `sound` returns `null`.
 //!
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
-//! texture, an atlas, a font, a mesh, a collision mesh, a tilemap and a sound come back decoded; a scene, a prefab and an animator come
+//! texture, an atlas, a font, a mesh, a collision mesh, a tilemap, a rig, a rig clip and a sound come back decoded; a scene, a prefab and an animator come
 //! back as their file's bytes, because what their fields are — the engine's components, its animators'
 //! states — is the engine's, which this service cannot name. The engine parses them (`engine.scene2d.load`), as a shader's code is the
 //! device's to compile.
@@ -90,6 +90,8 @@ pub const Error = Gpu.Context.Error || error{
     CollisionMeshTreeMalformed,
     CollisionMeshBoundsInvalid,
     TilemapInvalid,
+    RigInvalid,
+    RigClipInvalid,
     AtlasNormalPageSizeMismatch,
     SoundClipUnrecognized,
     SoundClipVersionUnsupported,
@@ -231,6 +233,39 @@ pub fn loadTilemap(self: Assets, handle: asset.TilemapHandle) Error!void {
 /// validated it.
 pub fn tilemap(self: Assets, handle: asset.TilemapHandle) ?*const asset.Tilemap {
     return self.vtab.tilemap(self.ctx, handle);
+}
+
+/// Starts reading and parsing a rig file — a 2D skeleton, its slots and its parts. Counted, like
+/// `loadTexture`, and works without a GPU, as a tilemap's load does.
+///
+/// The atlases its parts name are not loaded with it: whatever draws the rig loads those, and owns
+/// their lifetime.
+pub fn loadRig(self: Assets, handle: asset.RigHandle) Error!void {
+    return self.vtab.loadRig(self.ctx, handle) catch |err| return boundary.receive(Error, err);
+}
+
+/// A loaded rig, or `null` until it is ready. Never loads and never fails. The pointer is valid until
+/// the asset is unloaded; what it holds changes only on a reload (`revision`).
+///
+/// Parsed, as a tilemap is: the format is `asset`'s own and the build has already validated it.
+pub fn rig(self: Assets, handle: asset.RigHandle) ?*const asset.Rig {
+    return self.vtab.rig(self.ctx, handle);
+}
+
+/// Starts reading and parsing a rig clip — one animation of a rig. Counted, like `loadTexture`, and
+/// works without a GPU.
+///
+/// The rig it names is not loaded with it, and it is not checked against that rig here: whatever
+/// plays the clip loads the rig and checks the clip against it (`asset.RigClip.checkAgainst`) — the
+/// build already has, for the rig the registry held.
+pub fn loadRigClip(self: Assets, handle: asset.RigClipHandle) Error!void {
+    return self.vtab.loadRigClip(self.ctx, handle) catch |err| return boundary.receive(Error, err);
+}
+
+/// A loaded rig clip, or `null` until it is ready. Never loads and never fails. The pointer is valid
+/// until the asset is unloaded; what it holds changes only on a reload (`revision`).
+pub fn rigClip(self: Assets, handle: asset.RigClipHandle) ?*const asset.RigClip {
+    return self.vtab.rigClip(self.ctx, handle);
 }
 
 /// Starts reading a prefab file — a tree of entities, in a scene file's shape. Counted, like `loadScene`, and works without a
@@ -385,6 +420,10 @@ pub const VTab = struct {
     sceneBytes: *const fn (*anyopaque, asset.SceneHandle) ?[]const u8,
     loadTilemap: *const fn (*anyopaque, asset.TilemapHandle) Error!void,
     tilemap: *const fn (*anyopaque, asset.TilemapHandle) ?*const asset.Tilemap,
+    loadRig: *const fn (*anyopaque, asset.RigHandle) Error!void,
+    rig: *const fn (*anyopaque, asset.RigHandle) ?*const asset.Rig,
+    loadRigClip: *const fn (*anyopaque, asset.RigClipHandle) Error!void,
+    rigClip: *const fn (*anyopaque, asset.RigClipHandle) ?*const asset.RigClip,
     loadPrefab: *const fn (*anyopaque, asset.PrefabHandle) Error!void,
     prefabBytes: *const fn (*anyopaque, asset.PrefabHandle) ?[]const u8,
     loadAnimator: *const fn (*anyopaque, asset.AnimatorHandle) Error!void,

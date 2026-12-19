@@ -1,7 +1,7 @@
 //! The asset manager against a real artifact root on disk, headless.
 //!
 //! `Manager(.{})` has no GPU, which is what makes it testable at all: every operation that does not
-//! upload works without one, and the paths here are those — scenes, prefabs and tilemaps, their
+//! upload works without one, and the paths here are those — scenes, prefabs, tilemaps, rigs and rig clips, their
 //! counting and `unload`, a reload, another root, the manifest itself — and a texture's, an atlas's
 //! and a font's refusal without a GPU. Sounds are made in a real mixer, rendered here with no output. The manifest is written with `asset.Manifest`'s own `write`, from a parsed registry,
 //! so this test cannot drift from either format.
@@ -398,6 +398,108 @@ test "a tilemap asset is parsed on load, resident until its last unload, and mis
 
     const unknown: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
     try testing.expectError(error.AssetNotFound, manager.loadTilemap(unknown));
+}
+
+test "a rig and a rig clip are parsed on load without a GPU, resident until their last unload, and missing when unnamed" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
+    defer manager.deinit();
+
+    try testing.expectEqual(null, manager.rig(fixtures.knight));
+    try manager.loadRig(fixtures.knight);
+    try manager.wait(.{ .rig = fixtures.knight });
+    const rig = manager.rig(fixtures.knight).?;
+    try testing.expectEqual(@as(usize, 2), rig.bones.len);
+    try testing.expectEqualStrings("sword", rig.attachments[0].name);
+    // A second load is a second reference to the same parse.
+    try manager.loadRig(fixtures.knight);
+    try manager.wait(.{ .rig = fixtures.knight });
+    try testing.expectEqual(rig, manager.rig(fixtures.knight).?);
+    manager.unload(.{ .rig = fixtures.knight });
+    try testing.expectEqual(rig, manager.rig(fixtures.knight).?);
+    manager.unload(.{ .rig = fixtures.knight });
+    try testing.expectEqual(null, manager.rig(fixtures.knight));
+
+    try manager.loadRigClip(fixtures.knight_swing);
+    try manager.wait(.{ .rig_clip = fixtures.knight_swing });
+    const clip = manager.rigClip(fixtures.knight_swing).?;
+    try testing.expectEqual(@as(f32, 0.5), clip.duration);
+    try testing.expectEqualStrings("hit", clip.events[0].name);
+    // Loaded alone: its rig is not loaded with it.
+    try testing.expectEqual(null, manager.rig(fixtures.knight));
+    manager.unload(.{ .rig_clip = fixtures.knight_swing });
+    try testing.expectEqual(null, manager.rigClip(fixtures.knight_swing));
+
+    try testing.expectError(error.AssetNotFound, manager.loadRig(.fromInt(0x00000000_0000_4000_8000_000000000099)));
+    try testing.expectError(error.AssetNotFound, manager.loadRigClip(.fromInt(0x00000000_0000_4000_8000_000000000099)));
+}
+
+test "a malformed rig or rig clip is refused by name, and nothing is resident" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
+    defer manager.deinit();
+    // A rig of no bone, and a clip of no duration: each the format's refusal.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "rigs/knight.json", .data = "{\"format\":\"egg9.rig\",\"version\":1,\"bones\":[]}" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "rig_clips/knight_swing.json", .data = "{\"format\":\"egg9.rig_clip\",\"version\":1,\"rig\":\"5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f\",\"duration\":0}" });
+
+    const level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = level;
+    try manager.loadRig(fixtures.knight);
+    defer manager.unload(.{ .rig = fixtures.knight });
+    try testing.expectError(error.RigInvalid, manager.wait(.{ .rig = fixtures.knight }));
+    try testing.expectEqual(null, manager.rig(fixtures.knight));
+    try manager.loadRigClip(fixtures.knight_swing);
+    defer manager.unload(.{ .rig_clip = fixtures.knight_swing });
+    try testing.expectError(error.RigClipInvalid, manager.wait(.{ .rig_clip = fixtures.knight_swing }));
+    try testing.expectEqual(null, manager.rigClip(fixtures.knight_swing));
+}
+
+test "a reload reads a rig and a rig clip a build changed again, each where it was" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena, &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
+    defer manager.deinit();
+    try manager.loadRig(fixtures.knight);
+    defer manager.unload(.{ .rig = fixtures.knight });
+    try manager.wait(.{ .rig = fixtures.knight });
+    try manager.loadRigClip(fixtures.knight_swing);
+    defer manager.unload(.{ .rig_clip = fixtures.knight_swing });
+    try manager.wait(.{ .rig_clip = fixtures.knight_swing });
+    const rig = manager.rig(fixtures.knight).?;
+    const clip = manager.rigClip(fixtures.knight_swing).?;
+
+    // A build moved every artifact, and gave the rig a third bone and the clip a longer swing.
+    try fixtures.rebuildArtifactRoot(arena, &tmp, "next", scene_bytes, fixtures.tilemap_bytes);
+    try tmp.dir.createDirPath(testing.io, "next/rigs");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "next/rigs/knight.json", .data =
+        \\{"format":"egg9.rig","version":1,"bones":[{"name":"root"},{"name":"arm","parent":"root"},{"name":"head","parent":"root"}]}
+    });
+    try tmp.dir.createDirPath(testing.io, "next/rig_clips");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "next/rig_clips/knight_swing.json", .data =
+        \\{"format":"egg9.rig_clip","version":1,"rig":"5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f","duration":0.75}
+    });
+    try testing.expectEqual(2, try manager.reloadChanged());
+    // Each where it was, holding what the build made.
+    try testing.expectEqual(rig, manager.rig(fixtures.knight).?);
+    try testing.expectEqual(@as(usize, 3), rig.bones.len);
+    try testing.expectEqual(clip, manager.rigClip(fixtures.knight_swing).?);
+    try testing.expectEqual(@as(f32, 0.75), clip.duration);
 }
 
 test "two owners of one asset: it outlives the first to unload and goes with the last" {

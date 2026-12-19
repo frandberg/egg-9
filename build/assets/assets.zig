@@ -156,19 +156,20 @@ fn readModelFiles(b: *std.Build, merged: *std.Build.Step.WriteFile, registry_pat
     return paths;
 }
 
-/// Parses a tilemap at configure time, so a malformed one fails `merged` with the format's own error
-/// name rather than failing the app at load. The format is pure `std` (`format/Tilemap.zig`), which is
-/// what lets the build check it at all — unlike a scene, whose format is the engine's. The sprite
-/// names are not checked here: that needs the atlas's layout, and a tilemap names its atlas by uuid,
-/// which only the registry tool resolves.
-fn checkTilemap(b: *std.Build, merged: *std.Build.Step.WriteFile, registry_path: []const u8, source_path: []const u8) void {
+/// Parses a source of one of our own formats at configure time — a tilemap, a rig, a rig clip — so a
+/// malformed one fails `merged` with the format's own error name rather than failing the app at load.
+/// Each format is pure `std` (`format/Tilemap.zig`, `Rig.zig`, `RigClip.zig`), which is what lets the
+/// build check it at all — unlike a scene, whose format is the engine's. What a file names by uuid —
+/// a tilemap's or a rig's atlas, a clip's rig — is not resolved here: the build never handles a uuid,
+/// so a clip is checked against its rig by `asset_registry names`, which has them.
+fn checkSource(b: *std.Build, merged: *std.Build.Step.WriteFile, registry_path: []const u8, source_path: []const u8, comptime Format: type, comptime what: []const u8) void {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     const bytes = b.root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(format.max_source_bytes)) catch |err| {
-        return failArtifacts(b, merged, "failed to read tilemap '{s}': {t}", .{ path, err });
+        return failArtifacts(b, merged, "failed to read " ++ what ++ " '{s}': {t}", .{ path, err });
     };
     b.dependOnFileContents(b.path(path));
-    _ = format.Tilemap.parse(b.allocator, bytes) catch |err| {
-        return failArtifacts(b, merged, "tilemap '{s}' is malformed: {t}", .{ path, err });
+    _ = Format.parse(b.allocator, bytes) catch |err| {
+        return failArtifacts(b, merged, what ++ " '{s}' is malformed: {t}", .{ path, err });
     };
 }
 
@@ -228,7 +229,15 @@ fn addArtifacts(
             .animator => _ = merged.addCopyFile(source, artifact_path),
             // Checked, then copied as authored.
             .tilemap => {
-                checkTilemap(b, merged, registry_path, spec.source_path);
+                checkSource(b, merged, registry_path, spec.source_path, format.Tilemap, "tilemap");
+                _ = merged.addCopyFile(source, artifact_path);
+            },
+            .rig => {
+                checkSource(b, merged, registry_path, spec.source_path, format.Rig, "rig");
+                _ = merged.addCopyFile(source, artifact_path);
+            },
+            .rig_clip => {
+                checkSource(b, merged, registry_path, spec.source_path, format.RigClip, "rig clip");
                 _ = merged.addCopyFile(source, artifact_path);
             },
             // Its layout copied, the page image the layout names baked beside it, and the page's normal
@@ -347,7 +356,8 @@ fn addTextureBake(
 
 /// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,
 /// `atlases/<name>`, `scenes/<name>`, `tilemaps/<name>`, `prefabs/<name>`, `fonts/<stem>.json`,
-/// `meshes/<stem>.json`, `collision_meshes/<stem>.json`, `sounds/<stem>.sound` and `animators/<name>`, and their pages and buffers), for `install.zig` to
+/// `meshes/<stem>.json`, `collision_meshes/<stem>.json`, `sounds/<stem>.sound`, `animators/<name>`,
+/// `rigs/<name>` and `rig_clips/<name>`, and their pages and buffers), for `install.zig` to
 /// install or to point a manifest at.
 ///
 /// **`manifest.json` is not in here.** A default build names these artifacts by this
@@ -422,10 +432,10 @@ pub fn assetNames(
     run.addArg("names");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 
-    // Each atlas layout and each scene's, prefab's and animator's source is passed as a *file*
-    // argument, not resolved by the tool from the anchor: that makes it a content-hashed input of
-    // this `Run`, so editing a layout, retagging an entity or renaming a parameter regenerates the
-    // constants.
+    // Each atlas layout and each scene's, prefab's, animator's, rig's and rig clip's source is passed
+    // as a *file* argument, not resolved by the tool from the anchor: that makes it a content-hashed
+    // input of this `Run`, so editing a layout, retagging an entity, renaming a parameter or a bone
+    // regenerates the constants — and checks each clip against its rig again.
     for (readRegistry(b, registry_path)) |spec| {
         const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
         switch (spec.metadata) {
@@ -449,6 +459,14 @@ pub fn assetNames(
             .animator => {
                 run.addArg(b.fmt("--animator={s}", .{spec.name}));
                 run.addPrefixedFileArg("--animator-source=", source);
+            },
+            .rig => {
+                run.addArg(b.fmt("--rig={s}", .{spec.name}));
+                run.addPrefixedFileArg("--rig-source=", source);
+            },
+            .rig_clip => {
+                run.addArg(b.fmt("--rig-clip={s}", .{spec.name}));
+                run.addPrefixedFileArg("--rig-clip-source=", source);
             },
             else => {},
         }

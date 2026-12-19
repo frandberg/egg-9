@@ -690,7 +690,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
   reaches, nor a model's buffers and images, which a mesh's model names (`asset.gltf.findExternalFiles`,
   the build's own reading), nor a file no kind fits (a license, a note) — each with the kind its extension and, for JSON,
-  its directory suggest; a `.wav` or an `.ogg` is a sound, built by the next build and then a source's to
+  its directory suggest — a JSON file whose `"format"` is a rig's or a rig clip's is one, wherever it
+  sits; a `.wav` or an `.ogg` is a sound, built by the next build and then a source's to
   play. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name (empty
   takes the one derived from the file) and the kind's metadata, each field by its type, as `asset-reg --
   add` takes them as flags — enums, bools, numbers, strings and optional strings, a compile error for
