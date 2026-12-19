@@ -389,6 +389,7 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .pause => app.play.togglePause() catch |err| switch (err) {
             // The game's audio could not follow: the game is left as it was, for another try.
             error.CommandQueueFull => app.status.set("the game is not paused or resumed: its mixer's queue is full; try again", .{}),
+            error.OutOfMemory => |e| return e,
         },
         .step => app.play.step(),
         .restart_play => app.restartPlay(),

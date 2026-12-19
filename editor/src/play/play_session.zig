@@ -47,9 +47,9 @@ const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
 /// with no room for the game's bus — every bus taken, or its queue full — and out of memory.
 pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsGpu, GameNeedsAudio, GameNeedsCanvas, SceneUnregistered, GameFailed, TagEmpty, InvalidUtf8, FloatNotFinite, BusCapacityExceeded, CommandQueueFull };
 
-/// What pausing or resuming a game with audio fails with: its mixer's queue full, the game left as it
-/// was.
-pub const PauseError = error{CommandQueueFull};
+/// What pausing or resuming a game with audio fails with: its mixer's queue full, or out of memory,
+/// the game left as it was.
+pub const PauseError = std.mem.Allocator.Error || error{CommandQueueFull};
 
 pub fn PlaySession(comptime host: application.Declaration) type {
     return struct {
@@ -192,8 +192,8 @@ pub fn PlaySession(comptime host: application.Declaration) type {
 
             if (comptime host.audio) if (api.audio) {
                 const bus = ctx.audio().createBus(.{}) catch |err| switch (err) {
-                    error.BusCapacityExceeded, error.CommandQueueFull => |e| return e,
-                    // A bus under the host's root, which the host keeps: nothing else is refused.
+                    error.OutOfMemory, error.BusCapacityExceeded, error.CommandQueueFull => |e| return e,
+                    // A bus under the host's root, which the host keeps: no handle is refused.
                     else => unreachable,
                 };
                 current.audio = .{ .host = ctx.audio(), .bus = bus };
@@ -272,16 +272,16 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             self.destroyBus(kept);
         }
 
-        /// `audio`'s bus destroyed, or, when its mixer's queue has no room, kept in `kept_bus` for
-        /// `destroyKeptBus` to try again. One is kept: a second while one is still kept — the queue
-        /// full across two plays' ends, which only an output that stopped calling leaves it — takes
-        /// its place, the first left in the mixer.
+        /// `audio`'s bus destroyed, or, when its mixer's queue has no room or its memory runs out, kept
+        /// in `kept_bus` for `destroyKeptBus` to try again. One is kept: a second while one is still
+        /// kept — the queue full across two plays' ends, which only an output that stopped calling
+        /// leaves it — takes its place, the first left in the mixer.
         fn destroyBus(self: *Self, audio: GameBus) void {
             audio.host.destroyBus(audio.bus) catch |err| switch (err) {
-                error.CommandQueueFull => {
+                error.CommandQueueFull, error.OutOfMemory => {
                     if (self.kept_bus != null) {
-                        log.warn("a game's bus is left in the mixer for good: its queue has had no room to destroy it", .{});
-                    } else log.warn("the game's bus plays on until its mixer's queue has room to destroy it", .{});
+                        log.warn("a game's bus is left in the mixer for good: it has had no room to destroy it ({t})", .{err});
+                    } else log.warn("the game's bus plays on until its mixer has room to destroy it ({t})", .{err});
                     self.kept_bus = audio;
                 },
                 // A bus the session made under the host's root and destroys once.
@@ -387,8 +387,8 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         pub fn togglePause(self: *Self) PauseError!void {
             const current = if (self.current) |*current| current else return;
             if (current.audio) |audio| audio.host.setBusPaused(audio.bus, !self.paused) catch |err| switch (err) {
-                error.CommandQueueFull => |e| return e,
-                // The play's own bus, live while it plays.
+                error.OutOfMemory, error.CommandQueueFull => |e| return e,
+                // The play's own bus, live while it plays: no handle is refused.
                 else => unreachable,
             };
             self.paused = !self.paused;
