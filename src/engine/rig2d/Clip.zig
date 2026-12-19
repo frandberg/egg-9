@@ -1,0 +1,328 @@
+//! A rig clip as it plays on one skeleton: its tracks by bone and slot index, its draw orders as slot
+//! indices and its events as ids — resolved once from the clip file (`asset.RigClip`), whose keys it
+//! borrows, so it is valid while both that file and the skeleton are loaded.
+//!
+//! **Sampling is pure**: a time in, a value out, nothing kept — so a pose sampled twice at one time is
+//! the same pose, and a clip plays the same headless, at any step, run after run.
+
+const std = @import("std");
+const asset = @import("asset");
+const math = @import("math");
+const Skeleton = @import("Skeleton.zig");
+
+const Clip = @This();
+const RigClip = asset.RigClip;
+
+pub const BoneTracks = struct {
+    bone: u16,
+    tracks: *const RigClip.BoneTracks,
+};
+
+pub const SlotTracks = struct {
+    slot: u16,
+    color: []const RigClip.ColorKey,
+    /// Each attachment key's attachment, by index into the skeleton's, beside the file's keys.
+    attachment_times: []f32,
+    attachments: []?u16,
+};
+
+pub const DrawOrder = struct {
+    time: f32,
+    /// Slot indices, first behind.
+    order: []u16,
+};
+
+pub const Event = struct {
+    time: f32,
+    /// Its index among the clip's names, each once in the order they first appear — the generated
+    /// `asset.RigEvent`'s `index`.
+    id: u16,
+};
+
+duration: f32,
+bones: []BoneTracks,
+slots: []SlotTracks,
+draw_orders: []DrawOrder,
+events: []Event,
+
+/// What `init` fails with: what the clip names that the skeleton's rig lacks — logged by the caller,
+/// who knows the clip's name — and out of memory.
+pub const InitError = std.mem.Allocator.Error || error{RigClipNameMissing};
+
+/// `clip` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot or an
+/// attachment the skeleton's rig lacks, or a draw order not of its slots (`RigClip.checkAgainst` says
+/// which).
+pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, clip: *const RigClip) InitError!Clip {
+    if (clip.checkAgainst(skeleton.rig.*) != null) return error.RigClipNameMissing;
+    const rig = skeleton.rig;
+    const bones = try allocator.alloc(BoneTracks, clip.bones.len);
+    errdefer allocator.free(bones);
+    for (clip.bones, bones) |*tracks, *made| made.* = .{ .bone = @intCast(rig.findBone(tracks.bone).?), .tracks = tracks };
+
+    const slots = try allocator.alloc(SlotTracks, clip.slots.len);
+    var slots_made: usize = 0;
+    errdefer {
+        for (slots[0..slots_made]) |slot| {
+            allocator.free(slot.attachment_times);
+            allocator.free(slot.attachments);
+        }
+        allocator.free(slots);
+    }
+    for (clip.slots, slots) |tracks, *made| {
+        const times = try allocator.alloc(f32, tracks.attachment.len);
+        errdefer allocator.free(times);
+        const attachments = try allocator.alloc(?u16, tracks.attachment.len);
+        for (tracks.attachment, times, attachments) |key, *time, *attachment| {
+            time.* = key.time;
+            attachment.* = if (key.name) |name| @intCast(rig.findAttachment(name).?) else null;
+        }
+        made.* = .{ .slot = @intCast(rig.findSlot(tracks.slot).?), .color = tracks.color, .attachment_times = times, .attachments = attachments };
+        slots_made += 1;
+    }
+
+    const draw_orders = try allocator.alloc(DrawOrder, clip.draw_order.len);
+    var orders_made: usize = 0;
+    errdefer {
+        for (draw_orders[0..orders_made]) |draw_order| allocator.free(draw_order.order);
+        allocator.free(draw_orders);
+    }
+    for (clip.draw_order, draw_orders) |key, *made| {
+        const order = try allocator.alloc(u16, key.order.len);
+        for (key.order, order) |name, *slot| slot.* = @intCast(rig.findSlot(name).?);
+        made.* = .{ .time = key.time, .order = order };
+        orders_made += 1;
+    }
+
+    const names = try clip.listEventNames(allocator);
+    defer allocator.free(names);
+    const events = try allocator.alloc(Event, clip.events.len);
+    for (clip.events, events) |key, *made| {
+        const id = for (names, 0..) |name, index| {
+            if (std.mem.eql(u8, name, key.name)) break index;
+        } else unreachable; // every event's name is listed
+        made.* = .{ .time = key.time, .id = @intCast(id) };
+    }
+    return .{ .duration = clip.duration, .bones = bones, .slots = slots, .draw_orders = draw_orders, .events = events };
+}
+
+pub fn deinit(self: *Clip, allocator: std.mem.Allocator) void {
+    allocator.free(self.bones);
+    for (self.slots) |slot| {
+        allocator.free(slot.attachment_times);
+        allocator.free(slot.attachments);
+    }
+    allocator.free(self.slots);
+    for (self.draw_orders) |draw_order| allocator.free(draw_order.order);
+    allocator.free(self.draw_orders);
+    allocator.free(self.events);
+}
+
+/// The key a track is in at `time`, and how far toward the next: `null` before the first key.
+fn findSpan(comptime Key: type, keys: []const Key, time: f32) ?struct { index: usize, fraction: f32 } {
+    if (keys.len == 0 or time < keys[0].time) return null;
+    // The last key at or before `time`: keys are in time order, so a binary search.
+    var low: usize = 0;
+    var high: usize = keys.len;
+    while (high - low > 1) {
+        const middle = (low + high) / 2;
+        if (keys[middle].time <= time) low = middle else high = middle;
+    }
+    if (low + 1 == keys.len) return .{ .index = low, .fraction = 0 };
+    const span = keys[low + 1].time - keys[low].time;
+    return .{ .index = low, .fraction = if (span <= 0) 1 else (time - keys[low].time) / span };
+}
+
+/// How far along a key's easing is at `fraction` of its way to the next.
+fn ease(key: anytype, fraction: f32) f32 {
+    return switch (key.ease) {
+        .linear => fraction,
+        .stepped => 0,
+        .bezier => math.easing.cubicBezier(key.curve[0], key.curve[1], key.curve[2], key.curve[3], fraction),
+        .in_quad => math.easing.inQuad(fraction),
+        .out_quad => math.easing.outQuad(fraction),
+        .in_out_quad => math.easing.inOutQuad(fraction),
+        .in_cubic => math.easing.inCubic(fraction),
+        .out_cubic => math.easing.outCubic(fraction),
+        .in_out_cubic => math.easing.inOutCubic(fraction),
+        .in_back => math.easing.inBack(fraction),
+        .out_back => math.easing.outBack(fraction),
+        .in_out_back => math.easing.inOutBack(fraction),
+    };
+}
+
+/// A rotation track at `time`, in degrees: the way from one key to the next the short way round, as a
+/// turn of more than half needs a key between. `null` before its first key, or with none.
+pub fn sampleRotate(keys: []const RigClip.RotateKey, time: f32) ?f32 {
+    const span = findSpan(RigClip.RotateKey, keys, time) orelse return null;
+    const from = keys[span.index];
+    if (span.fraction == 0) return from.angle;
+    var delta = keys[span.index + 1].angle - from.angle;
+    delta -= 360 * @round(delta / 360);
+    return from.angle + delta * ease(from, span.fraction);
+}
+
+/// A translation, scale or shear track at `time`.
+pub fn samplePair(keys: []const RigClip.PairKey, time: f32) ?[2]f32 {
+    const span = findSpan(RigClip.PairKey, keys, time) orelse return null;
+    const from = keys[span.index];
+    if (span.fraction == 0) return .{ from.x, from.y };
+    const to = keys[span.index + 1];
+    const along = ease(from, span.fraction);
+    return .{ from.x + (to.x - from.x) * along, from.y + (to.y - from.y) * along };
+}
+
+/// A color track at `time`.
+pub fn sampleColor(keys: []const RigClip.ColorKey, time: f32) ?math.Color {
+    const span = findSpan(RigClip.ColorKey, keys, time) orelse return null;
+    const from = keys[span.index];
+    const to = if (span.fraction == 0) from else keys[span.index + 1];
+    const along = ease(from, span.fraction);
+    var mixed: [4]f32 = undefined;
+    for (&mixed, from.color, to.color) |*channel, a, b| channel.* = a + (b - a) * along;
+    return .{ .r = mixed[0], .g = mixed[1], .b = mixed[2], .a = mixed[3] };
+}
+
+/// The attachment a slot's track shows at `time`; `null` before its first key, and the outer optional
+/// set but empty for a key showing nothing.
+pub fn sampleAttachment(slot: SlotTracks, time: f32) ??u16 {
+    const Key = extern struct { time: f32 };
+    // The times as keys, for the one search.
+    const keys: []const Key = @ptrCast(slot.attachment_times);
+    const span = findSpan(Key, keys, time) orelse return null;
+    return slot.attachments[span.index];
+}
+
+/// The draw order at `time`; `null` before the first.
+pub fn sampleDrawOrder(self: Clip, time: f32) ?[]const u16 {
+    const span = findSpan(DrawOrder, self.draw_orders, time) orelse return null;
+    return self.draw_orders[span.index].order;
+}
+
+/// Each event from `from` up to `to` — at or after `from`, before `to`, or at `to` too when
+/// `through_end` — in time order, each handed to `found`. Within one pass of the clip: a loop's wrap is
+/// two calls.
+pub fn findEvents(self: Clip, from: f32, to: f32, through_end: bool, context: anytype, comptime found: fn (@TypeOf(context), Event) void) void {
+    for (self.events) |event| {
+        if (event.time < from) continue;
+        if (event.time > to or (event.time == to and !through_end)) break;
+        found(context, event);
+    }
+}
+
+const testing = struct {
+    const clip_json =
+        \\{"format": "egg9.rig_clip", "version": 1, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "bones": [{"bone": "arm", "rotate": [{"time": 0, "angle": 0}, {"time": 0.5, "angle": 90, "ease": "stepped"}, {"time": 0.75, "angle": 0}],
+        \\            "translate": [{"time": 0.5, "x": 2, "y": -2, "ease": "out_quad"}, {"time": 1, "x": 4, "y": 0}]}],
+        \\ "slots": [{"slot": "item", "attachment": [{"time": 0.25, "name": "axe"}, {"time": 0.5, "name": null}],
+        \\            "color": [{"time": 0, "color": [1, 1, 1, 1]}, {"time": 1, "color": [1, 0, 0, 0]}]}],
+        \\ "draw_order": [{"time": 0.5, "order": ["item", "body"]}],
+        \\ "events": [{"time": 0, "name": "start"}, {"time": 0.5, "name": "hit"}, {"time": 1, "name": "start"}]}
+    ;
+};
+
+test "a clip resolves its names to the skeleton's indices, and refuses one the rig lacks" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig);
+    defer skeleton.deinit(std.testing.allocator);
+    const file = try RigClip.parse(arena.allocator(), testing.clip_json);
+    var clip = try init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(u16, 1), clip.bones[0].bone);
+    try std.testing.expectEqual(@as(u16, 1), clip.slots[0].slot);
+    try std.testing.expectEqualSlices(?u16, &.{ 1, null }, clip.slots[0].attachments);
+    try std.testing.expectEqualSlices(u16, &.{ 1, 0 }, clip.draw_orders[0].order);
+    // `start` is the first name, `hit` the second, and `start` again keeps its id.
+    try std.testing.expectEqual(@as(u16, 0), clip.events[2].id);
+    try std.testing.expectEqual(@as(u16, 1), clip.events[1].id);
+
+    const other = try RigClip.parse(arena.allocator(), "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"00000000-0000-4000-8000-0000000000a1\", \"duration\": 1, \"bones\": [{\"bone\": \"tail\"}]}");
+    try std.testing.expectError(error.RigClipNameMissing, init(std.testing.allocator, &skeleton, &other));
+}
+
+test "a clip resolving runs out of memory at every allocation, leaving nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig);
+    defer skeleton.deinit(std.testing.allocator);
+    const file = try RigClip.parse(arena.allocator(), testing.clip_json);
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var clip = init(failing.allocator(), &skeleton, &file) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        clip.deinit(failing.allocator());
+        if (!failing.has_induced_failure) break;
+    }
+}
+
+test "a track holds its first key's value from it, eases toward the next and holds the last" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const file = try RigClip.parse(arena.allocator(), testing.clip_json);
+    const rotate = file.bones[0].rotate;
+    try std.testing.expectEqual(@as(?f32, 0), sampleRotate(rotate, 0));
+    try std.testing.expectApproxEqAbs(@as(f32, 45), sampleRotate(rotate, 0.25).?, 1e-4);
+    // Stepped: holds 90 until the next key, then is it.
+    try std.testing.expectEqual(@as(?f32, 90), sampleRotate(rotate, 0.7));
+    try std.testing.expectEqual(@as(?f32, 0), sampleRotate(rotate, 0.9));
+
+    const translate = file.bones[0].translate;
+    // Before its first key, a track says nothing: the rest pose, or what is mixed under it, stands.
+    try std.testing.expectEqual(@as(?[2]f32, null), samplePair(translate, 0.25));
+    // Out-quad halfway is three quarters of the way.
+    const eased = samplePair(translate, 0.75).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 3.5), eased[0], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, -0.5), eased[1], 1e-5);
+    try std.testing.expectEqual(@as(?[2]f32, .{ 4, 0 }), samplePair(translate, 1));
+
+    const color = sampleColor(file.slots[0].color, 0.5).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), color.g, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), color.r, 1e-6);
+}
+
+test "a turn between keys goes the short way round" {
+    const keys = [_]RigClip.RotateKey{ .{ .time = 0, .angle = 170 }, .{ .time = 1, .angle = -170 } };
+    // From 170 to -170 is 20 degrees through 180, not 340 back through 0.
+    try std.testing.expectApproxEqAbs(@as(f32, 180), sampleRotate(&keys, 0.5).?, 1e-4);
+}
+
+test "attachments and draw orders step, and events are found once each within a span" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig);
+    defer skeleton.deinit(std.testing.allocator);
+    const file = try RigClip.parse(arena.allocator(), testing.clip_json);
+    var clip = try init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit(std.testing.allocator);
+
+    try std.testing.expectEqual(@as(??u16, null), sampleAttachment(clip.slots[0], 0.1));
+    try std.testing.expectEqual(@as(??u16, @as(?u16, 1)), sampleAttachment(clip.slots[0], 0.3));
+    try std.testing.expectEqual(@as(??u16, @as(?u16, null)), sampleAttachment(clip.slots[0], 0.6));
+    try std.testing.expectEqual(@as(?[]const u16, null), clip.sampleDrawOrder(0.4));
+    try std.testing.expectEqualSlices(u16, &.{ 1, 0 }, clip.sampleDrawOrder(0.5).?);
+
+    var found: std.ArrayList(Event) = .empty;
+    defer found.deinit(std.testing.allocator);
+    const Collect = struct {
+        list: *std.ArrayList(Event),
+        fn add(self: @This(), event: Event) void {
+            self.list.append(std.testing.allocator, event) catch unreachable;
+        }
+    };
+    const collect: Collect = .{ .list = &found };
+    clip.findEvents(0, 0.5, false, collect, Collect.add);
+    try std.testing.expectEqual(@as(usize, 1), found.items.len);
+    clip.findEvents(0.5, 1, false, collect, Collect.add);
+    try std.testing.expectEqual(@as(usize, 2), found.items.len);
+    // The end's own event, once a span reaches it.
+    clip.findEvents(0.9, 1, true, collect, Collect.add);
+    try std.testing.expectEqual(@as(usize, 3), found.items.len);
+    try std.testing.expectEqual(@as(f32, 1), found.items[2].time);
+}

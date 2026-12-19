@@ -159,6 +159,8 @@ pub const ui = struct {
 /// Animation, a system of its own: an entity's sprite animated by an animator asset — its states,
 /// parameters and transitions — run as a state machine per sprite. See `animation/animations.zig`.
 pub const animation = @import("animation/animations.zig");
+/// 2D rigs: a skeleton of bones with sprite parts on them, animated by clips. See `rig2d/rigs.zig`.
+pub const rig2d = @import("rig2d/rigs.zig");
 /// What every kind of scene shares: how authored entities are stored and saved (`scene.storage`), the
 /// tag and its rules, and the hierarchy parents make, generic over a kind's components.
 pub const scene = @import("scene/scenes.zig");
@@ -238,6 +240,7 @@ test {
     _ = @import("world_parts/entities.zig");
     _ = @import("world_parts/game_components.zig");
     _ = @import("animation/animations.zig");
+    _ = @import("rig2d/rigs.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics2d/physics2d.zig");
     _ = @import("physics_parts/physics_parts.zig");
