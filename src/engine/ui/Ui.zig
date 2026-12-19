@@ -1,6 +1,6 @@
-//! A game's own UI: windows, text, buttons, icons, progress bars, item slots — square or hexagonal,
-//! in grids or a honeycomb — and tooltips holding any widgets, drawn on the screen layer in the
-//! game's font and art (`Style`). Immediate-mode: each step the game says what
+//! A game's own UI: windows, text, buttons, icons, progress bars, item slots — square, round or
+//! hexagonal, in grids or a honeycomb — and tooltips holding any widgets, drawn on the screen layer
+//! in the game's font and art (`Style`). Immediate-mode: each step the game says what
 //! is on screen, and a button's call answers whether it was clicked — there is no widget tree to keep
 //! in step with the game.
 //!
@@ -34,11 +34,11 @@
 //! step's layout is solved. A widget that appears answers nothing on its first step.
 //!
 //! **The UI takes input first.** A box drawn with a background — a window's panel, a button, a slot, a
-//! bar the game opens with one — takes the pointer: a press there is the UI's, and `input()` is the
-//! step's input with the presses and the wheel the UI took held back, and a button pressed on the UI
-//! held back until it comes up, its release included — so a click on a panel is not an attack,
-//! whatever the game reads from that input, its `Input.Actions` among it. Keys always pass: no widget
-//! reads them.
+//! bar the game opens with one — and an interactive box take the pointer: a press there is the UI's,
+//! and `input()` is the step's input with the presses and the wheel the UI took held back, and a
+//! button pressed on the UI held back until it comes up, its release included — so a click on a panel
+//! is not an attack, whatever the game reads from that input, its `Input.Actions` among it. Keys
+//! always pass: no widget reads them.
 //!
 //! **Points, y down.** Boxes are laid out in points from the canvas's top-left — its pixels over the
 //! display's content scale, so a UI reads the same size on any display; the pointer is found in the
@@ -50,17 +50,36 @@
 //! that widget it holds whatever follows until `endTooltip` — an icon, a name, a row of costs — drawn
 //! over everything by the pointer; `tooltip` is one holding a text alone.
 //!
-//! **A slot's shape is the style's** (`Style.slot_shape`): a hexagonal slot is clicked inside its
-//! hexagon, not its box's corners, and `hexGrid` lays such slots out as a honeycomb.
+//! **A slot's shape is the style's** (`Style.slot_shape`): a hexagonal or round slot is clicked inside
+//! its hexagon or its circle, not its box's corners, and `hexGrid` lays hexagonal slots out as a
+//! honeycomb.
+//!
+//! **Any box the game opens may be interactive** (`Element.interact`): it takes the pointer in its
+//! shape — the box, a hexagon or an ellipse fitted to it — whether it draws a background or not, a
+//! press on it is the UI's, `lastState` says how the pointer met it once it is closed, and it moves
+//! by its state as a slot does (`Element.motion`). A card to pick:
+//!
+//! ```zig
+//! ui.open(.{
+//!     .id = "fire",
+//!     .layout = .{ .width = .{ .fixed = 160 }, .height = .{ .fixed = 160 * @sqrt(3.0) / 2.0 } },
+//!     .background = .{ .color = card_color },
+//!     .interact = .{ .shape = .hexagon_flat },
+//!     .motion = .{ .hovered = .{ .offset = .{ .x = 0, .y = 12 }, .scale = 1.1 }, .tilt = 0.15 },
+//! });
+//! ui.text("Fire", .{});
+//! ui.close();
+//! if (ui.lastState().clicked) pick(.fire);
+//! ```
 //!
 //! **Elements move, over the steps `begin` is handed.** Each is drawn in a `Pose` — moved, scaled,
 //! turned and faded beside where it rests — eased toward a target by a spring or a timed curve
 //! (`Easing`), carrying what it holds with it; drawing only, so the layout and where the pointer meets
-//! it stay where it rests. A slot's or a button's target is its state's (`Style.slot_motion`,
-//! `button_motion`: a card's pop under the pointer); any element's may be the game's (`animate`); a
-//! window or a box hidden (`WindowOptions.shown`, `Element.shown`) eases out and is gone, and comes
-//! back the same way; and a follower (`follower`) eases from where it starts to a point — the pointer,
-//! with what is in hand.
+//! it stay where it rests. A slot's, a button's or an interactive box's target is its state's
+//! (`Style.slot_motion`, `button_motion`, `Element.motion`: a card's pop under the pointer); any
+//! element's may be the game's (`animate`); a window or a box hidden (`WindowOptions.shown`,
+//! `Element.shown`) eases out and is gone, and comes back the same way; and a follower (`follower`)
+//! eases from where it starts to a point — the pointer, with what is in hand.
 //!
 //! **A label is kept at a point of the world** (`label`): a name or a health bar over a head, laid out
 //! as a window's contents are, with no panel, taking no input.
@@ -161,8 +180,10 @@ const Decl = struct {
     /// the pointer through.
     root: Id,
     paint: Paint,
-    /// What of its box the pointer meets.
-    shape: Style.Shape = .square,
+    /// What of its box the pointer meets, and what a background without art draws.
+    shape: Style.Shape = .rectangle,
+    /// It takes the pointer, background or none, under its root: an interactive box.
+    interactive: bool = false,
     /// How it and all it holds are drawn beside where they are laid out.
     pose: Pose = .rest,
 };
@@ -192,6 +213,7 @@ const Art = struct {
 
 /// Where a box was: its rectangle cut to what clipped it, and the whole of it and its shape.
 const Remembered = struct {
+    id: Id,
     rect: math.AABB2f,
     root: Id,
     bounds: math.AABB2f,
@@ -201,8 +223,9 @@ const Remembered = struct {
     fn contains(self: Remembered, point: math.Vec2f) bool {
         if (!self.rect.contains(point)) return false;
         return switch (self.shape) {
-            .square => true,
+            .rectangle => true,
             .hexagon_flat => isInHexagon(self.bounds, point),
+            .ellipse => isInEllipse(self.bounds, point),
         };
     }
 };
@@ -238,11 +261,16 @@ const Frame = struct {
     pointer_pressed: bool = false,
     /// The root of the topmost box under the pointer that takes it, where the boxes were last step.
     hovered_root: Id = none,
+    /// The topmost box under the pointer that takes it, where the boxes were last step: the one widget
+    /// a press there is for — a button inside an interactive box, not the box.
+    hovered_taker: Id = none,
     open: utils.BoundedArray(Open, Layout.max_depth) = .{},
     /// The box closed last — what `tooltip` asks about — and its place in the layout, `null` where it
     /// is in none.
     last: Id = none,
     last_node: ?u32 = null,
+    /// The state of the box `close` closed last.
+    last_state: State = .{},
     /// The widget the open tooltip is of: what `last` is again once it ends.
     tooltip_of: Id = none,
     /// A widget asking for a tooltip was under the pointer: whatever it rests on still is.
@@ -263,6 +291,8 @@ const Open = struct {
     /// Boxes declared in it so far: what one without a name is known by.
     children: u32 = 0,
     grid: ?Grid = null,
+    /// How the pointer meets it, where it is interactive (`Element.interact`).
+    state: State = .{},
 
     const Kind = enum { canvas, window, label, row, grid, grid_row, grid_cell, scroll, element, widget, tooltip, follower };
 
@@ -279,11 +309,21 @@ const Open = struct {
 /// A box the game opens itself (`open`): how it is laid out, and what it draws.
 pub const Element = struct {
     /// Known by this, hashed with its window's title; `null` is known by its place. A name keeps
-    /// `isHovered` answering for it when what comes before it changes.
+    /// `isHovered`, its interaction and its motion answering for it when what comes before it
+    /// changes: an interactive or moving box should have one.
     id: ?[]const u8 = null,
     layout: Layout.Box = .{},
-    /// Drawn behind what it holds; with one, it takes the pointer.
+    /// Drawn behind what it holds — in its `interact` shape, without a panel; with one, it takes the
+    /// pointer.
     background: ?Background = null,
+    /// Makes it interactive, as a button or a slot is: it takes the pointer in its shape, with a
+    /// background or without, a press on it is the UI's, and how the pointer meets it is
+    /// `lastState` once it is closed.
+    interact: ?Interact = null,
+    /// How it moves by its state, as `Style.slot_motion` moves a slot: eased toward its pose for
+    /// hovered, pressed, selected, disabled or idle, leaning toward the pointer by its tilt. Without
+    /// `interact` it takes its idle pose alone.
+    motion: ?Style.Motion = null,
     /// `false` lets the pointer through it and all it holds, to what is under them and to the game.
     takes_pointer: bool = true,
     /// `false` eases it out to `out` by `Style.transition`, taking no input; once out it is declared
@@ -292,6 +332,28 @@ pub const Element = struct {
     shown: bool = true,
     /// How it is drawn when out: by default, faded away where it is.
     out: Pose = .{ .alpha = 0 },
+};
+
+/// How an interactive box meets the pointer (`Element.interact`).
+pub const Interact = struct {
+    /// What of its box the pointer meets, fitted to it: the corners of its box outside a hexagon or an
+    /// ellipse pass the pointer to what is beneath, the game included.
+    shape: Style.Shape = .rectangle,
+    /// A disabled box is hovered and never pressed or clicked, and takes its motion's disabled pose; a
+    /// press on it is still the UI's.
+    enabled: bool = true,
+    /// Takes its motion's selected pose while nothing else holds: the card picked.
+    selected: bool = false,
+};
+
+/// How the pointer meets an interactive box (`lastState`), by where the box was the step before.
+pub const State = struct {
+    /// The pointer is over it, with nothing that takes the pointer over it.
+    hovered: bool = false,
+    /// A press began on it and is held down.
+    pressed: bool = false,
+    /// It was pressed on it and released on it this step.
+    clicked: bool = false,
 };
 
 /// A color, or art sliced over the box and tinted by it.
@@ -446,8 +508,11 @@ fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2
         .pointer = pointer,
         .pointer_down = polled.isMouseButtonDown(.left),
         .pointer_pressed = polled.wasMouseButtonPressed(.left),
-        .hovered_root = self.findRootAt(pointer),
     };
+    if (self.findTakerAt(pointer)) |taker| {
+        self.frame.hovered_root = taker.root;
+        self.frame.hovered_taker = taker.id;
+    }
     self.step +%= 1;
     self.frame.time_step = time_step;
     // The wheel scrolls the innermost scroll area under the pointer that has more to show.
@@ -499,14 +564,36 @@ pub fn open(self: *Ui, element: Element) void {
     const id = if (element.id) |name| makeId(parent.scope, name) else makeIndexId(parent.id, place_tag, parent.children);
     const pose = self.transition(id, element.shown, element.out) orelse return self.openGone(id, .element);
     const paint: Paint = if (element.background) |background| .{ .background = background } else .none;
-    self.openNode(element.layout, id, paint, element.takes_pointer and element.shown, .element);
-    if (self.top().node) |node| self.decls.items[node].pose = pose;
+    const takes_pointer = element.takes_pointer and element.shown;
+    const how: Interact = element.interact orelse .{};
+    // Asked before its box is opened, as a button is: by where it was the step before.
+    const state: State = if (element.interact != null and takes_pointer) self.interact(id, how.enabled) else .{};
+    self.openNode(element.layout, id, paint, takes_pointer, .element);
+    self.topMut().state = state;
+    if (self.top().node) |node| {
+        const decl = &self.decls.items[node];
+        decl.pose = pose;
+        if (element.interact != null) {
+            decl.shape = how.shape;
+            decl.interactive = true;
+        }
+    }
+    if (element.motion) |motion| self.moveWidget(id, motion, state, how.enabled, how.selected);
 }
 
 /// Closes the box `open` opened.
 pub fn close(self: *Ui) void {
     std.debug.assert(self.top().kind == .element); // `open` first, and every row or grid in it ended
+    const state = self.top().state;
     self.closeNode();
+    self.frame.last_state = state;
+}
+
+/// How the pointer met the box `close` closed last, when `open` opened it — by where the box was the
+/// step before, as every widget answers: all false for a box that is not interactive
+/// (`Element.interact`), and on the step it appears.
+pub fn lastState(self: *const Ui) State {
+    return self.frame.last_state;
 }
 
 /// Whether the pointer is over the box opened last and still open, where it was last step, with
@@ -759,11 +846,11 @@ pub fn slot(self: *Ui, index: u32, item: ?SlotItem, options: SlotOptions) bool {
     if (held.count > 1) {
         self.scratch.clearRetainingCapacity();
         self.scratch.print(self.allocator, "{d}", .{held.count}) catch return state.clicked;
-        // In a square's corner, or at the right end of a hexagon's bottom edge, a quarter of its
-        // width in from its box's.
+        // In a square's corner, or a quarter of its width in from its box's: at the right end of a
+        // hexagon's bottom edge, inside a circle's.
         const in_x = switch (shape) {
-            .square => inset,
-            .hexagon_flat => size.x / 4,
+            .rectangle => inset,
+            .hexagon_flat, .ellipse => size.x / 4,
         };
         self.openNode(.{ .floating = .{ .anchor = .bottom_right, .target_anchor = .bottom_right, .offset = .{ .x = -in_x, .y = -inset } } }, null, .none, false, .widget);
         self.addTextNode(self.scratch.items, self.style.text_color, .newlines);
@@ -840,13 +927,7 @@ pub fn animate(self: *Ui, target: Pose, easing: Easing) void {
     const kept = self.keep(makeIndexId(self.frame.last, animate_tag, 0), .rest) orelse return;
     kept.animation.move(target, easing, self.frame.time_step);
     const drawn = &self.decls.items[node].pose;
-    const by = kept.animation.pose;
-    drawn.* = .{
-        .offset = .{ .x = drawn.offset.x + by.offset.x, .y = drawn.offset.y + by.offset.y },
-        .scale = drawn.scale * by.scale,
-        .rotation = drawn.rotation + by.rotation,
-        .alpha = drawn.alpha * by.alpha,
-    };
+    drawn.* = drawn.compose(kept.animation.pose);
 }
 
 /// Where the element declared last was laid out the step before, in points from the canvas's
@@ -905,11 +986,12 @@ fn keep(self: *Ui, id: Id, start: Pose) ?*Kept {
 }
 
 /// Eases the widget `id`, the box open, toward its state's pose in `motion`, leaning toward the pointer
-/// while hovered. Nothing is kept while `motion` never moves; out of memory, it rests.
-fn moveWidget(self: *Ui, id: Id, motion: Style.Motion, state: Interaction, enabled: bool, selected: bool) void {
+/// while hovered, on top of the pose it is drawn in. Nothing is kept while `motion` never moves; out of
+/// memory, it rests.
+fn moveWidget(self: *Ui, id: Id, motion: Style.Motion, state: State, enabled: bool, selected: bool) void {
     if (motion.isStill()) return;
     const node = self.top().node orelse return;
-    var target = if (!enabled) motion.disabled else if (state.held) motion.pressed else if (state.hovered) motion.hovered else if (selected) motion.selected else motion.idle;
+    var target = if (!enabled) motion.disabled else if (state.pressed) motion.pressed else if (state.hovered) motion.hovered else if (selected) motion.selected else motion.idle;
     if (state.hovered and motion.tilt != 0) {
         // Hovered, so where it rests is remembered. Its top toward the pointer's side: clockwise for
         // the right.
@@ -919,7 +1001,8 @@ fn moveWidget(self: *Ui, id: Id, motion: Style.Motion, state: Interaction, enabl
     }
     const kept = self.keep(id, target) orelse return;
     kept.animation.move(target, motion.easing, self.frame.time_step);
-    self.decls.items[node].pose = kept.animation.pose;
+    const drawn = &self.decls.items[node].pose;
+    drawn.* = drawn.compose(kept.animation.pose);
 }
 
 /// How an element `id` shown or hidden is drawn this step: eased by `Style.transition` toward rest when
@@ -1035,7 +1118,7 @@ fn enterGridCell(self: *Ui) void {
 fn findSlotSize(self: *const Ui) math.Vec2f {
     const side = self.style.slot_size;
     return switch (self.style.slot_shape) {
-        .square => .{ .x = side, .y = side },
+        .rectangle, .ellipse => .{ .x = side, .y = side },
         .hexagon_flat => .{ .x = side, .y = side * @sqrt(3.0) / 2 },
     };
 }
@@ -1065,7 +1148,7 @@ fn drawLayout(self: *Ui) void {
             const decl = self.decls.items[at];
             // What the pointer meets of it is what is drawn of it.
             const seen = if (node.clip) |clip| cutRect(rect, clip) else rect;
-            const remembered: Remembered = .{ .rect = seen, .root = decl.root, .bounds = rect, .shape = decl.shape };
+            const remembered: Remembered = .{ .id = decl.id, .rect = seen, .root = decl.root, .bounds = rect, .shape = decl.shape };
             self.boxes.put(self.allocator, decl.id, remembered) catch {};
             if (node.box.clip != null) {
                 self.scrollers.append(self.allocator, .{ .id = decl.id, .rect = seen, .root = decl.root }) catch {};
@@ -1080,16 +1163,20 @@ fn drawLayout(self: *Ui) void {
             switch (decl.paint) {
                 .none => {},
                 .background => |background| {
-                    if (decl.shape == .hexagon_flat and background.panel == null) {
-                        self.writeHexagon(rect, background.color);
-                    } else {
+                    // Art draws its shape exactly; without it, the shape is drawn.
+                    if (background.panel != null) {
                         self.writePanel(background.panel, rect, background.color);
+                    } else switch (decl.shape) {
+                        .rectangle => self.writeRect(rect, background.color),
+                        .hexagon_flat => self.writeHexagon(rect, background.color),
+                        .ellipse => self.writeEllipse(rect, background.color),
                     }
-                    if (decl.root != none) self.takers.append(self.allocator, remembered) catch {};
                 },
                 .sprite => |art| self.writeSprite(art.atlas, art.sprite, rect, art.tint),
                 .text => |color| self.writeLines(at, color),
             }
+            // What draws a background takes the pointer, as an interactive box does without one.
+            if (decl.root != none and (decl.paint == .background or decl.interactive)) self.takers.append(self.allocator, remembered) catch {};
             if (node.clip) |clip| {
                 const pixels = self.placeClip(clip);
                 for (self.quads.items[first..]) |*quad| quad.clip = pixels;
@@ -1204,14 +1291,14 @@ fn forgetStale(map: anytype, step: u32) void {
 }
 
 /// The root of the topmost box that took the pointer at `pointer` last step, or `none`.
-fn findRootAt(self: *const Ui, pointer: math.Vec2f) Id {
+fn findTakerAt(self: *const Ui, pointer: math.Vec2f) ?Remembered {
     var index = self.takers.items.len;
     while (index > 0) {
         index -= 1;
         const taker = self.takers.items[index];
-        if (taker.contains(pointer)) return taker.root;
+        if (taker.contains(pointer)) return taker;
     }
-    return none;
+    return null;
 }
 
 /// Whether the box `id` is under the pointer, where it was last step, with nothing that takes the
@@ -1234,25 +1321,31 @@ fn isInHexagon(box: math.AABB2f, point: math.Vec2f) bool {
     return v <= 1 and u + v / 2 <= 1;
 }
 
-const Interaction = struct {
-    hovered: bool = false,
-    held: bool = false,
-    clicked: bool = false,
-};
+/// Whether `point` is inside the ellipse inscribed in `box`.
+fn isInEllipse(box: math.AABB2f, point: math.Vec2f) bool {
+    const half_x = (box.max.x - box.min.x) / 2;
+    const half_y = (box.max.y - box.min.y) / 2;
+    if (half_x <= 0 or half_y <= 0) return false;
+    const u = (point.x - (box.min.x + half_x)) / half_x;
+    const v = (point.y - (box.min.y + half_y)) / half_y;
+    return u * u + v * v <= 1;
+}
 
 /// How the pointer meets the widget `id`: a press on it makes it active until the button is up, and
 /// it is clicked when that release is on it too.
-fn interact(self: *Ui, id: Id, enabled: bool) Interaction {
-    const hovered = self.isHoveredId(id) and (self.active == none or self.active == id);
+fn interact(self: *Ui, id: Id, enabled: bool) State {
+    // Only the topmost of what takes the pointer: a button inside an interactive box is pressed, the
+    // box is not.
+    const hovered = self.isHoveredId(id) and self.frame.hovered_taker == id and (self.active == none or self.active == id);
     if (!enabled) return .{ .hovered = hovered };
     if (hovered and self.frame.pointer_pressed) self.active = id;
     const mine = self.active == id;
-    return .{ .hovered = hovered, .held = mine and self.frame.pointer_down, .clicked = mine and hovered and !self.frame.pointer_down };
+    return .{ .hovered = hovered, .pressed = mine and self.frame.pointer_down, .clicked = mine and hovered and !self.frame.pointer_down };
 }
 
-fn pickColor(states: Style.States, state: Interaction, enabled: bool) math.Color {
+fn pickColor(states: Style.States, state: State, enabled: bool) math.Color {
     if (!enabled) return states.disabled;
-    if (state.held) return states.pressed;
+    if (state.pressed) return states.pressed;
     if (state.hovered) return states.hovered;
     return states.idle;
 }
@@ -1324,17 +1417,29 @@ fn writeRect(self: *Ui, rect: math.AABB2f, color: math.Color) void {
     self.quads.append(self.allocator, .{ .transform = self.placeInPixels(rect), .texture = null, .tint = color }) catch {};
 }
 
-/// A hexagon of `color` with flat top and bottom edges in `rect`, a box as wide against its height as
-/// a regular one: three rectangles across its pairs of opposite edges, which overlap, so a translucent
-/// color is deeper in the middle.
+/// The largest regular hexagon with flat top and bottom edges that `rect` holds, centered in it, of
+/// `color` — the hexagon fitted to `rect` itself when `rect` is √3/2 as tall as it is wide: three
+/// rectangles across its pairs of opposite edges, which overlap, so a translucent color is deeper in
+/// the middle.
 fn writeHexagon(self: *Ui, rect: math.AABB2f, color: math.Color) void {
-    const pixels = self.placeInPixels(rect);
+    const width = @min(rect.max.x - rect.min.x, (rect.max.y - rect.min.y) * 2 / @sqrt(3.0));
+    const height = width * @sqrt(3.0) / 2;
+    const center: math.Vec2f = .{ .x = (rect.min.x + rect.max.x) / 2, .y = (rect.min.y + rect.max.y) / 2 };
+    const pixels = self.placeInPixels(.{
+        .min = .{ .x = center.x - width / 2, .y = center.y - height / 2 },
+        .max = .{ .x = center.x + width / 2, .y = center.y + height / 2 },
+    });
     for ([_]f32{ 0, std.math.pi / 3.0, -std.math.pi / 3.0 }) |rotation| {
         var transform = pixels;
         transform.scale.x /= 2;
         transform.rotation = rotation;
         self.quads.append(self.allocator, .{ .transform = transform, .texture = null, .tint = color }) catch return;
     }
+}
+
+/// The ellipse of `color` inscribed in `rect`: one quad cut to it by the renderer.
+fn writeEllipse(self: *Ui, rect: math.AABB2f, color: math.Color) void {
+    self.quads.append(self.allocator, .{ .transform = self.placeInPixels(rect), .texture = null, .tint = color, .coverage = .{ .ellipse = .{} } }) catch {};
 }
 
 /// `panel`'s art sliced over `rect` and tinted `color`, or a plain rectangle of `color` without art —
@@ -1978,6 +2083,231 @@ test "a hexagonal slot is clicked inside its hexagon, and its box's corners are 
     }
 }
 
+test "a round slot is clicked inside its circle, its box's corners the game's, and drawn cut to it" {
+    var style = testing.style();
+    style.slot_shape = .ellipse;
+    var ui: Ui = .init(std.testing.allocator, style);
+    defer ui.deinit();
+    var state: InputState = .{};
+    // On the canvas's own flow, from (0, 0) to (48, 48), a circle of 24 about (24, 24): (6, 6) is
+    // 18√2 ≈ 25.5 from its center, outside it and inside its box; (10, 24) inside it.
+    for ([_]math.Vec2f{ .{ .x = 6, .y = 6 }, .{ .x = 10, .y = 24 } }, [_]bool{ false, true }) |at, inside| {
+        var clicked = false;
+        for (0..2) |step| {
+            state.beginFrame();
+            if (step == 1) {
+                testing.moveTo(&state, at.x, at.y);
+                testing.click(&state, .press);
+                testing.click(&state, .release);
+            }
+            testing.begin(&ui, state.input(), testing.view);
+            if (ui.slot(0, null, .{})) clicked = true;
+            ui.end();
+        }
+        try std.testing.expectEqual(inside, clicked);
+        try std.testing.expectEqual(!inside, ui.input().wasMouseButtonPressed(.left));
+    }
+    // One quad over its box, cut by the renderer to the ellipse inscribed in it, filled.
+    try std.testing.expectEqual(@as(usize, 1), ui.quads.items.len);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 24, .y = 600 - 24 }, .{ .x = 48, .y = 48 });
+    try std.testing.expectEqual(Renderer2D.Quad.Coverage{ .ellipse = .{} }, ui.quads.items[0].coverage);
+}
+
+/// A box "card" on the canvas from (0, 0) to (`width`, `height`), holding "A", interactive as `how`
+/// says and moving by `motion`, with no background unless `color`; then a box that is not interactive
+/// when `plain_after`.
+const Card = struct {
+    width: f32 = 96,
+    height: f32 = 96,
+    how: ?Interact = .{},
+    motion: ?Style.Motion = null,
+    color: ?math.Color = null,
+    shown: bool = true,
+    plain_after: bool = false,
+};
+
+/// One step of `card`, the pointer at (`x`, `y`), the left button as `action` says: its state, read
+/// once it is closed — or the plain box's after it.
+fn stepCard(ui: *Ui, state: *InputState, card: Card, x: f32, y: f32, action: ?Input.KeyAction) State {
+    state.beginFrame();
+    testing.moveTo(state, x, y);
+    if (action) |pressed| testing.click(state, pressed);
+    testing.begin(ui, state.input(), testing.view);
+    ui.open(.{
+        .id = "card",
+        .layout = .{ .width = .{ .fixed = card.width }, .height = .{ .fixed = card.height } },
+        .background = if (card.color) |color| .{ .color = color } else null,
+        .interact = card.how,
+        .motion = card.motion,
+        .shown = card.shown,
+    });
+    ui.text("A", .{});
+    ui.close();
+    var got = ui.lastState();
+    if (card.plain_after) {
+        ui.open(.{ .layout = .{ .width = .{ .fixed = 10 }, .height = .{ .fixed = 10 } } });
+        ui.close();
+        got = ui.lastState();
+    }
+    ui.end();
+    return got;
+}
+
+test "an interactive hexagonal box with no background is pressed and clicked inside its hexagon, held back from the game, and its box's corners are the game's" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // From (0, 0) to (96, 48√3): its middle inside its hexagon, (4, 4) in its box's corner outside.
+    const card: Card = .{ .height = 48 * @sqrt(3.0), .how = .{ .shape = .hexagon_flat } };
+    try std.testing.expectEqual(State{}, stepCard(&ui, &state, card, 48, 40, null)); // appears
+    try std.testing.expectEqual(State{ .hovered = true }, stepCard(&ui, &state, card, 48, 40, null));
+    try std.testing.expectEqual(State{ .hovered = true, .pressed = true }, stepCard(&ui, &state, card, 48, 40, .press));
+    try std.testing.expect(!ui.input().wasMouseButtonPressed(.left) and !ui.input().isMouseButtonDown(.left));
+    try std.testing.expectEqual(State{ .hovered = true, .clicked = true }, stepCard(&ui, &state, card, 48, 40, .release));
+    try std.testing.expect(!ui.input().wasMouseButtonReleased(.left));
+    // In its box's corner: neither hovered nor pressed, and the press is the game's.
+    try std.testing.expectEqual(State{}, stepCard(&ui, &state, card, 4, 4, .press));
+    try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
+    try std.testing.expectEqual(State{}, stepCard(&ui, &state, card, 4, 4, .release));
+    try std.testing.expect(ui.input().wasMouseButtonReleased(.left));
+}
+
+/// One step of a card on the canvas, 200 by 200 from (0, 0), interactive, holding a button "AA" at its
+/// top-left (from (0, 0) to (40, 31.2)), the pointer at (`x`, `y`) and the left button as `action`:
+/// what the card and the button answered.
+fn stepCardWithButton(ui: *Ui, state: *InputState, x: f32, y: f32, action: ?Input.KeyAction) struct { card: State, button: bool } {
+    state.beginFrame();
+    testing.moveTo(state, x, y);
+    if (action) |a| testing.click(state, a);
+    testing.begin(ui, state.input(), testing.view);
+    ui.open(.{ .id = "card", .layout = .{ .width = .{ .fixed = 200 }, .height = .{ .fixed = 200 } }, .interact = .{} });
+    const clicked = ui.button("AA", .{});
+    ui.close();
+    const card = ui.lastState();
+    ui.end();
+    return .{ .card = card, .button = clicked };
+}
+
+test "a button inside an interactive box is pressed and clicked, and the box is not" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    _ = stepCardWithButton(&ui, &state, 20, 15, null);
+    _ = stepCardWithButton(&ui, &state, 20, 15, .press);
+    const released = stepCardWithButton(&ui, &state, 20, 15, .release);
+    try std.testing.expect(released.button);
+    try std.testing.expectEqual(State{}, released.card);
+    // Beside the button, on the card alone: the card answers.
+    _ = stepCardWithButton(&ui, &state, 100, 100, .press);
+    const beside = stepCardWithButton(&ui, &state, 100, 100, .release);
+    try std.testing.expect(!beside.button);
+    try std.testing.expectEqual(State{ .hovered = true, .clicked = true }, beside.card);
+}
+
+test "a hexagon without art in a box of another proportion is drawn as the regular hexagon the box holds" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    testing.begin(&ui, state.input(), testing.view);
+    ui.open(.{ .layout = .{ .width = .{ .fixed = 200 }, .height = .{ .fixed = 50 } }, .background = .{ .color = .white }, .interact = .{ .shape = .hexagon_flat } });
+    ui.close();
+    ui.end();
+    // 50 tall holds a regular hexagon 100/√3 wide: each rectangle half that wide by 50, about the
+    // box's center (100, 25) — none reaching past the box's top and bottom when turned.
+    const width: f32 = 50.0 * 2.0 / @sqrt(3.0);
+    try std.testing.expectEqual(@as(usize, 3), ui.quads.items.len);
+    for (ui.quads.items) |quad| try testing.expectQuad(quad, .{ .x = 100, .y = 600 - 25 }, .{ .x = width / 2, .y = 50 });
+}
+
+test "an interactive round box's corners are the game's, and its background is drawn cut to its ellipse" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // An ellipse of 40 by 20 about (40, 20): (6, 6) is outside it, (10, 20) inside.
+    const card: Card = .{ .width = 80, .height = 40, .how = .{ .shape = .ellipse }, .color = .white };
+    _ = stepCard(&ui, &state, card, 6, 6, null);
+    try std.testing.expectEqual(State{}, stepCard(&ui, &state, card, 6, 6, .press));
+    try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
+    _ = stepCard(&ui, &state, card, 6, 6, .release);
+    _ = stepCard(&ui, &state, card, 10, 20, .press);
+    try std.testing.expect(!ui.input().wasMouseButtonPressed(.left));
+    try std.testing.expectEqual(State{ .hovered = true, .clicked = true }, stepCard(&ui, &state, card, 10, 20, .release));
+    // One quad over its box, cut by the renderer to the ellipse inscribed in it; then its "A".
+    try std.testing.expectEqual(@as(usize, 2), ui.quads.items.len);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 40, .y = 600 - 20 }, .{ .x = 80, .y = 40 });
+    try std.testing.expectEqual(Renderer2D.Quad.Coverage{ .ellipse = .{} }, ui.quads.items[0].coverage);
+}
+
+test "a disabled interactive box is hovered and never pressed or clicked, the press still the UI's" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    const card: Card = .{ .how = .{ .enabled = false } };
+    _ = stepCard(&ui, &state, card, 48, 48, null);
+    try std.testing.expectEqual(State{ .hovered = true }, stepCard(&ui, &state, card, 48, 48, .press));
+    try std.testing.expect(!ui.input().wasMouseButtonPressed(.left));
+    try std.testing.expectEqual(State{ .hovered = true }, stepCard(&ui, &state, card, 48, 48, .release));
+}
+
+test "an interactive box eases by its motion: hovered, drawn moved with what it holds and met where it rests; selected; idle alone without interact" {
+    const motion: Style.Motion = .{
+        .idle = .{ .offset = .{ .x = 0, .y = -4 } },
+        .hovered = .{ .offset = .{ .x = 0, .y = 20 }, .scale = 1.2 },
+        .selected = .{ .offset = .{ .x = 0, .y = 5 } },
+        .easing = .{ .spring = .{ .frequency = 8, .damping_ratio = 1 } },
+    };
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // At rest, away from it: its "A" where it is laid out.
+    var card: Card = .{ .how = null, .color = .white };
+    _ = stepCard(&ui, &state, card, 300, 300, null);
+    const glyph_at_rest = ui.quads.items[1].transform.position;
+    // Near its bottom edge: risen 20 and grown to 115.2, it is drawn from y −29.6 to 85.6 — above the
+    // pointer, which meets it where it rests and keeps it hovered.
+    card.how = .{};
+    card.motion = motion;
+    var got: State = .{};
+    for (0..60) |_| got = stepCard(&ui, &state, card, 48, 90, null);
+    try std.testing.expect(got.hovered);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 48, .y = 600 - 48 + 20 }, .{ .x = 115.2, .y = 115.2 });
+    // Its "A" carried with it: 1.2 times as far from its center, and 20 up.
+    const glyph = ui.quads.items[1].transform.position;
+    try std.testing.expectApproxEqAbs(48 + (glyph_at_rest.x - 48) * 1.2, glyph.x, 1e-3);
+    try std.testing.expectApproxEqAbs(552 + (glyph_at_rest.y - 552) * 1.2 + 20, glyph.y, 1e-3);
+    // Selected, the pointer away: its selected pose.
+    card.how = .{ .selected = true };
+    for (0..60) |_| _ = stepCard(&ui, &state, card, 300, 300, null);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 48, .y = 600 - 48 + 5 }, .{ .x = 96, .y = 96 });
+    // Not interactive, the pointer on it: its idle pose alone, and no state.
+    card.how = null;
+    for (0..60) |_| got = stepCard(&ui, &state, card, 48, 48, null);
+    try std.testing.expectEqual(State{}, got);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 48, .y = 600 - 48 - 4 }, .{ .x = 96, .y = 96 });
+}
+
+test "a moving box hidden fades out in its motion's pose" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    var card: Card = .{ .how = null, .motion = .{ .idle = .{ .offset = .{ .x = 0, .y = 10 } } }, .color = .white };
+    _ = stepCard(&ui, &state, card, 300, 300, null);
+    // Six steps of the 200 ms transition, eased in and out: half faded, still 10 up.
+    card.shown = false;
+    for (0..6) |_| _ = stepCard(&ui, &state, card, 300, 300, null);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 48, .y = 600 - 48 + 10 }, .{ .x = 96, .y = 96 });
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), ui.quads.items[0].tint.a, 1e-3);
+}
+
+test "the state after a box that is not interactive is all false" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    _ = stepCard(&ui, &state, .{}, 48, 48, null);
+    try std.testing.expectEqual(State{ .hovered = true, .pressed = true }, stepCard(&ui, &state, .{}, 48, 48, .press));
+    try std.testing.expectEqual(State{}, stepCard(&ui, &state, .{ .plain_after = true }, 48, 48, null));
+}
+
 test "a honeycomb puts every other column half a slot down, each slot its spacing from its neighbors" {
     var ui: Ui = .init(std.testing.allocator, hexagonStyle());
     defer ui.deinit();
@@ -2425,6 +2755,8 @@ test "out of memory at any allocation goes without, never fails or leaks" {
             ui.open(.{ .shown = false });
             ui.close();
             ui.animate(.{ .scale = 2 }, .{ .spring = .{ .frequency = 4, .damping_ratio = 1 } });
+            ui.open(.{ .id = "card", .interact = .{ .shape = .ellipse }, .motion = .{ .idle = .{ .scale = 2 } } });
+            ui.close();
             ui.end();
         }
         if (!failing.has_induced_failure) break;
