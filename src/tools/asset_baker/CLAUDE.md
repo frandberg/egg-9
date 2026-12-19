@@ -3,7 +3,8 @@
 The pipeline's baker: a source file into an artifact of another shape, at build time — an image into an
 `asset.TextureImage`, its texels and mip levels ready to upload, a TrueType face into a distance-field
 page and its `asset.FontLayout`, a glTF model into an `asset.MeshLayout`, its buffer and its pages, or
-into an `asset.CollisionMeshLayout` and its buffer. The root `CLAUDE.md` holds
+into an `asset.CollisionMeshLayout` and its buffer, a WAV or an Ogg Vorbis file into an
+`asset.SoundClip`. The root `CLAUDE.md` holds
 the build commands; `src/assets/CLAUDE.md` the formats it writes; `build/CLAUDE.md` the graph that runs
 it.
 
@@ -12,7 +13,7 @@ it.
   artifacts, so editing the face or its metadata re-bakes that font alone; an atlas is a `Run` per
   page, its layout an input, so a new layout re-bakes its pages. Installed beside the
   editor, as the registry tool is, which passes it to a project's build (`build/CLAUDE.md`).
-- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, cgltf, MikkTSpace, meshoptimizer), which
+- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, stb_vorbis, cgltf, MikkTSpace, meshoptimizer), which
   the registry tool has no reason to carry, and turns sources into artifacts; that one edits the
   registry and generates what is read from it. It is also where other build-time processing goes
   when it comes — compressed textures.
@@ -25,9 +26,9 @@ it.
   `gltf_shim.c`, `convert.zig` the conversion into egg-9's space, pure, and `test_model.zig` the
   hand-made models the bakes' tests build; `mesh/` bakes a mesh drawn (`mesh.zig`), and `collision_mesh/` a
   collision mesh (`collision_mesh.zig`, its tree in `tree.zig`). Not `collision_mesh/` reaching into `mesh/`:
-  reading a model is neither bake's. **A directory per kind it bakes, not files at its root**: the
-  baker is to take sounds too (`README.md`, Roadmap: audio), so it is a module of several concerns, not one
-  small concern as `asset_registry` is.
+  reading a model is neither bake's. `sound/` is sounds — `sound.zig` bakes, `wav.zig` reads a WAV,
+  `Vorbis.zig` an Ogg Vorbis stream through `vorbis_shim.c`. **A directory per kind it bakes, not files
+  at its root**: a module of several concerns, not one small concern as `asset_registry` is.
 - **stb_truetype, behind a shim.** A plain source package pinned by commit (`build.zig.zon`'s `stb`,
   public domain), compiled with `truetype_shim.c` into a library of its own (`truetype`) that the
   baker links, so its tests can be fuzzed (root `CLAUDE.md`, Testing). The shim keeps
@@ -217,6 +218,24 @@ it.
 
 ## Sounds
 
+- **A sound is baked to 16 bits at its source's own rate** (`sound/sound.zig`): the mixer resamples
+  every voice to its own rate as it plays, which pitch needs anyway, so a bake at the mixer's rate
+  would be a second resampling. The source is told by its first bytes, `RIFF` or `OggS`, not its
+  name. **Refused by name before anything is decoded**: no channel or more than two
+  (`SoundChannelsUnsupported`) and a rate outside the mixer's 8 to 192 kHz (`SoundRateOutOfRange`) —
+  what `asset.SoundClip` and the mixer refuse, so the build fails rather than the load — and, decoded,
+  no frame (`SoundEmpty`). Not a downmix of more channels: which of them a game wants is the art's
+  to say, in the file it exports.
+- **Ogg Vorbis through stb_vorbis, behind a shim** (`sound/vorbis_shim.c`, `Vorbis.zig`): the same
+  pinned `stb` package as stb_truetype, compiled with its shim into a library of its own (`vorbis`),
+  for the same reason — no C in a fuzzed module. From memory only: stdio and the push API are compiled
+  out. Not ExtAudioFile or another platform decoder: the baker is a host tool on every platform, and
+  a bake must be the same bytes on each. Not libvorbis: one file of C, public domain, already pinned.
+- **A stream is whole only when it decodes to the frames its last page counts.** stb stops at a
+  stream cut short with no fault of its own, decoding the packets that are whole; and one cut inside
+  a page has no last page stb can find. Either is refused (`VorbisStreamInvalid`), as is a fault stb
+  reports, rather than baked short. A stream cut exactly between pages reads as a shorter stream:
+  nothing in it says otherwise.
 - **A WAV is read in pure Zig** (`sound/wav.zig`): RIFF's chunks walked within the size its header
   gives — a tag appended after it is not read — for the first `fmt ` and the first `data`, any other
   chunk passed over with its pad byte. PCM of 8, 16, 24 and 32 bits and 32-bit float, plain or in

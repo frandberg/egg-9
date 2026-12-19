@@ -591,10 +591,12 @@ fn createShaderCompiler(b: *std.Build, target: std.Build.ResolvedTarget) *std.Bu
 }
 
 /// The baker (`src/tools/asset_baker/`): a source into an artifact of another shape — a TrueType
-/// face into a distance-field page and its layout, a glTF model into a mesh or a collision mesh. Built for `tools.target`
+/// face into a distance-field page and its layout, a glTF model into a mesh or a collision mesh, a WAV
+/// or an Ogg Vorbis file into a sound. Built for `tools.target`
 /// as the registry tool is, and apart from it because it links C, each a plain source package pinned
 /// by commit and compiled with a shim the Zig side declares by hand: stb_truetype (public domain) with
-/// `font/truetype_shim.c`, and cgltf (MIT) and MikkTSpace (zlib) with `model/gltf_shim.c`; and
+/// `font/truetype_shim.c`, stb_vorbis (the same package) with `sound/vorbis_shim.c`, and cgltf (MIT)
+/// and MikkTSpace (zlib) with `model/gltf_shim.c`; and
 /// meshoptimizer (MIT), pinned by tag, whose plain C interface `mesh/meshopt.zig` declares with no shim.
 fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
@@ -616,6 +618,12 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     gltf.root_module.addIncludePath(mikktspace.path(""));
     gltf.root_module.addCSourceFile(.{ .file = patchMikkTSpace(b, mikktspace) });
     gltf.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/model/gltf_shim.c") });
+    const vorbis = b.addLibrary(.{
+        .name = "vorbis",
+        .root_module = b.createModule(.{ .target = tools.target, .optimize = tool_optimize, .link_libc = true }),
+    });
+    vorbis.root_module.addIncludePath(stb.path(""));
+    vorbis.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/sound/vorbis_shim.c") });
     const meshoptimizer = b.dependency("meshoptimizer", .{});
     const meshopt = b.addLibrary(.{
         .name = "meshopt",
@@ -643,7 +651,9 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     // A progressive JPEG for the image decoder's test: a fixture beside the pipeline's, embedded since
     // the baker's own directory cannot reach `tests/`.
     root_module.addAnonymousImport("progressive_jpeg_fixture", .{ .root_source_file = b.path("tests/assets/textures/progressive.jpg") });
+    root_module.addAnonymousImport("vorbis_fixture", .{ .root_source_file = b.path("tests/assets/sounds/tone.ogg") });
     root_module.linkLibrary(truetype);
+    root_module.linkLibrary(vorbis);
     root_module.linkLibrary(gltf);
     root_module.linkLibrary(meshopt);
     return b.addExecutable(.{
