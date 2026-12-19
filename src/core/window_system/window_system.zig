@@ -9,7 +9,7 @@ pub const Context = @import("Context.zig");
 pub const Event = event.Event;
 /// A place an app draws, as its host provides it.
 pub const Canvas = @import("Canvas.zig");
-/// The system clipboard's text.
+/// The clipboard's text, as the host provides it.
 pub const Clipboard = @import("Clipboard.zig");
 
 pub const WindowHandle = window.Handle;

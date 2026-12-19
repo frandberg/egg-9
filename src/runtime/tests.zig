@@ -6,6 +6,7 @@
 test {
     _ = @import("asset_manager/manager.zig");
     _ = @import("presentation/CanvasWindow.zig");
+    _ = @import("presentation/MemoryClipboard.zig");
     _ = @import("presentation/Capture.zig");
     _ = @import("platform/shutdown.zig");
     _ = @import("platform/loop.zig");

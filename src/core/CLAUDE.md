@@ -403,9 +403,13 @@ Key pieces:
     its context**, which is the canvas: a window handle beside it would be ignored by a host with a
     context per canvas and looked up by one with a single context for every window. `imgui.Gui` draws
     on one, so the UI works on whatever it is handed.
-  - **`Clipboard` is a view, not an interface**: one clipboard, which no host has reason to answer
-    differently, so a host hands what it runs its own. It names a window only because X11 and Wayland
-    tie clipboard ownership to one.
+  - **`Clipboard` is an interface of two entries, `text` and `set_text`**, each taking only its
+    context, as a canvas's do: a host hands what it runs the clipboard it has. On a window system that
+    is the system's, through a window (`src/runtime/presentation/CanvasWindow.zig`), since X11 and
+    Wayland tie clipboard ownership to one; a run with no window system has no system clipboard to
+    own, and keeps one of its own in memory (`src/runtime/presentation/MemoryClipboard.zig`). Not a
+    view over `WindowSystem.Context`, which a host with no window system would have to fake whole for
+    two of its nine entries. Neither entry fails: a clipboard that cannot be read reads as empty.
 - `input/` — `Input`, the polled state an app's `onUpdate` is handed by whatever runs it;
   `InputState`, the fold that fills it (`application.Hosted` keeps one per app); and the vocabulary both speak
   (`keys.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`, `Input.Modifiers`.

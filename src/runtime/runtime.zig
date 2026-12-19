@@ -392,11 +392,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 .environ = self.environ,
                 .args = self.args,
                 .device = if (comptime declaration.gpu) self.gpu.gpuContext() else null,
-                // The first canvas's window: some platforms tie the clipboard to one, and any will do.
-                .system_clipboard = if (comptime has_canvases) .{
-                    .window_system = self.window_system.windowSystemContext(),
-                    .window = self.windows.getPtr(names[0]).window,
-                } else null,
+                // Through the first canvas's window: some platforms tie the clipboard to one, and any
+                // will do.
+                .system_clipboard = if (comptime has_canvases) self.windows.getPtr(names[0]).clipboard() else null,
                 .canvases = views,
             });
         }

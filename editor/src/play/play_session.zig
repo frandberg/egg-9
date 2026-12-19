@@ -634,7 +634,7 @@ test "a capture the game asks for is the session's own copy, kept for its first 
         .environ = &environ,
         .args = &.{},
         .device = null,
-        .system_clipboard = .{ .window_system = undefined, .window = undefined },
+        .system_clipboard = .{ .ctx = undefined, .vtab = undefined },
         .canvases = .initUndefined(),
     });
     var session: Session = .{};
