@@ -63,6 +63,11 @@ there is to learn here.
   device. Sounds are registered like any asset and baked from WAV or Ogg Vorbis, loaded and played in a
   call each, and replaced when a build changes them. In a scene, an entity's sound source plays from
   where the entity is, in a 2D world as in a 3D one.
+- **Input** — keys by their place, the mouse, and gamepads: each connected pad known by a handle of
+  its own, several at once, its buttons named by where they sit on the standard layout and its family
+  said for glyphs, rumbled through two motors. A game names its actions — move, jump — and binds them
+  to keys, buttons and sticks as data, reading every device or one player's pad. Pads through Apple's
+  GameController framework.
 - **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light, camera,
   sound source…)
   saved as readable JSON, beside settings a scene has one of — its environment, clear color,
@@ -230,6 +235,9 @@ Per area, as a game needs them:
   the placement a voice already has; more output channels than two; FLAC and MP3 when a game needs
   them; a voice taken from a quieter one when every voice plays, where a full mixer refuses a play by
   name today.
+- **Input**: the game UI driven by a gamepad — focus moved between widgets, confirm and back; the
+  device last used, for button prompts; a pad's lights, battery, adaptive triggers, motion and
+  touchpad, each as a game asks for it; a single analog action — a throttle on a trigger.
 - **The live world**: configured at compile time — which systems a world has — where `World2D` and
   `World3D` are two types today (a system that only reads a placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from

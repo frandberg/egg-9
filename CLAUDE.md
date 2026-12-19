@@ -82,8 +82,8 @@ At the root:
     and out of memory while writing one — and, in `tests/png/`, the PNG read back by a decoder, every
     pixel as it was written;
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
-    the modifiers, which characters are text, and an event there is no memory for reported by the next
-    poll;
+    the modifiers, which characters are text, a pad's family from its product category, and an event
+    there is no memory for reported by the next poll;
   - **`mixer`**: the real mixer, rendered as the audio thread renders it, from commands applied — a
     voice's samples exactly at its own rate, ending and saying so; volume by bus by root, a chain of
     loud buses held at the loudest volume; a mute silencing what plays on down a straight ramp from
@@ -126,10 +126,17 @@ At the root:
     against a mesh's triangles — the nearest from either side — texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
-    input fold's edges and focus rules; an app initialized where it lives, at its fields' defaults, its declaration checked —
+    input fold's edges and focus rules — a gamepad's too: a pad's buttons apart from another's, one gone
+    releasing what it held once and found no more the next frame, a pad connected twice held once and
+    past the most held none, a pad's press passed only with the gamepads and its sticks always — a
+    stick's dead zone radial and tight, two pad states' changes, actions bound to a pad's buttons and a
+    stick, the longer of a stick and the keys winning, a player's view reading only its pad and the
+    keyboard when it is its own, the motors' strength refused before any host is asked; an app initialized
+    where it lives, at its fields' defaults, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
     scene its host names, the settings directory in Application Support, a game behind its library api — the description of its own components carried — started
-    in the host's memory, on the scene and the audio lent or refused without either, a capture's path
+    in the host's memory, on the scene and the audio lent or refused without either, and with a canvas
+    refused without its clipboard or the gamepads' motors, a capture's path
     crossing as the game's own memory,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches; a capture's paths copied from the app's, each written the next frame
@@ -255,7 +262,8 @@ At the root:
     registry lacks, its audio a bus of a real mixer paused with it, left paused by a step and taken
     whole with what it forgot when it stops, a pause the mixer has no room for refused and a bus it has
     no room to destroy destroyed once it has, a capture it asks for kept as the session's own copy of
-    its path and dropped with play, one from a game drawing no canvas not kept — carrying an edit across a selection, a scene's collections — opened with it, what
+    its path and dropped with play, the pads the editor holds the game's from its start and what it
+    rumbled stilled when paused and when play stops, one from a game drawing no canvas not kept — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
     recording their file — what the editor returns itself refused by name: a game needing a device, audio or a canvas
@@ -1342,6 +1350,13 @@ live`).
   to place (`src/engine/CLAUDE.md`, `audio/`). The editor lends a game it plays a bus of its own mixer,
   paused and destroyed with play, shows a source in either view by a handle and its reach, and previews
   a sound from the Assets panel on a bus of its own (`editor/CLAUDE.md`).
+- **Input** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): a fold over the window system's events —
+  keys by place, the mouse, and gamepads, each connected pad by a `Gamepad.Handle` minted per connection,
+  several at once, its buttons by place on the standard layout, while keys and the mouse carry no
+  device; `Input.Actions` binds a game's actions to keys, buttons and sticks as data, read for every
+  device or one player's pad; a pad's motors are a window-system service (`WindowSystem.Gamepads`)
+  handed with a canvas. Pads on Cocoa through GameController, rumbled through CoreHaptics; the editor
+  routes a played game its pads and stills what it rumbled when paused or stopped.
 - **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
   run loop calling the program's frames from a display link, its input through the input method (GLFW
   is the `vulkan-glfw` branch's); the runtime drives a program as its window system does
