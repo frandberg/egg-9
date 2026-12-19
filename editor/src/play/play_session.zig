@@ -613,12 +613,12 @@ fn Capturing(comptime canvases: []const @EnumLiteral()) type {
     };
 }
 
-// The game's capture reaches the editor as a request, as `.quit` does; the session keeps the path as
-// its own copy, which the game's next step writing over its buffer does not touch, and a play stopped
-// before the frame drops what waited, with a warning each.
 /// A host lending one canvas and no device, as `test_host` lends nothing.
 const canvas_host: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 
+// The game's capture reaches the editor as a request, as `.quit` does; the session keeps the path as
+// its own copy, which the game's next step writing over its buffer does not touch, and a play stopped
+// before the frame drops what waited, with a warning each.
 test "a capture the game asks for is the session's own copy, kept for its first canvas's next frame" {
     const Session = PlaySession(canvas_host);
     var authored = Session.Scene2D.init(std.testing.allocator);
