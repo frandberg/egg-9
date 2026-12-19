@@ -1404,3 +1404,44 @@ test "a rig's parts are swapped by the game, one added drawn and its points read
     try std.testing.expect(world.remove(id));
     try std.testing.expectError(error.EntityHandleStale, world.playRig(id, puppet_swing, .{}));
 }
+
+const flag: asset.RigHandle = .fromInt(0x9a2d3b74_5e6f_4c70_b182_93a4b5c6d7e8);
+
+// The fixtures' flag: a cloth one unit square on its pole, its left edge weighted to the pole and its
+// right to the tip, 8 pixels out. The tip moved a unit up by the game bends the cloth: its right edge
+// rises with the tip, its left stays — the figure covers what only the bent cloth reaches.
+test "a mesh part is skinned by its bones each step and drawn where they bend it" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("flag"), .transform = at(0, 0), .rig = .{ .rig = flag } });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+    const drawn: Renderer2D.Drawable = .{ .rig = world.get(id).?.instance.rig.?.drawn };
+
+    try world.update(1.0 / 60.0);
+    // At rest the cloth is the unit square from x 0 to 1, y -0.5 to 0.5.
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 0.9, .y = 0.4 }) != null);
+    try std.testing.expectEqual(@as(?f32, null), fixture.renderer.findDepthAt(drawn, .{ .x = 0.9, .y = 1.2 }));
+
+    // The tip a unit up: at x 0.9 the cloth now runs from y 0.4 to 1.4, and at x 0.1 still about rest.
+    try world.setBoneOverride(id, .{ .rig = flag, .index = 1 }, .{ .x = 8, .y = 8 });
+    try world.update(1.0 / 60.0);
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 0.9, .y = 1.2 }) != null);
+    try std.testing.expectEqual(@as(?f32, null), fixture.renderer.findDepthAt(drawn, .{ .x = 0.1, .y = 0.8 }));
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 0.1, .y = -0.3 }) != null);
+    // Moved with its entity, the bent figure goes along.
+    world.teleport(id, at(5, 0));
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 5.9, .y = 1.2 }) != null);
+    try fixture.renderAt(1);
+}

@@ -145,5 +145,13 @@
     "metadata": {
       "rig_clip": {}
     }
+  },
+  {
+    "name": "flag",
+    "uuid": "9a2d3b74-5e6f-4c70-b182-93a4b5c6d7e8",
+    "source_path": "rigs/flag.json",
+    "metadata": {
+      "rig": {}
+    }
   }
 ]

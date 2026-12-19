@@ -1,0 +1,17 @@
+{
+  "format": "egg9.rig", "version": 2,
+  "pixels_per_unit": 8,
+  "bones": [
+    { "name": "pole" },
+    { "name": "tip", "parent": "pole", "x": 8 }
+  ],
+  "slots": [
+    { "name": "cloth", "bone": "pole", "attachment": "cloth" }
+  ],
+  "attachments": [
+    { "name": "cloth", "atlas": "ebd99c00-80c8-4b0c-8f81-0795db67ffff", "sprite": "flat", "x": 4,
+      "mesh": { "grid": { "columns": 1, "rows": 1 }, "bone": "pole",
+                "weights": [[{ "bone": "pole", "weight": 1 }], [{ "bone": "tip", "weight": 1 }],
+                            [{ "bone": "pole", "weight": 1 }], [{ "bone": "tip", "weight": 1 }]] } }
+  ]
+}

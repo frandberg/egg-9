@@ -30,8 +30,8 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
     // The fixtures' two textures, two shaders, a font, an atlas, three meshes, a collision mesh, two
-    // sounds, a rig and a clip of it: an entry dropped on the way is a miss too.
-    try std.testing.expectEqual(@as(usize, 14), manifest.entries.count());
+    // sounds, two rigs and a clip: an entry dropped on the way is a miss too.
+    try std.testing.expectEqual(@as(usize, 15), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
@@ -113,7 +113,7 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     try std.testing.expectEqual(@as(usize, 3), meshes);
     try std.testing.expectEqual(@as(usize, 1), collision_meshes);
     try std.testing.expectEqual(@as(usize, 2), sounds);
-    try std.testing.expectEqual(@as(usize, 1), rigs);
+    try std.testing.expectEqual(@as(usize, 2), rigs);
     try std.testing.expectEqual(@as(usize, 1), rig_clips);
 }
 
