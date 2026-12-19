@@ -43,6 +43,7 @@ pub const asset = struct {
     pub const FontHandle = asset_module.FontHandle;
     pub const MeshHandle = asset_module.MeshHandle;
     pub const CollisionMeshHandle = asset_module.CollisionMeshHandle;
+    pub const SoundHandle = asset_module.SoundHandle;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
     /// An entity's identity within its prefab's file, which no scene holds.

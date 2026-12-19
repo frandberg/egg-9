@@ -113,5 +113,21 @@
         "clusters": true
       }
     }
+  },
+  {
+    "name": "blip",
+    "uuid": "4b1e9d3a-7c25-4f86-b0a4-93d2e5f6a718",
+    "source_path": "sounds/blip.wav",
+    "metadata": {
+      "sound": {}
+    }
+  },
+  {
+    "name": "tone",
+    "uuid": "d07c3a51-2e8b-4c94-a6f1-58b9e0c2d4a3",
+    "source_path": "sounds/tone.ogg",
+    "metadata": {
+      "sound": {}
+    }
   }
 ]

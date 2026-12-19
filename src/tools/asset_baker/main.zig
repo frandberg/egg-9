@@ -1,7 +1,8 @@
 //! The asset pipeline's baker: turns a source file into an artifact of another shape, at build time.
 //! An image into an `asset.TextureImage`, its texels and mip levels ready to upload; a TrueType face into
 //! a distance-field page and its `asset.FontLayout`; a glTF model into an `asset.MeshLayout`, its buffer
-//! and its pages, or into an `asset.CollisionMeshLayout` and its buffer.
+//! and its pages, or into an `asset.CollisionMeshLayout` and its buffer; a WAV or an Ogg Vorbis file
+//! into an `asset.SoundClip`, its frames at 16 bits.
 //!
 //! Driven by a cached `Run` per entry in `build/assets/assets.zig`, as `mr_glsl` is per shader, never
 //! typed. A tool apart from `asset_registry`, which edits the registry (`CLAUDE.md`).
@@ -14,9 +15,10 @@ const texture = @import("texture/texture.zig");
 const font = @import("font/font.zig");
 const mesh = @import("mesh/mesh.zig");
 const collision = @import("collision_mesh/collision_mesh.zig");
+const sound = @import("sound/sound.zig");
 const Gltf = @import("model/Gltf.zig");
 
-const Command = enum { texture, font, mesh, @"collision-mesh" };
+const Command = enum { texture, font, mesh, @"collision-mesh", sound };
 
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
@@ -33,6 +35,7 @@ pub fn main(init: std.process.Init) !void {
         .font => try bakeFont(init, allocator, &iter),
         .mesh => try bakeMesh(init, allocator, &iter),
         .@"collision-mesh" => try bakeCollisionMesh(init, allocator, &iter),
+        .sound => try bakeSound(init, allocator, &iter),
     }
 }
 
@@ -264,6 +267,44 @@ fn bakeCollisionMesh(init: std.process.Init, allocator: std.mem.Allocator, iter:
     try writeOutput(init.io, out_dir, out_dir_path, .{ .name = baked.layout.buffer, .bytes = baked.buffer });
 }
 
+const sound_usage =
+    \\-h, --help                 Show this help.
+    \\    --source <str>         The sound, a WAV or an Ogg Vorbis file.
+    \\    --out <str>            Where to write the baked sound.
+    \\
+;
+
+fn bakeSound(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.process.Args.Iterator) !void {
+    const params = comptime clap.parseParamsComptime(sound_usage);
+    var diag: clap.Diagnostic = .{};
+    var res = clap.parseEx(clap.Help, &params, .{ .str = clap.parsers.string }, iter, .{
+        .allocator = allocator,
+        .diagnostic = &diag,
+    }) catch |err| {
+        var buffer: [512]u8 = undefined;
+        var stderr = std.Io.File.stderr().writerStreaming(init.io, &buffer);
+        diag.report(&stderr.interface, err) catch {};
+        stderr.interface.flush() catch {};
+        return fail("see `sound --help`", .{});
+    };
+    defer res.deinit();
+    if (res.args.help != 0) return printHelp(init.io, "sound", sound_usage);
+
+    const source = res.args.source orelse return fail("sound needs --source", .{});
+    const out_path = res.args.out orelse return fail("sound needs --out", .{});
+
+    const bytes = std.Io.Dir.cwd().readFileAlloc(init.io, source, allocator, .limited(sound.max_source_bytes)) catch |err| {
+        return fail("cannot read '{s}': {t}", .{ source, err });
+    };
+    const baked = sound.bake(allocator, bytes) catch |err| return fail("cannot bake '{s}': {t}", .{ source, err });
+    const file = std.Io.Dir.cwd().createFile(init.io, out_path, .{}) catch |err| return fail("cannot write '{s}': {t}", .{ out_path, err });
+    defer file.close(init.io);
+    var buffer: [64 * 1024]u8 = undefined;
+    var writer = file.writerStreaming(init.io, &buffer);
+    baked.write(&writer.interface) catch return fail("cannot write '{s}': {t}", .{ out_path, writer.err orelse error.WriteFailed });
+    writer.interface.flush() catch return fail("cannot write '{s}': {t}", .{ out_path, writer.err orelse error.WriteFailed });
+}
+
 /// A file a bake writes as it is, by name: a layout, a buffer.
 const Output = struct { name: []const u8, bytes: []const u8 };
 
@@ -301,6 +342,7 @@ const usage =
     \\  mesh    Bake a glTF model into a mesh layout, its buffer and its pages.
     \\  collision-mesh
     \\          Bake a glTF model into a collision mesh: its triangles, their real edges and a tree.
+    \\  sound   Bake a WAV or an Ogg Vorbis file into a sound: its frames at 16 bits.
     \\
     \\Driven by the build, one run per registry entry; not meant to be typed.
     \\
@@ -325,4 +367,5 @@ test {
     _ = @import("mesh/mesh.zig");
     _ = @import("collision_mesh/collision_mesh.zig");
     _ = @import("model/model.zig");
+    _ = @import("sound/sound.zig");
 }

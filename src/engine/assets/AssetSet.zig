@@ -55,7 +55,8 @@ fn find(self: *const AssetSet, handle: asset.Handle) ?*Held {
 /// Start loading `handle` unless this set holds it, without waiting: the reference is this set's from
 /// here, given back in `deinit`, and how its load goes is `status`'s to say — for loading while the
 /// app runs, where a blocking `load*` would stall a frame. A later blocking `load*` of it waits for it.
-/// Fails as `Assets`' loads do when the load is refused at once, recording nothing.
+/// Fails as `Assets`' loads do when the load is refused at once, recording nothing; a sound, which no
+/// `Assets` entry loads, is refused as `error.Unsupported`.
 pub fn start(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
     if (self.holds(handle)) return;
     try self.held.ensureUnusedCapacity(self.allocator, 1);
@@ -183,5 +184,6 @@ fn load(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
         .animator => |animator_handle| try self.assets.loadAnimator(animator_handle),
         .mesh => |mesh_handle| try self.assets.loadMesh(mesh_handle),
         .collision_mesh => |collision_mesh_handle| try self.assets.loadCollisionMesh(collision_mesh_handle),
+        .sound => return error.Unsupported,
     }
 }

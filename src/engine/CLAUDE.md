@@ -1028,6 +1028,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   for what is loaded**: what a hosted game loaded vanishes when the game stops, so "is it loaded?"
   says nothing about whether this owner may rely on it. Each rule has a headless test against a real
   manager (`tests/assets/asset_set.zig`, which crosses from the engine into the runtime).
+  - **A sound is refused at `start`** (`error.Unsupported`): `Assets` has no load for one, and a set
+    is reached by any kind's handle.
   - **One set, not one per kind**: the rules are the count's, and the count knows no kinds, so a set
     per kind — atlases, tilemaps, background textures — is the same list written several times.
   - **`start` takes a reference without waiting**, for loading while the app runs (`SceneLoad`), and

@@ -46,6 +46,7 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
             .animator => "AnimatorHandle",
             .mesh => "MeshHandle",
             .collision_mesh => "CollisionMeshHandle",
+            .sound => "SoundHandle",
         };
         try writer.writeAll("pub const ");
         try writer.print("{f}", .{std.zig.fmtId(entry.name)});
@@ -342,6 +343,29 @@ fn renderAtlasAnimations(
         try writer.print(": u32 = {d};\n", .{index});
     }
     try writer.writeAll("};\n");
+}
+
+test "every asset becomes a handle typed by its kind" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const registry = try asset.Registry.parse(arena.allocator(),
+        \\[{"name": "hero", "uuid": "11111111-1111-4111-8111-111111111111", "source_path": "textures/hero.png", "metadata": {"texture": {}}},
+        \\ {"name": "crate", "uuid": "22222222-2222-4222-8222-222222222222", "source_path": "models/crate.glb", "metadata": {"mesh": {}}},
+        \\ {"name": "jump", "uuid": "33333333-3333-4333-8333-333333333333", "source_path": "sounds/jump.wav", "metadata": {"sound": {}}}]
+    );
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try renderNames(.{ .allocator = arena.allocator(), .io = std.testing.io, .registry_path = "registry.json" }, &out.writer, registry, .{});
+    try std.testing.expectEqualStrings(
+        \\//! Generated from registry.json — do not edit.
+        \\
+        \\const asset = @import("asset");
+        \\
+        \\pub const hero: asset.TextureHandle = .fromInt(0x11111111111141118111111111111111);
+        \\pub const crate: asset.MeshHandle = .fromInt(0x22222222222242228222222222222222);
+        \\pub const jump: asset.SoundHandle = .fromInt(0x33333333333343338333333333333333);
+        \\
+    , out.written());
 }
 
 test "a scene's tagged entities become uuid constants, quoted where they are not identifiers" {

@@ -3,7 +3,8 @@
 The pipeline's baker: a source file into an artifact of another shape, at build time — an image into an
 `asset.TextureImage`, its texels and mip levels ready to upload, a TrueType face into a distance-field
 page and its `asset.FontLayout`, a glTF model into an `asset.MeshLayout`, its buffer and its pages, or
-into an `asset.CollisionMeshLayout` and its buffer. The root `CLAUDE.md` holds
+into an `asset.CollisionMeshLayout` and its buffer, a WAV or an Ogg Vorbis file into an
+`asset.SoundClip`. The root `CLAUDE.md` holds
 the build commands; `src/assets/CLAUDE.md` the formats it writes; `build/CLAUDE.md` the graph that runs
 it.
 
@@ -12,7 +13,7 @@ it.
   artifacts, so editing the face or its metadata re-bakes that font alone; an atlas is a `Run` per
   page, its layout an input, so a new layout re-bakes its pages. Installed beside the
   editor, as the registry tool is, which passes it to a project's build (`build/CLAUDE.md`).
-- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, cgltf, MikkTSpace, meshoptimizer), which
+- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, stb_vorbis, cgltf, MikkTSpace, meshoptimizer), which
   the registry tool has no reason to carry, and turns sources into artifacts; that one edits the
   registry and generates what is read from it. It is also where other build-time processing goes
   when it comes — compressed textures.
@@ -25,9 +26,9 @@ it.
   `gltf_shim.c`, `convert.zig` the conversion into egg-9's space, pure, and `test_model.zig` the
   hand-made models the bakes' tests build; `mesh/` bakes a mesh drawn (`mesh.zig`), and `collision_mesh/` a
   collision mesh (`collision_mesh.zig`, its tree in `tree.zig`). Not `collision_mesh/` reaching into `mesh/`:
-  reading a model is neither bake's. **A directory per kind it bakes, not files at its root**: the
-  baker is to take sounds too (`README.md`, Roadmap: audio), so it is a module of several concerns, not one
-  small concern as `asset_registry` is.
+  reading a model is neither bake's. `sound/` is sounds — `sound.zig` bakes, `wav.zig` reads a WAV,
+  `Vorbis.zig` an Ogg Vorbis stream through `vorbis_shim.c`. **A directory per kind it bakes, not files
+  at its root**: a module of several concerns, not one small concern as `asset_registry` is.
 - **stb_truetype, behind a shim.** A plain source package pinned by commit (`build.zig.zon`'s `stb`,
   public domain), compiled with `truetype_shim.c` into a library of its own (`truetype`) that the
   baker links, so its tests can be fuzzed (root `CLAUDE.md`, Testing). The shim keeps
@@ -136,14 +137,14 @@ it.
   float holds, or corners all at one point are undefined behavior in C. The bake refuses the first two
   for every primitive (`error.ModelValuesInvalid`); `Gltf.generateTangents` gives no tangents for the
   third. Each has a unit test.
-- **MikkTSpace is compiled with one line fixed** (`build/internal/modules.zig`'s `patchMikkTSpace`): its
-  quicksorts rotate their seed by `seed >> (32 - t)`, a shift by 32 when `t` is 0 — undefined in C,
-  and a trap under the sanitizer on a mesh whose seed reaches it, which a cube's does and the fuzz
-  test's quad's never did. Masked to `(32 - t) & 31`, the shift x86 and arm64 make of it anyway, from
-  the pinned source read at configure time; the build fails if the line is not there twice. Not a
-  vendored copy, which would leave the pin and its provenance behind; not the sanitizer turned off for
-  the file, which would leave the behavior undefined. `"a normal-mapped cube with no tangents gets
-  MikkTSpace's"` traps without it.
+- **MikkTSpace is compiled with one line fixed** (`build/internal/modules.zig`'s `patchSource`, with
+  `mikktspace_fixes`): its quicksorts rotate their seed by `seed >> (32 - t)`, a shift by 32 when `t`
+  is 0 — undefined in C, and a trap under the sanitizer on a mesh whose seed reaches it, which a
+  cube's does and the fuzz test's quad's does not. Masked to `(32 - t) & 31`, the shift x86 and arm64
+  make of it anyway, from the pinned source read at configure time; the build fails if the line is not
+  there twice. Not a vendored copy, which would leave the pin and its provenance behind; not the
+  sanitizer turned off for the file, which would leave the behavior undefined. `"a normal-mapped cube
+  with no tangents gets MikkTSpace's"` traps without it.
 - **Welded by the bits**: a vertex equal to one already in the mesh, every float to the bit, is that
   one, in the order first named — so a bake is deterministic, and an unwelded primitive goes back to
   its shared corners.
@@ -214,3 +215,61 @@ it.
 - **Uncompressed.** Block compression — BC7 for color, BC4 for a distance page — is the next step:
   a quarter of the bytes on disk and on the device for color, half for a distance page, which a large
   atlas needs (a 4096×3140 page and its levels are some 65 MB). It goes here, after the levels are made, since a compressed level cannot be filtered.
+
+## Sounds
+
+- **A sound is baked to 16 bits at its source's own rate** (`sound/sound.zig`): the mixer resamples
+  every voice to its own rate as it plays, which pitch needs anyway, so a bake at the mixer's rate
+  would be a second resampling. The source is told by its first bytes, `RIFF` or `OggS`, not its
+  name. **Refused by name before anything is decoded**: no channel or more than two
+  (`SoundChannelsUnsupported`) and a rate outside the mixer's 8 to 192 kHz (`SoundRateOutOfRange`) —
+  what `asset.SoundClip` and the mixer refuse, so the build fails rather than whatever makes a sound
+  of it — and, decoded, no frame (`SoundEmpty`). Not a downmix of more channels: which of them a game
+  wants is the art's to say, in the file it exports.
+- **Ogg Vorbis through stb_vorbis, behind a shim** (`sound/vorbis_shim.c`, `Vorbis.zig`): the same
+  pinned `stb` package as stb_truetype, compiled with its shim into a library of its own (`vorbis`),
+  for the same reason — no C in a fuzzed module. From memory only: stdio and the push API are compiled
+  out. Not ExtAudioFile or another platform decoder: the baker is a host tool on every platform, and
+  a bake must be the same bytes on each. Not libvorbis: one file of C, public domain, already pinned.
+- **stb_vorbis is compiled with what a corrupt stream breaks fixed** (`build/internal/modules.zig`'s
+  `patchSource`, with `stb_vorbis_fixes`), as MikkTSpace is, the patched file in a directory of its own
+  that the shim's `#include` finds. stb checks a stream's structure but not the arithmetic on what it
+  reads, and reports every failed allocation as out of memory: unpatched, a corrupt stream traps the
+  baker under the sanitizer, or is refused as out of memory. Fixed: a packet's end, read as -1,
+  shifted only unsigned; the comment header's lengths refused when negative or past the stream, and
+  the last comment when it runs past its packet; the comment list zeroed, so a header refused partway
+  frees only what it read, and not walked when it could not be allocated; a codebook's lookup values
+  compared as the floating-point power they are, and their product checked before it overflows; a
+  31-bit codeword's mask made unsigned; a sample far out of range converted to 16 bits by unsigned
+  arithmetic.
+  - **A table of no bytes, or of more than an int addresses, is the stream's fault**: stb passes a
+    size as an int, so one that overflowed reaches its allocation truncated, and it reports both as
+    out of memory. The patched allocation refuses them and marks the stream, and its error turns out
+    of memory into a corrupt setup for a stream so marked — so `error.OutOfMemory` from `Vorbis.open`
+    is a `malloc` that failed, never what the bytes say. Not each allocation's caller patched: there
+    are thirty.
+  - **Fuzzed from the fixture** (`tests/assets/sounds/tone.ogg`): any edit or cut of it is refused by
+    name or decoded to the frames its last page counts — a trap in the C, or out of memory, fails it.
+    Each fix has a unit test, a hand-made edit of the fixture that fails without it — a trap, out of
+    memory, or a corrupt stream opened — but for three no edit reaches deterministically: the
+    comment list's zeroing, which matters only where `malloc` hands back memory not zeroed, its
+    walk, which only a failed allocation reaches, and the lookup values' product, which no stream
+    the fuzzing made reached.
+- **A stream is whole only when it decodes to the frames its last page counts.** stb stops at a
+  stream cut short with no fault of its own, decoding the packets that are whole; and one cut inside
+  a page has no last page stb can find. Either is refused (`VorbisStreamInvalid`), as is a fault stb
+  reports, rather than baked short. A stream cut exactly between pages reads as a shorter stream:
+  nothing in it says otherwise.
+- **A WAV is read in pure Zig** (`sound/wav.zig`): RIFF's chunks walked within the size its header
+  gives — a tag appended after it is not read — for the first `fmt ` and the first `data`, any other
+  chunk passed over with its pad byte. PCM of 8, 16, 24 and 32 bits and 32-bit float, plain or in
+  `WAVE_FORMAT_EXTENSIBLE`'s wrapping, whose sub-format must be a classic tag's GUID; anything else is
+  refused by name (`WavEncodingUnsupported`), as are a chunk past the end, a missing chunk, a block
+  that is not its channels' samples and data that is not whole frames. Not a C library: the format is
+  a page of rules, and a reader of our own is fuzzed whole.
+- **Converted to 16 bits by truncation, not dither**: a wider integer keeps its top 16 bits, 8-bit
+  samples are shifted up to them, a float is clamped to ±1, scaled by 32767 and rounded, and not a
+  number is silence — so a bake is the same bytes every time.
+- **Fuzzed from a hand-made extensible 24-bit WAV** with a chunk to pass over before its data: any edit
+  of it is refused by name or read to frames exactly its data chunk's, inside the file, every sample
+  decoded.

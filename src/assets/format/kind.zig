@@ -10,6 +10,7 @@ const font = @import("font.zig");
 const animator = @import("animator.zig");
 const mesh = @import("mesh.zig");
 const collision_mesh = @import("collision_mesh.zig");
+const sound = @import("sound.zig");
 
 pub const Kind = enum {
     texture,
@@ -39,6 +40,9 @@ pub const Kind = enum {
     /// their real edges marked, a tree of boxes over them — in `CollisionMeshLayout.zig`'s format. One
     /// asset that owns its buffer; see `collision_mesh.zig`.
     collision_mesh,
+    /// A WAV or an Ogg Vorbis file baked at build time into its frames at 16 bits, at its own rate, in
+    /// `SoundClip.zig`'s format: what a voice plays. See `sound.zig`.
+    sound,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -60,4 +64,5 @@ pub const MetaData = union(Kind) {
     animator: animator.MetaData,
     mesh: mesh.MetaData,
     collision_mesh: collision_mesh.MetaData,
+    sound: sound.MetaData,
 };

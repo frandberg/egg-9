@@ -10,7 +10,8 @@
 //! its source's texels and every mip level; for a font what the baker made of the TrueType file — a
 //! layout naming a page beside it, and a distance field in it; for an atlas, its layout and both pages,
 //! the color and the normal map, baked beside it; for a mesh, what the baker made of the model — a
-//! layout naming a buffer and pages beside it, each triangle facing where its normal does.
+//! layout naming a buffer and pages beside it, each triangle facing where its normal does; for a sound,
+//! its source's frames at 16 bits, at its own rate.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -28,9 +29,9 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
-    // The fixtures' two textures, two shaders, a font, an atlas, three meshes and a collision mesh: an
-    // entry dropped on the way is a miss too.
-    try std.testing.expectEqual(@as(usize, 10), manifest.entries.count());
+    // The fixtures' two textures, two shaders, a font, an atlas, three meshes, a collision mesh and two
+    // sounds: an entry dropped on the way is a miss too.
+    try std.testing.expectEqual(@as(usize, 12), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
@@ -38,6 +39,7 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     var atlases: usize = 0;
     var meshes: usize = 0;
     var collision_meshes: usize = 0;
+    var sounds: usize = 0;
     for (manifest.entries.values()) |entry| {
         // A default build's manifest names artifacts absolutely, inside the artifact directory — which
         // the build hands this test relative to the build root, where the test runs.
@@ -84,6 +86,10 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 try expectBakedCollisionMesh(arena, entry.artifact_path, bytes);
                 collision_meshes += 1;
             },
+            .sound => {
+                try expectBakedSound(arena, entry.artifact_path, bytes);
+                sounds += 1;
+            },
             else => return error.UnexpectedFixtureKind,
         }
     }
@@ -93,6 +99,37 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     try std.testing.expectEqual(@as(usize, 1), atlases);
     try std.testing.expectEqual(@as(usize, 3), meshes);
     try std.testing.expectEqual(@as(usize, 1), collision_meshes);
+    try std.testing.expectEqual(@as(usize, 2), sounds);
+}
+
+/// A sound baked from its source, told by the artifact's name: `blip.wav`, 1000 mono frames at
+/// 22.05 kHz of 16-bit PCM, baked to exactly its samples; `tone.ogg`, 4410 stereo frames at 44.1 kHz of
+/// a 441 Hz sine at 12000, the right channel the left's negative, encoded through libvorbis — lossy, so
+/// each sample is held to the sine within 600 of it, which left and right swapped or the frames read at
+/// another pace miss by the sine's whole height.
+fn expectBakedSound(arena: std.mem.Allocator, artifact_path: []const u8, bytes: []const u8) !void {
+    const clip = try asset.SoundClip.parse(bytes);
+    const samples = try arena.alloc(i16, @as(usize, clip.frame_count) * clip.channels);
+    clip.readSamples(samples);
+    const name = std.fs.path.stem(artifact_path);
+    if (std.mem.eql(u8, name, "blip")) {
+        try std.testing.expectEqual(@as(u8, 1), clip.channels);
+        try std.testing.expectEqual(@as(u32, 22_050), clip.rate);
+        try std.testing.expectEqual(@as(u32, 1000), clip.frame_count);
+        // A canonical WAV: its samples follow a header of 44 bytes, as the artifact's follow its own.
+        const source = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, try std.fs.path.join(arena, &.{ fixtures.source_root, "sounds", "blip.wav" }), arena, .limited(1 << 20));
+        try std.testing.expectEqualStrings("data", source[36..40]);
+        try std.testing.expectEqualSlices(u8, source[44..], clip.samples);
+    } else if (std.mem.eql(u8, name, "tone")) {
+        try std.testing.expectEqual(@as(u8, 2), clip.channels);
+        try std.testing.expectEqual(@as(u32, 44_100), clip.rate);
+        try std.testing.expectEqual(@as(u32, 4410), clip.frame_count);
+        for (0..clip.frame_count) |frame| {
+            const expected = 12000 * @sin(2 * std.math.pi * 441 * @as(f64, @floatFromInt(frame)) / 44_100);
+            try std.testing.expect(@abs(@as(f64, @floatFromInt(samples[2 * frame])) - expected) < 600);
+            try std.testing.expect(@abs(@as(f64, @floatFromInt(samples[2 * frame + 1])) + expected) < 600);
+        }
+    } else return error.UnexpectedFixtureSound;
 }
 
 /// The cube (`cube.glb`) baked as a collision mesh: its 24 drawn corners welded to the cube's 8, its

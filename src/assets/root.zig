@@ -1,6 +1,7 @@
 //! The asset vocabulary and file formats: the kinds of asset and their registry metadata, the
 //! registry of source assets and the manifest of built artifacts, the kind-typed handles a game
-//! loads assets by, and the formats of atlases, tilemaps, scenes, fonts, meshes and collision meshes.
+//! loads assets by, and the formats of atlases, tilemaps, scenes, fonts, meshes, collision meshes and
+//! sounds.
 //!
 //! Two layers, split by whether a thing needs an asset's *identity*: `format/` is pure `std`, so the
 //! build graph can import it too; the handles, `Registry` and `Manifest` need `utils` for the uuid
@@ -38,12 +39,16 @@ pub const MeshLayout = format.MeshLayout;
 pub const collision_mesh = format.collision_mesh;
 /// A baked collision mesh: its triangles, their real edges and a tree of boxes over them.
 pub const CollisionMeshLayout = format.CollisionMeshLayout;
+/// What the registry stores for a sound.
+pub const sound = format.sound;
 /// The files a glTF model reaches beside it, and how one is named.
 pub const gltf = format.gltf;
 /// What every page shares — an atlas's, a font's and a mesh's.
 pub const pages = format.pages;
 /// A texture baked for the GPU: its texels and mip levels, ready to upload.
 pub const TextureImage = format.TextureImage;
+/// A sound baked for the mixer: its frames of 16-bit samples at its own rate.
+pub const SoundClip = format.SoundClip;
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with — this module's, and an
 /// app's own files — checked by one function.
 pub const envelope = format.envelope;
@@ -80,6 +85,7 @@ pub const FontHandle = handle.FontHandle;
 pub const AnimatorHandle = handle.AnimatorHandle;
 pub const MeshHandle = handle.MeshHandle;
 pub const CollisionMeshHandle = handle.CollisionMeshHandle;
+pub const SoundHandle = handle.SoundHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
 /// An entity of a prefab, apart from a scene's: its uuid in the prefab file, and with its prefab. See

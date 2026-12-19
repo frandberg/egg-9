@@ -197,6 +197,14 @@ const test_registry_json =
     \\    "metadata": {
     \\      "prefab": {}
     \\    }
+    \\  },
+    \\  {
+    \\    "name": "jump",
+    \\    "uuid": "9e8d7c6b-5a49-4382-a716-f5e4d3c2b1a0",
+    \\    "source_path": "sounds/jump.wav",
+    \\    "metadata": {
+    \\      "sound": {}
+    \\    }
     \\  }
     \\]
 ;
@@ -208,7 +216,7 @@ test "registry round-trips through json byte-for-byte" {
     defer arena.deinit();
 
     var registry = try Registry.parse(arena.allocator(), test_registry_json);
-    try std.testing.expectEqual(@as(usize, 5), registry.entries.items.len);
+    try std.testing.expectEqual(@as(usize, 6), registry.entries.items.len);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -275,6 +283,11 @@ test "entry kind and handle follow the metadata tag" {
     try std.testing.expectEqual(format.Kind.shader, shader_entry.kind());
     try std.testing.expectEqual(format.Kind.shader, shader_entry.handle().kind());
     try std.testing.expectEqual(shader.Stage.vertex, shader_entry.metadata.shader.stage);
+
+    const sound_entry = registry.find("jump") orelse return error.AssetNotFound;
+    try std.testing.expectEqual(format.Kind.sound, sound_entry.kind());
+    try std.testing.expectEqual(format.Kind.sound, sound_entry.handle().kind());
+    try std.testing.expect(sound_entry.handle().sound.eql(sound_entry.uuid.as(handles.SoundHandle)));
 }
 
 test "metadata defaults fill in for omitted fields" {
@@ -303,7 +316,7 @@ test "registry rejects unknown kinds, bad uuids and duplicates" {
 
     try std.testing.expectError(error.UnknownField, Registry.parse(arena.allocator(),
         \\[{"name": "a", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
-        \\  "source_path": "sounds/a.ogg", "metadata": {"sound": {}}}]
+        \\  "source_path": "videos/a.webm", "metadata": {"video": {}}}]
     ));
 
     try std.testing.expectError(error.InvalidCharacter, Registry.parse(arena.allocator(),
@@ -378,7 +391,8 @@ test "add and remove preserve file order" {
         .metadata = .{ .shader = .{ .stage = .vertex } },
     };
     try registry.add(arena.allocator(), added);
-    try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[4].name);
+    try std.testing.expectEqualStrings("jump", registry.entries.items[4].name);
+    try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[5].name);
 
     try std.testing.expectError(error.AssetNameTaken, registry.add(arena.allocator(), added));
 }

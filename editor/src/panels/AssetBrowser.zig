@@ -215,6 +215,7 @@ fn kindLabel(kind: asset.Kind) [:0]const u8 {
         .animator => "Animator",
         .mesh => "Mesh",
         .collision_mesh => "Collision mesh",
+        .sound => "Sound",
     };
 }
 
@@ -267,6 +268,7 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
     switch (kind) {
         .scene, .prefab, .tilemap, .animator => ig.textDisabled("Used at once: the editor reads it from its file."),
         .texture, .atlas, .font, .shader, .mesh, .collision_mesh => ig.textWrapped("Built by the next build: drawn after it, and a restart of the editor."),
+        .sound => ig.textWrapped("Built by the next build."),
     }
     if (!ig.button(icons.add ++ "  Register")) return null;
     return .{ .register = .{ .source_path = candidate.source_path, .name = self.form.chosenName(), .metadata = self.form.value } };

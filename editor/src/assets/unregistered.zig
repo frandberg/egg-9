@@ -139,6 +139,7 @@ pub fn guessKind(source_path: []const u8) ?asset.Kind {
     if (is(extension, &.{ ".vert", ".frag", ".comp" })) return .shader;
     if (is(extension, &.{ ".ttf", ".otf" })) return .font;
     if (is(extension, &.{ ".gltf", ".glb" })) return .mesh;
+    if (is(extension, &.{ ".wav", ".ogg" })) return .sound;
     if (!is(extension, &.{".json"})) return null;
     // A scene's collections file is the scene's, never an asset of its own; nor is what the editor
     // keeps beside a scene or a prefab.
@@ -158,6 +159,8 @@ test "a file's kind is guessed from its extension and, for JSON, its directory" 
     try std.testing.expectEqual(@as(?asset.Kind, .font), guessKind("fonts/Inter.ttf"));
     try std.testing.expectEqual(@as(?asset.Kind, .mesh), guessKind("models/crate.GLB"));
     try std.testing.expectEqual(@as(?asset.Kind, .mesh), guessKind("models/crate.gltf"));
+    try std.testing.expectEqual(@as(?asset.Kind, .sound), guessKind("sounds/jump.WAV"));
+    try std.testing.expectEqual(@as(?asset.Kind, .sound), guessKind("music/theme.ogg"));
     try std.testing.expectEqual(@as(?asset.Kind, .scene), guessKind("scenes/level_2.json"));
     try std.testing.expectEqual(@as(?asset.Kind, null), guessKind("scenes/level_2.collections.json"));
     try std.testing.expectEqual(@as(?asset.Kind, null), guessKind("scenes/level_2.editor.json"));
