@@ -192,9 +192,14 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 
 - **Any program runs with no window when its environment asks** (`EGG9_HEADLESS`): no window system
   starts — no application, no window, no display link, no surface — and each canvas its app declares is
-  an offscreen color target (`presentation/CanvasOffscreen.zig`) the size of the window its program's
-  `Desc.windows` gives it, in pixels: a window's format (8-bit sRGB, BGRA), `readable` so a capture
-  copies it, its window size its framebuffer size, its content scale 1, its cursor calls doing nothing.
+  an offscreen color target (`presentation/CanvasOffscreen.zig`) answering as the window its program's
+  `Desc.windows` gives it on a display of scale `EGG9_HEADLESS_SCALE` (1 unset): its window size the
+  window's points, its framebuffer and target those times the scale in pixels, its content scale the
+  scale; a window's format (8-bit sRGB, BGRA), `readable` so a capture copies it, its cursor calls doing
+  nothing. **The scale is what makes a capture match what a player sees**: a world camera's
+  `fixed_scale` counts pixels, so a window on a Retina display shows twice the world across that one at
+  scale 1 does; at `EGG9_HEADLESS_SCALE=2` the world and the screen layer are framed as on a Retina
+  display. Read where the canvases are made, not by the loop: it is the canvas's, not the driver's.
   The app renders into it each frame as into a surface. What it is for: a game reviewed, tested or
   driven by a script, CI or an agent from a shell, with no display and no unlocked screen, its frames
   written by the captures (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`).

@@ -35,7 +35,7 @@ test "a headless canvas is its window's size at scale 1, drawn into and captured
     const gpu = backend.gpuContext();
     const size: math.Size2Du = .{ .width = 3, .height = 2 };
 
-    var offscreen = try CanvasOffscreen.init(gpu, size);
+    var offscreen = try CanvasOffscreen.init(gpu, size, 1);
     defer offscreen.deinit();
     const canvas = offscreen.canvas();
     try std.testing.expectEqual(size, try canvas.framebufferSize());
@@ -91,4 +91,24 @@ test "a headless canvas is its window's size at scale 1, drawn into and captured
     const second_path = try std.fs.path.join(std.testing.allocator, &.{ root, "frame-000002.png" });
     defer std.testing.allocator.free(second_path);
     try std.testing.expectError(error.FileNotFound, readTestFile(second_path));
+}
+
+// A headless run at a Retina display's scale: a window of 3 by 2 points answers as it would on a
+// display of scale 2 — its framebuffer 6 by 4 pixels, its window size the points, its content scale 2 —
+// and its target is the framebuffer's size. At 1.5 a size rounds: 5 by 3 points are 7.5 by 4.5, so 8 by 5.
+test "a headless canvas at a content scale is its window's points times it in pixels, and answers the scale" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    var retina = try CanvasOffscreen.init(gpu, .{ .width = 3, .height = 2 }, 2);
+    defer retina.deinit();
+    const canvas = retina.canvas();
+    try std.testing.expectEqual(math.Size2Du{ .width = 6, .height = 4 }, try canvas.framebufferSize());
+    try std.testing.expectEqual(math.Size2Du{ .width = 3, .height = 2 }, try canvas.windowSize());
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 2 }, try canvas.contentScale());
+    try std.testing.expectEqual(math.Size2Du{ .width = 6, .height = 4 }, try (try canvas.target()).findSize(gpu));
+    // The pointer's screen coordinates scale to pixels as on a Retina display.
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 4 }, try canvas.pixelAt(.{ .x = 1, .y = 2 }));
+    var between = try CanvasOffscreen.init(gpu, .{ .width = 5, .height = 3 }, 1.5);
+    defer between.deinit();
+    try std.testing.expectEqual(math.Size2Du{ .width = 8, .height = 5 }, try between.canvas().framebufferSize());
 }

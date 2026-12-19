@@ -8,6 +8,7 @@ const AssetManager = @import("asset_manager/manager.zig").Manager;
 const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
 const CanvasOffscreen = @import("presentation/CanvasOffscreen.zig");
+const headless_environ = @import("platform/headless.zig");
 const MemoryClipboard = @import("presentation/MemoryClipboard.zig");
 const FixedStep = @import("pacing/FixedStep.zig");
 const Capture = @import("presentation/Capture.zig");
@@ -352,13 +353,15 @@ pub fn Runtime(comptime desc: application.Desc) type {
             }
         }
 
-        /// An offscreen target for each canvas the app declared, in declaration order, the size the
-        /// program's `desc.windows` gives its window — in pixels, since no display scales it. Each is
-        /// counted in `offscreens_made` as it is made, so an unwind takes exactly the ones made.
+        /// An offscreen target for each canvas the app declared, in declaration order, answering as the
+        /// window the program's `desc.windows` gives it on a display of the scale `EGG9_HEADLESS_SCALE`
+        /// gives (`headless.findScale`). Each is counted in `offscreens_made` as it is made, so an unwind
+        /// takes exactly the ones made.
         fn makeOffscreens(self: *Self) !void {
+            const scale = headless_environ.findScale(self.environ);
             inline for (comptime std.enums.values(CanvasName)) |name| {
                 const size = comptime desc.findWindow(@tagName(name)).size;
-                self.offscreens.set(name, try .init(self.gpu.gpuContext(), size));
+                self.offscreens.set(name, try .init(self.gpu.gpuContext(), size, scale));
                 self.offscreens_made += 1;
             }
         }

@@ -337,7 +337,8 @@ At the root:
   its vertices, or whose cluster strays more than its parent each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
   nothing the load did not list; and the runtime's headless canvas (`src/runtime/device_tests.zig`) —
-  its window's size at scale 1, its offscreen target in a window's format, drawn into, and a capture run
+  its window's size at a content scale — its points times the scale in pixels, the scale answered —
+  its offscreen target in a window's format, drawn into, and a capture run
   writing the frame it is due on as the PNG of what was drawn, every headless frame counted as
   presented. Always run, never cached: the device and its driver are inputs the
   cache cannot see. Never part of `test`. See `### Testing`
