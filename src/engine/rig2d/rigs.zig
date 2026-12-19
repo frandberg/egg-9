@@ -9,6 +9,8 @@ pub const Skeleton = @import("Skeleton.zig");
 pub const Clip = @import("Clip.zig");
 /// A rig's bones and slots at one moment.
 pub const Pose = @import("Pose.zig");
+/// The system: rigs that run, each playing clips, reached by a handle.
+pub const RigSet = @import("RigSet.zig");
 
 // `rigs.zig`, not `rig2d.zig`, beside a `Rig2D.zig` a case-insensitive disk would take it for.
 
@@ -16,4 +18,5 @@ test {
     _ = @import("Skeleton.zig");
     _ = @import("Clip.zig");
     _ = @import("Pose.zig");
+    _ = @import("RigSet.zig");
 }
