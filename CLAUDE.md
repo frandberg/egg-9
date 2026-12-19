@@ -192,8 +192,11 @@ At the root:
     a build changed only their buffer; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
-    followed no sooner than nine tenths of the display's period, one no window showed once a step is owed;
-    and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
+    followed no sooner than nine tenths of the display's period, one no window showed once a step is owed,
+    and on the simulated clock n frames running exactly n steps with no wait and stopping after them; a
+    headless run read from the environment — `1` and `fast` with their frame count, any other value or a
+    count alone none and a warning, a count that is no whole number from 1 no limit; the memory
+    clipboard holding its own copy and, out of memory, what it held; and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
     its directory made, none and a warning for one alone or a count that is no whole number from 1, a
     frame due every Nth presented or when the app asked, written to each, its files numbered from 1;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
@@ -333,7 +336,10 @@ At the root:
   they name and their triangles, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
   its vertices, or whose cluster strays more than its parent each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
-  nothing the load did not list. Always run, never cached: the device and its driver are inputs the
+  nothing the load did not list; and the runtime's headless canvas (`src/runtime/device_tests.zig`) —
+  its window's size at scale 1, its offscreen target in a window's format, drawn into, and a capture run
+  writing the frame it is due on as the PNG of what was drawn, every headless frame counted as
+  presented. Always run, never cached: the device and its driver are inputs the
   cache cannot see. Never part of `test`. See `### Testing`
   below.
 - `zig build test-audio` — the audio output (`coreaudio_api`) on this Mac's **real default output**,
@@ -669,8 +675,9 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **A module's root holds its facade and its principal type, nothing else** (`root.zig`,
   `backend.zig`). The root is for everything, so nothing specific may live there.
   - **Recorded exception: a test root sits at its module's root** — `runtime/tests.zig`,
-    `editor/src/tests.zig`. It is the root of a build module of its own (the runtime's is a per-app
-    template a test cannot instantiate; the editor's tests need no window), so it is an entry point
+    `runtime/device_tests.zig`, `editor/src/tests.zig`. It is the root of a build module of its own (the
+    runtime's is a per-app template a test cannot instantiate, its device tests a module with the GPU
+    backend beside it; the editor's tests need no window), so it is an entry point
     beside the facade, as `main.zig` is, not something specific living there. It names the files
     whose tests it collects and defines nothing.
   - **Recorded exception: a second program of a module sits at its root as well** —
@@ -1295,8 +1302,10 @@ live`).
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
   worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). An app asks its host to quit
   or to write its next frame as a PNG (`Request.capture`); the runtime also captures every Nth frame
-  when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`). The
-  runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
+  when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`), and runs any program
+  headless when it says that — no window system, each canvas an offscreen target, at the app's pace or
+  one step a frame on a simulated clock, for a count of frames (`EGG9_HEADLESS`,
+  `EGG9_HEADLESS_FRAMES`). The runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
   the game's font and sliced art — windows anchored to the canvas, labels kept at points of the world,
   text wrapped at its words and colored as asked, buttons, icons, progress bars, item slots — square, round or hexagonal, in grids or a honeycomb — tooltips holding any widgets, any element eased toward a pose — a slot's pop under the pointer, a window sliding in and away, a follower in hand — scroll areas

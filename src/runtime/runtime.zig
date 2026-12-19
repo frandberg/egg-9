@@ -7,14 +7,17 @@ const install_root = @import("asset_manager/install_root.zig");
 const AssetManager = @import("asset_manager/manager.zig").Manager;
 const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
+const CanvasOffscreen = @import("presentation/CanvasOffscreen.zig");
+const MemoryClipboard = @import("presentation/MemoryClipboard.zig");
 const FixedStep = @import("pacing/FixedStep.zig");
 const Capture = @import("presentation/Capture.zig");
 
 const WindowSystemBackend = @import("platform/window_system.zig").Backend;
 const log = std.log.scoped(.runtime);
 
-/// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`,
-/// started on `desc.start_scene` when it declares a start scene.
+/// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows` —
+/// or, run headless, an offscreen target that window's size — started on `desc.start_scene` when it
+/// declares a start scene.
 /// Generic over the app as well as the platform, so it calls the app's methods directly
 /// (`application.Hosted`) and makes the windows the app's canvases are. It runs one frame at a time,
 /// called by the program's driver — a loop of its own (`platform/loop.zig`) or the platform's.
@@ -28,7 +31,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
     const CanvasName = application.CanvasName(declaration);
     const has_canvases = declaration.canvases.len > 0;
     const draws = @hasDecl(App, "onRender");
-    // What a capture copies: the first canvas's surface, as a frame the app drew presents it.
+    // What a capture copies: the first canvas's target, as a frame the app drew presents it.
     const captures = draws and has_canvases and config.hasPresentation();
     if (has_canvases and !(config.hasWindowSystem() and config.hasPresentation())) {
         @compileError(@typeName(App) ++ " declares canvases, so the program's platform needs a window system and a GPU with presentation");
@@ -56,6 +59,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
         fixed_step: FixedStep = .init(declaration.time_step),
 
         is_running: std.atomic.Value(bool) = .init(true),
+        /// Whether the program runs with no window system: none started, each canvas an offscreen
+        /// target (`offscreens`), the clipboard the runtime's own. Always, on a platform with none.
+        headless: bool,
         /// The app asked to end, or closed a window with `on_close = .quit`: the loop ends after this step.
         quit_requested: bool = false,
         shutdown: shutdown.State = .{},
@@ -76,6 +82,14 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// How many of `windows` exist — made in declaration order, so these are the first ones. What
         /// an unwind and `deinit` destroy.
         windows_made: usize = 0,
+        /// Each canvas the app declared, headless: an offscreen target the size of its window. Where the
+        /// app's canvases point, as `windows` is.
+        offscreens: std.enums.EnumArray(CanvasName, CanvasOffscreen) = .initUndefined(),
+        /// How many of `offscreens` exist, as `windows_made` counts windows.
+        offscreens_made: usize = 0,
+        /// The clipboard an app declaring a canvas is handed, headless: there is no window system to
+        /// own the system's.
+        memory_clipboard: if (has_canvases) MemoryClipboard else void,
         /// The frames written as PNGs: those the app asks for, and a run the environment asks for.
         capture: if (captures) Capture else void,
 
@@ -86,11 +100,12 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         /// What `init` fails with: memory, the signal handler, the executable's path, the asset
         /// manifest and the app's `onInit` — and each service the platform configures starting: the
-        /// GPU library and backend, the window system, and a window and surface per canvas.
+        /// GPU library and backend, the window system, and a window and surface per canvas, or
+        /// headless an offscreen target.
         pub const InitError = std.mem.Allocator.Error || shutdown.InstallError || std.process.ExecutablePathError || AssetManager(config).ManifestError || Hosted.StartError ||
             (if (config.hasGpu()) gpu_backend.OpenError || gpu_backend.StartError(gpu_config) else error{}) ||
             (if (config.hasWindowSystem()) WindowSystemBackend.InitError else error{}) ||
-            (if (has_canvases) core.WindowSystem.Context.Error || gpu_backend.CreateSurfaceError(gpu_config) else error{});
+            (if (has_canvases) core.WindowSystem.Context.Error || gpu_backend.CreateSurfaceError(gpu_config) || core.Gpu.Context.Error else error{});
         /// What `runFrame` fails with, as the platform configures them: uploads flushed, and a frame begun,
         /// ended, submitted and presented.
         pub const FrameError = (if (config.hasGpu()) GpuBackend.FlushUploadsError else error{}) ||
@@ -98,8 +113,10 @@ pub fn Runtime(comptime desc: application.Desc) type {
             (if (draws and config.hasPresentation()) GpuBackend.PresentError else error{});
 
         /// Start the program: the GPU library, the window system, the GPU backend, the asset manager,
-        /// a window and surface per declared canvas, then the app. A failure unwinds what was made.
-        pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, args: []const [:0]const u8) InitError!*Self {
+        /// a window and surface per declared canvas, then the app. `headless`, no window system starts,
+        /// and each canvas is an offscreen target the size of its window; a platform with no window
+        /// system is headless whatever it says. A failure unwinds what was made.
+        pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, args: []const [:0]const u8, headless: bool) InitError!*Self {
             // Every subsystem is built straight into `runtime`, and every `errdefer` names
             // `runtime.<field>`, never a local: the backends hold their maps by value, so a local stops
             // sharing state with `runtime` once copied, and unwinding through it leaks
@@ -114,14 +131,17 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 .io = io,
                 .environ = environ,
                 .args = args,
+                .headless = headless or !config.hasWindowSystem(),
                 .frame_arena = undefined,
                 .window_system = undefined,
                 .gpu = undefined,
                 .gpu_bootstrap = undefined,
                 .asset_manager = undefined,
                 .capture = undefined,
+                .memory_clipboard = if (comptime has_canvases) .init(allocator) else {},
                 .shutdown = .{},
             };
+            errdefer if (comptime has_canvases) runtime.memory_clipboard.deinit();
 
             runtime.frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer runtime.frame_arena.deinit();
@@ -137,17 +157,18 @@ pub fn Runtime(comptime desc: application.Desc) type {
             }
             errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
 
+            // Headless, no window system starts at all: nothing of the platform's windowing is touched.
             if (comptime config.hasGpu() and config.hasWindowSystem()) {
-                gpu_backend.connectWindowSystem(&runtime.gpu_bootstrap);
+                if (!runtime.headless) gpu_backend.connectWindowSystem(&runtime.gpu_bootstrap);
             }
 
             if (comptime config.hasWindowSystem()) {
-                runtime.window_system = try WindowSystemBackend.init(allocator);
+                if (!runtime.headless) runtime.window_system = try WindowSystemBackend.init(allocator);
             }
-            errdefer if (comptime config.hasWindowSystem()) runtime.window_system.deinit();
+            errdefer if (comptime config.hasWindowSystem()) if (!runtime.headless) runtime.window_system.deinit();
 
             if (comptime config.hasGpu()) {
-                const window_system: ?*WindowSystemBackend = if (comptime config.hasWindowSystem()) &runtime.window_system else null;
+                const window_system: ?*WindowSystemBackend = if (comptime config.hasWindowSystem()) (if (runtime.headless) null else &runtime.window_system) else null;
                 runtime.gpu = try gpu_backend.start(gpu_config, allocator, runtime.gpu_bootstrap, window_system, environ);
             }
             errdefer if (comptime config.hasGpu()) runtime.gpu.deinit();
@@ -168,8 +189,10 @@ pub fn Runtime(comptime desc: application.Desc) type {
             errdefer runtime.asset_manager.deinit();
 
             // The app's canvases before the app, which is handed them; destroyed after it.
-            if (comptime has_canvases) try runtime.makeWindows();
-            errdefer if (comptime has_canvases) runtime.destroyWindows();
+            if (comptime has_canvases) {
+                if (runtime.headless) try runtime.makeOffscreens() else try runtime.makeWindows();
+            }
+            errdefer if (comptime has_canvases) runtime.destroyCanvases();
 
             // The app submits nothing during `onInit`, but it does create GPU resources, and the
             // unwinding below destroys the device. Matching `deinit`'s wait costs one stall on a path
@@ -194,7 +217,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
             self.deinitApplication();
             if (comptime captures) self.capture.deinit(self.gpu.gpuContext());
             // After the app, whose renderers drew to them; the surface before its window.
-            if (comptime has_canvases) self.destroyWindows();
+            if (comptime has_canvases) self.destroyCanvases();
+            if (comptime has_canvases) self.memory_clipboard.deinit();
             self.asset_manager.deinit();
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
@@ -202,7 +226,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             // the library — closing it while a function resolved from it is still reachable would be a
             // use-after-unload.
             if (config.gpu != null) self.gpu.deinit();
-            if (config.window_system != null) self.window_system.deinit();
+            if (config.window_system != null and !self.headless) self.window_system.deinit();
             if (config.gpu != null) self.gpu_bootstrap.deinit();
 
             self.allocator.destroy(self);
@@ -218,13 +242,15 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// app drawn at the fraction of a step the frame is past the last, submitted and presented. The
         /// clock is advanced to `shown_at`, on the `awake` clock: when the frame is shown, where the
         /// driver knows it, else when it starts.
-        /// Whether a window showed it: a frame drawn to no window — none has one, every one is
-        /// minimized — shows nothing, and the driver paces by the steps instead.
+        /// Whether it showed: on a window, or headless on its canvases' targets, every frame the app
+        /// draws. A frame drawn to no window — none has one, every one is minimized — shows nothing,
+        /// and the driver paces by the steps instead.
         pub fn runFrame(self: *Self, shown_at: std.Io.Timestamp) FrameError!bool {
             _ = self.frame_arena.reset(.retain_capacity);
 
+            // Headless, there are no events: input reaches the app only as it makes it.
             if (config.window_system != null) {
-                self.processEvents();
+                if (!self.headless) self.processEvents();
             }
             // Loads whose work finished since the last frame reach the device here, on this thread,
             // so the update sees them ready.
@@ -246,7 +272,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             if (comptime draws) {
                 try self.renderApplication();
                 try self.gpuBackend().submit();
-                if (comptime config.hasPresentation()) shown = try self.gpuBackend().present();
+                if (comptime config.hasPresentation()) shown = try self.gpuBackend().present() or self.headless;
                 if (comptime captures) self.capture.finish(self.io, self.gpu.gpuContext(), shown);
             }
 
@@ -326,6 +352,27 @@ pub fn Runtime(comptime desc: application.Desc) type {
             }
         }
 
+        /// An offscreen target for each canvas the app declared, in declaration order, the size the
+        /// program's `desc.windows` gives its window — in pixels, since no display scales it. Each is
+        /// counted in `offscreens_made` as it is made, so an unwind takes exactly the ones made.
+        fn makeOffscreens(self: *Self) !void {
+            inline for (comptime std.enums.values(CanvasName)) |name| {
+                const size = comptime desc.findWindow(@tagName(name)).size;
+                self.offscreens.set(name, try .init(self.gpu.gpuContext(), size));
+                self.offscreens_made += 1;
+            }
+        }
+
+        /// The canvases made, last first: windows, or headless offscreen targets.
+        fn destroyCanvases(self: *Self) void {
+            const names = comptime std.enums.values(CanvasName);
+            while (self.offscreens_made > 0) {
+                self.offscreens_made -= 1;
+                self.offscreens.getPtr(names[self.offscreens_made]).deinit();
+            }
+            self.destroyWindows();
+        }
+
         /// The windows made, last first: each surface before its window. Destroying a surface waits for
         /// the device, since an in-flight frame may still be presenting to it.
         fn destroyWindows(self: *Self) void {
@@ -374,17 +421,25 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 log.err("application render failed: {}", .{err});
             };
             // After everything the app drew, on a command buffer vended after its own.
-            if (comptime captures) self.capture.copy(self.gpu.gpuContext(), frame, .{ .surface = self.windows.getPtr(comptime std.enums.values(CanvasName)[0]).surface });
+            if (comptime captures) {
+                const first = comptime std.enums.values(CanvasName)[0];
+                const target: core.rendering.RenderTarget = if (self.headless)
+                    .{ .offscreen = self.offscreens.getPtr(first).target }
+                else
+                    .{ .surface = self.windows.getPtr(first).surface };
+                self.capture.copy(self.gpu.gpuContext(), frame, target);
+            }
             try self.gpuBackend().endRendering();
         }
 
         /// What the app is handed: the runtime's services, and each declared canvas as its window and
-        /// surface (`presentation/CanvasWindow.zig`), read by name. Every window is made by now.
+        /// surface (`presentation/CanvasWindow.zig`) — headless, its offscreen target
+        /// (`presentation/CanvasOffscreen.zig`) — read by name. Every canvas is made by now.
         fn context(self: *Self) application.Context(declaration) {
             const names = comptime std.enums.values(CanvasName);
-            std.debug.assert(self.windows_made == names.len);
+            std.debug.assert((if (self.headless) self.offscreens_made else self.windows_made) == names.len);
             var views: std.enums.EnumArray(CanvasName, core.WindowSystem.Canvas) = .initUndefined();
-            for (names) |name| views.set(name, self.windows.getPtr(name).canvas());
+            for (names) |name| views.set(name, if (self.headless) self.offscreens.getPtr(name).canvas() else self.windows.getPtr(name).canvas());
             return .init(.{
                 .allocator = self.allocator,
                 .io = self.io,
@@ -393,8 +448,11 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 .args = self.args,
                 .device = if (comptime declaration.gpu) self.gpu.gpuContext() else null,
                 // Through the first canvas's window: some platforms tie the clipboard to one, and any
-                // will do.
-                .system_clipboard = if (comptime has_canvases) self.windows.getPtr(names[0]).clipboard() else null,
+                // will do. Headless, the runtime's own.
+                .system_clipboard = if (comptime has_canvases)
+                    (if (self.headless) self.memory_clipboard.clipboard() else self.windows.getPtr(names[0]).clipboard())
+                else
+                    null,
                 .canvases = views,
             });
         }

@@ -2,6 +2,7 @@ const std = @import("std");
 const app = @import("app");
 const Runtime = @import("runtime.zig").Runtime;
 const gpu_backend = @import("platform/gpu_backend.zig");
+const headless = @import("platform/headless.zig");
 const loop = @import("platform/loop.zig");
 const window_system = @import("platform/window_system.zig");
 
@@ -19,11 +20,15 @@ pub fn main(init: std.process.Init) !void {
     // The process's arena holds them for its whole life; the app reads what follows the executable.
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const app_args = if (args.len > 0) args[1..] else args;
-    // A program on a window system is run by its driver; a headless one by a loop of its own, with no
-    // display to wait for.
+    // A headless run, when the environment asks for one, decided before any window system starts.
+    const headless_run = headless.fromEnviron(init.environ_map);
+    const Program = Runtime(app.app_desc);
+    // A program on a window system is run by its driver, unless the run is headless; a headless one by
+    // a loop of its own, with no display to wait for.
     if (comptime app.app_desc.platform.window_system != null) {
-        try window_system.run(Runtime(app.app_desc), init.gpa, init.io, init.environ_map, app_args);
+        if (headless_run) |run| return loop.run(Program, null, run, init.gpa, init.io, init.environ_map, app_args);
+        try window_system.run(Program, init.gpa, init.io, init.environ_map, app_args);
     } else {
-        try loop.run(Runtime(app.app_desc), null, init.gpa, init.io, init.environ_map, app_args);
+        try loop.run(Program, null, headless_run orelse .{ .headless = true }, init.gpa, init.io, init.environ_map, app_args);
     }
 }

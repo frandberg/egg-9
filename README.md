@@ -150,6 +150,24 @@ presented is written there. Either is the game's first window at its size in pix
 playing in the editor, a capture the game asks for is its viewport. Only frames presented are
 captured: none while the window is off screen — minimized, or the screen locked.
 
+### Running headless
+
+Any game runs with no window — from a shell over SSH, in CI, with the screen locked — still drawing
+every frame, into offscreen images the size of its windows, which the captures above write. The same
+binary, with no rebuild: install the game, then start it with `EGG9_HEADLESS` set.
+
+```sh
+egg9 build <project> install
+EGG9_HEADLESS=fast EGG9_HEADLESS_FRAMES=300 EGG9_CAPTURE_DIR=shots EGG9_CAPTURE_EVERY=30 \
+    <project>/zig-out/bin/MyGame
+```
+
+runs 300 frames as fast as they go, writes ten of them to `shots/` and exits. `EGG9_HEADLESS=1` runs at
+the game's own pace instead, a step's time each frame; `fast` advances the game exactly one step a
+frame on a simulated clock, so two runs step alike whatever the machine. With no
+`EGG9_HEADLESS_FRAMES` the game runs until it quits or is interrupted. Headless, the game gets no
+input but what it makes itself, and a clipboard of its own.
+
 ## The examples
 
 [egg9-examples](https://github.com/frandberg/egg9-examples) is one project made the same way, and the
