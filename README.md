@@ -35,7 +35,10 @@ there is to learn here.
   stretched, squashed and sheared; mesh parts bent by up to four bones a vertex, their weights given
   or worked out from the bones; clips of their own with eased keys, deform keys and events, fitted to
   your game's timings and faded into each other; weapons swapped or added in code, a blade's tip read
-  where it is drawn. Drawn batched with sprites.
+  where it is drawn; slots grouped into one silhouette — outlined round the whole, shaded away from the
+  light, edged where a limb lies over the body, each limb toned and casting its shadow — in the rig's
+  draw order, while a head or a weapon keeps the outline drawn into its art. Drawn batched with
+  sprites.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
 - **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map
@@ -273,6 +276,8 @@ Per area, as a game needs them:
   multisampled targets kept in tile memory alone on Apple GPUs, for a target whose samples are never
   stored.
 - **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
+- **Rigs**: a group's look set per instance by the game — a team's outline — with ids generated for
+  groups; a group lit by the scene's lights; outlines wider than eight pixels, through a distance field.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
 - **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker

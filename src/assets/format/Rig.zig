@@ -341,7 +341,8 @@ pub const Unit = enum {
     points,
 };
 
-/// A group's outline: drawn outside the silhouette, `width` out from it.
+/// A group's outline: drawn outside the silhouette, `width` out from it. The engine draws every width
+/// and offset of a group at most eight of the screen's pixels, however far it is zoomed in.
 pub const Outline = struct {
     width: f32,
     /// Linear RGBA.
