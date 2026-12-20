@@ -354,8 +354,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
       rig's: a figure mirrored to face left keeps its shade on the scene's dark side.
     - **No ids are generated for groups**: nothing a game calls names one yet. A game setting a group's
       look per instance — a team's outline — is the first call that would, and the id comes with it.
-    - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`): a renderer tells
-      them apart in a byte a pixel. Each refusal of a group is a `RigGroup…` error by name.
+    - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`) **and
+      `max_groups` groups a rig** (`RigGroupCountUnsupported`): a renderer tells slots apart in a byte
+      a pixel, and groups in a byte a part. Each refusal of a group is a `RigGroup…` error by name.
   - **Versions grow by what they add**: a rig at version 4 and a clip at version 3 are read from
     version 1 (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without
     meshes or deforms, either a version-3 one without constraints or constraint tracks, and a rig of

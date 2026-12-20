@@ -251,9 +251,9 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
         .attachment = if (slot.attachment) |name| @intCast(rig.findAttachment(name).?) else null,
         .color = .{ .r = slot.color[0], .g = slot.color[1], .b = slot.color[2], .a = slot.color[3] },
     };
-    // `asset.Rig.validate` refuses a slot in two groups, more than 255 slots a group, and a fade's bone the
-    // rig lacks.
-    std.debug.assert(rig.groups.len <= 256);
+    // `asset.Rig.validate` refuses a slot in two groups, more than `max_groups` groups and
+    // `max_group_slots` slots a group — each index a byte — and a fade's bone the rig lacks.
+    std.debug.assert(rig.groups.len <= asset.Rig.max_groups);
     for (rig.groups, 0..) |group, group_index| for (group.slots, 0..) |member, member_index| {
         slots[rig.findSlot(member.slot).?].group = .{
             .group = @intCast(group_index),

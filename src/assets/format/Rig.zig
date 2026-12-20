@@ -401,6 +401,8 @@ pub const Shadow = struct {
 
 /// The most slots one group holds: a renderer tells them apart in a byte.
 pub const max_group_slots = 255;
+/// The most groups one rig holds: a renderer tells them apart in a byte.
+pub const max_groups = 256;
 
 pixels_per_unit: f32 = 100,
 bones: []const Bone,
@@ -478,6 +480,8 @@ pub const ValidateError = error{
     RigConstraintOrderInvalid,
     /// A one-bone ik that stretches or is soft, or a chain both: what the solver does not do.
     RigConstraintIkOptionUnsupported,
+    /// More groups than `max_groups`.
+    RigGroupCountUnsupported,
     /// Two groups of one name.
     RigGroupRepeated,
     /// A group of no slot.
@@ -571,6 +575,7 @@ pub fn validate(self: Rig) ValidateError!void {
             if (self.isReadMovedBy(constraint, target, later)) return error.RigConstraintOrderInvalid;
         }
     }
+    if (self.groups.len > max_groups) return error.RigGroupCountUnsupported;
     for (self.groups, 0..) |group, index| {
         try checkName(group.name);
         if (findName(Group, self.groups[0..index], group.name) != null) return error.RigGroupRepeated;
@@ -1141,9 +1146,9 @@ test "a group that is not whole is refused by name" {
 
     // More slots than a byte tells apart, and values no JSON number spells, when a rig is made in code.
     const bones = [_]Bone{.{ .name = "a" }};
-    var slots: [max_group_slots + 1]Slot = undefined;
-    var names: [max_group_slots + 1][4]u8 = undefined;
-    var members: [max_group_slots + 1]GroupSlot = undefined;
+    var slots: [max_groups + 1]Slot = undefined;
+    var names: [max_groups + 1][4]u8 = undefined;
+    var members: [max_groups + 1]GroupSlot = undefined;
     for (&slots, &names, &members, 0..) |*slot, *name, *member, index| {
         name.* = .{ 's', '0' + @as(u8, @intCast(index / 100)), '0' + @as(u8, @intCast(index / 10 % 10)), '0' + @as(u8, @intCast(index % 10)) };
         slot.* = .{ .name = name, .bone = "a" };
@@ -1153,6 +1158,11 @@ test "a group that is not whole is refused by name" {
     try std.testing.expectError(error.RigGroupSlotCountUnsupported, (Rig{ .bones = &bones, .slots = &slots, .groups = &too_many }).validate());
     const most = [_]Group{.{ .name = "g", .slots = members[0..max_group_slots] }};
     try (Rig{ .bones = &bones, .slots = &slots, .groups = &most }).validate();
+    // More groups than a byte tells apart, each of one slot of its own; and the most there may be.
+    var groups: [max_groups + 1]Group = undefined;
+    for (&groups, 0..) |*group, index| group.* = .{ .name = &names[index], .slots = members[index..][0..1] };
+    try std.testing.expectError(error.RigGroupCountUnsupported, (Rig{ .bones = &bones, .slots = &slots, .groups = &groups }).validate());
+    try (Rig{ .bones = &bones, .slots = &slots, .groups = groups[0..max_groups] }).validate();
     const nan_light = [_]Group{.{ .name = "g", .light = std.math.nan(f32), .slots = members[0..1] }};
     try std.testing.expectError(error.RigValueNotFinite, (Rig{ .bones = &bones, .slots = &slots, .groups = &nan_light }).validate());
     const nan_darkness = [_]Group{.{ .name = "g", .shade = .{ .offset = 1, .darkness = std.math.nan(f32) }, .slots = members[0..1] }};
