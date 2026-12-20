@@ -37,7 +37,17 @@ pub fn main(init: std.process.Init) !void {
         \\
     , .{&digest});
     const path = output orelse return error.MissingOutput;
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = text });
+    // Run on every build: the same bytes are left as they are, so the file keeps its stat, and new
+    // ones replace it whole, so a build reading it meanwhile never sees half of it.
+    const current = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(text.len + 1)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => null,
+    };
+    if (current != null and std.mem.eql(u8, current.?, text)) return;
+    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
+    defer atomic.deinit(io);
+    try atomic.file.writeStreamingAll(io, text);
+    try atomic.replace(io);
 }
 
 /// Every file under `root`, in a fixed order — its path from `root`, then its bytes — so the same tree

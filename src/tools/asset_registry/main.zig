@@ -121,6 +121,7 @@ fn usageFor(comptime command: Command) []const u8 {
             "    --rig-clip-source <str>...  Source file for the preceding --rig-clip.\n" ++
             "    --collections <str>... Name of a scene with collections, paired with the --collections-source after it.\n" ++
             "    --collections-source <str>...  Collections file for the preceding --collections.\n" ++
+            "    --key <str>            Not read: what keys the build's output directory.\n" ++
             "    -o, --output <str>     Where to write asset_names.zig.\n",
     };
     return common_usage ++ extra;
@@ -285,7 +286,14 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         .rigs = .{ .names = parsed.rig, .paths = parsed.@"rig-source" },
         .rig_clips = .{ .names = parsed.@"rig-clip", .paths = parsed.@"rig-clip-source" },
     });
-    try ops.writeFile(ctx, output, rendered.written());
+    // The build runs this on every build (`assetNames`): bytes already there are not written again,
+    // so the file keeps its stat and what compiles it stays cached.
+    const bytes = rendered.written();
+    const current = std.Io.Dir.cwd().readFileAlloc(ctx.io, output, ctx.allocator, .limited(bytes.len + 1)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => null,
+    };
+    if (current == null or !std.mem.eql(u8, current.?, bytes)) try ops.writeFile(ctx, output, bytes);
 }
 
 const usage =

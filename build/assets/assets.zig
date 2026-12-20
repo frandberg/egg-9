@@ -429,7 +429,14 @@ pub fn assetNames(
 ) std.Build.LazyPath {
     const run = std.Build.Step.Run.create(b, "run asset_registry (names)");
     run.addFileArg(asset_registry);
+    // Run on every build, writing its output only when the bytes differ: a side-effecting `Run`'s
+    // output directory is keyed on its string arguments alone, so the file stays at one path while
+    // its bytes do, and the compiles importing it — keyed on the path as well as the bytes — stay
+    // cached when an asset edit changes no name. The two strings below are that key: the project, by
+    // its registry, and the tool, by its path.
+    run.has_side_effects = true;
     run.addArg("names");
+    run.addArg(b.fmt("--key={s}|{s}", .{ b.root.joinString(b.allocator, registry_path) catch @panic("OOM"), asset_registry.getDisplayName() }));
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 
     // Each atlas layout and each scene's, prefab's, animator's, rig's and rig clip's source is passed

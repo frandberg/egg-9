@@ -191,11 +191,19 @@ in `std.json.Value` calls.
   alternative — a build-local struct mirroring `Entry` — is the second shape this whole
   arrangement exists to avoid.
 - **`manifest.json` and `asset_names.zig` are `Run` outputs of `asset_registry`, not configure-time
-  strings.** They have to be, because both need uuids. The side benefit is the caching: each is
-  hashed on `registry.json`'s *contents* plus the tool binary, so they regenerate only on a real
-  change. `registry.json` is still *read* at configure time once per `assetNames` call and once per
+  strings.** They have to be, because both need uuids. The manifest's `Run` is keyed on
+  `registry.json`'s *contents* plus the tool binary, so it regenerates only on a real change. The
+  names' `Run` is side-effecting instead (below). `registry.json` is still *read* at configure time once per `assetNames` call and once per
   `createArtifacts` call — one per app a project installs — and each atlas layout once per
   `createArtifacts`. A few kilobytes of JSON; worth caching per path only if a registry grows large.
+- **A generated Zig module whose bytes survive its inputs' changes is a side-effecting `Run` that
+  writes only new bytes** — `asset_names.zig`, the fingerprint. A cached `Run`'s output directory is
+  a digest of its inputs' paths and contents, so an asset edit that changes no name would put the
+  same bytes at a new path, and the compiler keys a module on its root's path as well as its bytes:
+  the whole game would compile again. A side-effecting `Run`'s directory is keyed on its string
+  arguments alone — `assetNames` passes the project's registry and the tool's path as `--key` — so
+  the file stays where it is, and the tool leaves bytes already there alone, keeping their stat. Its
+  file arguments stay file arguments, so `--watch` still sees them.
 - **`createArtifacts` must not put `manifest.json` in the merged directory.** A `.default` build
   names those artifacts by that directory's absolute path, and a `WriteFile` directory's path *is*
   a digest of its contents — a manifest living inside it would change the hash it is trying to
