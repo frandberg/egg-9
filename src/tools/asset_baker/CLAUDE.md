@@ -13,13 +13,12 @@ it.
   artifacts, so editing the face or its metadata re-bakes that font alone; an atlas is a `Run` per
   page, its layout an input, so a new layout re-bakes its pages. Installed beside the
   editor, as the registry tool is, which passes it to a project's build (`build/CLAUDE.md`).
-- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, stb_vorbis, cgltf, MikkTSpace, meshoptimizer), which
+- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, stb_vorbis, cgltf, MikkTSpace, meshoptimizer, bc7enc), which
   the registry tool has no reason to carry, and turns sources into artifacts; that one edits the
-  registry and generates what is read from it. It is also where other build-time processing goes
-  when it comes — compressed textures.
+  registry and generates what is read from it.
 - **Files by concern**: `main.zig` parses the command and writes the outputs; `texture/` is images —
   `texture.zig` bakes, `image.zig` decodes a PNG or a JPEG through zigimg, `mipmaps.zig` makes the
-  levels; `font/` is fonts —
+  levels, `bc7.zig` compresses them through `bc7_shim.cpp`; `font/` is fonts —
   `font.zig` bakes, `pack.zig` places glyphs on the page, `TrueType.zig` is the face through
   `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of; `model/` is a glTF
   model read and placed, which every bake from a model starts from — `Gltf.zig` the model through
@@ -212,9 +211,22 @@ it.
   filter's neighbor of it cover its neighbor's pixels — assuming each frame's padding is its own
   extrusion, split evenly, as packers write it; a font page as deep as its glyphs' padding allows,
   always, since text is drawn at every size.
-- **Uncompressed.** Block compression — BC7 for color, BC4 for a distance page — is the next step:
-  a quarter of the bytes on disk and on the device for color, half for a distance page, which a large
-  atlas needs (a 4096×3140 page and its levels are some 65 MB). It goes here, after the levels are made, since a compressed level cannot be filtered.
+- **Color is compressed to BC7 after its levels are made** (`bc7.zig`), unless its metadata says
+  `compression: none` — each level from the one made at full precision, since a compressed level
+  cannot be filtered. A quarter of the bytes: a 4096×3140 atlas page and its levels are 16 MB, not
+  64. **bc7enc** (`bc7enc_rdo`, MIT or public domain, a plain source package pinned by commit) does it,
+  compiled with `bc7_shim.cpp` into a library of its own (`bc7`), as stb is; the shim hands Zig a
+  block in and sixteen bytes out, and decodes one for the tests.
+  - **At its uber level 1**, perceptual weights for sRGB art and even ones for linear: on a large
+    atlas within a tenth of a decibel of its slowest level, in half the time — a second for that page.
+    Not a level the registry chooses: nothing has needed another.
+  - **Every block row of every level is a job**, taken by as many threads as the machine has, each
+    block's bytes the same whichever thread encodes it, so a bake is deterministic.
+  - **A partial block repeats its last row and column**, which keeps the edge's colors in the block's
+    endpoints; what lies past the level's edge is never sampled.
+  - **A font's page stays a byte a texel**: BC4 would halve it, but its three-bit steps move a
+    distance's edge, which is what keeps text sharp, for a page of half a megabyte. **A mesh's pages
+    are always BC7**, a model's images having no metadata of their own.
 
 ## Sounds
 

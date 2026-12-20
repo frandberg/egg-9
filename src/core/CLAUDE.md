@@ -116,8 +116,7 @@ Key pieces:
     is on the recorder for the slot reason above; the read is on `Context` and stalls the device: there is
     no ticket per copy to wait on, and a readback is a screenshot or a test. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`
     usage), and `OffscreenTarget.computeReadbackSize` says which formats it supports — color formats with a
-    whole number of bytes per texel (`Format.Color.texelSize`, the one table of texel sizes, which the
-    backend's uploads read too) — checked at target creation, so an unsupported format fails when the
+    whole number of bytes per texel (`Format.Color.texelSize`, the one table of texel sizes) — checked at target creation, so an unsupported format fails when the
     target is made rather than at the first screenshot. Exists for screenshots and for
     `zig build test-golden`.
     - **What a frame presents is copied the same way** (`CommandBuffer.copySurfaceToBuffer`): the
@@ -133,6 +132,14 @@ Key pieces:
     `countLevels` are the one statement of a chain's sizes. One write rather than one per level, so an
     image is transitioned whole and the backend keeps one usage per image, not per level. A chain is
     written whole: its smaller levels have no region of their own to aim at.
+    - **A level is laid out in rows of the format's texel blocks** (`Format.Color.texelBlock`,
+      `Level.rows`): a texel uncompressed, 4×4 in a BC format, a level's edge rounded up to whole
+      blocks — what a baked BC7 texture's levels already are (`asset.TextureImage`). One layout for
+      both rather than a second path for compressed textures, so a caller copies rows the same way
+      whatever the format. A region is whole blocks short of the texture's edge: part of a block
+      would leave the rest of its texels to guess. A format whose blocks the list does not know —
+      ASTC, ETC — is refused (`error.TextureUploadFormatUnsupported`), so supporting one is a line in
+      that list, not a guess at its layout.
     - **`UploadDesc` is a union, `region` or `chain`**, so a chain with a row pitch, or one covering
       less than its texture, cannot be asked for — not a struct of a size, a pitch and a level count,
       whose bad combinations the backend would have to refuse by name. The levels are a

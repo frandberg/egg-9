@@ -201,7 +201,8 @@ test "manifest round-trips through json byte-for-byte" {
         \\        "color_space": "linear",
         \\        "pixels_per_unit": 100,
         \\        "filter": "linear",
-        \\        "mipmaps": true
+        \\        "mipmaps": true,
+        \\        "compression": "bc7"
         \\      }
         \\    }
         \\  }

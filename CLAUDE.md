@@ -57,7 +57,9 @@ At the root:
     the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
     frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
     curve, an eight-bit image's bytes copied, a progressive JPEG with subsampled color and a part block
-    decoded to its pixels; the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
+    decoded to its pixels, color compressed to BC7 after its levels — each level its own texels where
+    the format puts it, partial blocks included, a gradient close to its texels, the same bytes twice
+    — and a BC7 texture's levels whole blocks; the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
     gives inside the font where its record says; the baker's WAV reader — each encoding, plain and
@@ -119,7 +121,8 @@ At the root:
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each
     covering all of it, a write's range and the writes open on a buffer or texture, a texture
-    write's levels each at a multiple of its texel and its copy's, a pass refusing mixed samples and a
+    write's levels each at a multiple of its texel and its copy's — a BC format's in rows of whole
+    blocks, a level's edge rounded up, and a region of part of a block refused — a pass refusing mixed samples and a
     target both sampled and drawn or resolved into, and a frame slot's readings a finished frame's —
     none while it runs or once it was canceled — the newest read, a slot's or the one kept;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, a ray
@@ -244,7 +247,7 @@ At the root:
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every
-    level deep; a hand-made atlas installed with its page and its normal map baked, as deep as its
+    level deep, uncompressed to its texels or compressed to BC7; a hand-made atlas installed with its page and its normal map baked, as deep as its
     padding allows; two hand-made models baked — a `.gltf` quad whose buffer and images
     sit beside it, its pages baked in their roles' color spaces and its tangents MikkTSpace's, and a
     `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
@@ -344,7 +347,8 @@ At the root:
   name it and not for a canceled one, a full table waiting for what was destroyed, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the device's limits —
   its sampler table, anisotropy and constants — texture uploads (a mip chain in one write, staging
-  offsets aligned, a chain the texture cannot hold refused, a second write refused), the
+  offsets aligned, a BC7 chain in rows of blocks and a region of part of a block refused, a chain
+  the texture cannot hold refused, a second write refused), the
   frame-scoped-write rejections, a surface on a layer no window shows read back as its frame presents
   it — in its own order, sRGB-encoded, every pixel — and each refusal by name, offscreen frames headless with every slot reused, a canceled frame
   and a refused render pass leaving their targets as the last submitted frame left them, a depth target written by a pass with no color and sampled by the next at frame depths 1
@@ -426,7 +430,7 @@ At the root:
   on the CPU, and what was drawn, clustered — the clusters' triangles as the GPU counted them — and culled. Refuses a debug build.
 - `zig build test-golden` — on the Metal backend, against a set of references: one fixed scene
   through `Renderer2D` → readback, compared against `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
-  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; quads clipped to rectangles of the output, one the output cuts, one wholly off it, and an unclipped quad after them; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, each case as two triangles too, and bloom's spread; a texture drawn as two triangles matching it drawn as a quad pixel for pixel, nearest and linear, a mesh bent by moving its center vertex sampling the texels it took along, a triangle sorted and blended between two quads by depth, and one covering the view with every corner off it drawn beside culled ones; a quad and a background layer at half size sampling
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a hand-made BC7 texture drawn as its blocks say, its last row of blocks past its edge included; quads clipped to rectangles of the output, one the output cuts, one wholly off it, and an unclipped quad after them; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, each case as two triangles too, and bloom's spread; a texture drawn as two triangles matching it drawn as a quad pixel for pixel, nearest and linear, a mesh bent by moving its center vertex sampling the texels it took along, a triangle sorted and blended between two quads by depth, and one covering the view with every corner off it drawn beside culled ones; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's filter, nearest and linear, and an output of another format, a
@@ -1288,7 +1292,8 @@ live`).
   manager behind it — counted loads, started and then waited for or polled, their work run through
   the program's `std.Io` and finished on the manager's thread, a failed load's error kept until its
   last unload, residency per resource, every image a texture baked at build time with its mip chain,
-  uploaded as it is read, every sound made in the program's mixer on the manager's thread. A
+  color compressed to BC7 unless its metadata says not, uploaded as it is read, every sound made in
+  the program's mixer on the manager's thread. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and

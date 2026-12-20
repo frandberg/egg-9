@@ -39,10 +39,13 @@ pub const UploadDesc = union(enum) {
     };
 };
 
-/// Where one level's texels go in a write, row by row.
+/// Where one level's texels go in a write, row by row: a row is a row of the format's texel blocks
+/// (`Format.Color.texelBlock`) — a row of texels uncompressed, four rows of texels in a BC format.
 pub const Level = struct {
     bytes: []u8,
     bytes_per_row: usize,
+    /// The rows `bytes` holds: the level's height in blocks, rounded up.
+    rows: u32,
     size: math.Size2Du,
 };
 

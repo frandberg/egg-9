@@ -306,6 +306,7 @@ test "the generated flags cover every kind and every metadata field" {
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--color-space ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--pixels-per-unit ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--filter ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--compression ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--max-simplified-levels ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--clusters ") != null);
 }
@@ -318,6 +319,7 @@ test "a defaulted field left out keeps its default" {
         .@"pixels-per-unit" = @as(?[]const u8, null),
         .filter = @as(?[]const u8, null),
         .mipmaps = @as(?[]const u8, null),
+        .compression = @as(?[]const u8, null),
         .@"bake-size" = @as(?[]const u8, null),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
@@ -340,6 +342,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .@"pixels-per-unit" = @as(?[]const u8, null),
         .filter = @as(?[]const u8, null),
         .mipmaps = @as(?[]const u8, null),
+        .compression = @as(?[]const u8, null),
         .@"bake-size" = @as(?[]const u8, null),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
@@ -366,6 +369,7 @@ test "a number flag is parsed as a float" {
         .@"pixels-per-unit" = @as(?[]const u8, "12.5"),
         .filter = @as(?[]const u8, null),
         .mipmaps = @as(?[]const u8, null),
+        .compression = @as(?[]const u8, null),
         .@"bake-size" = @as(?[]const u8, null),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
@@ -387,6 +391,7 @@ test "a font's integer and enum flags are converted, and the rest keep their def
         .@"pixels-per-unit" = @as(?[]const u8, null),
         .filter = @as(?[]const u8, null),
         .mipmaps = @as(?[]const u8, null),
+        .compression = @as(?[]const u8, null),
         .@"bake-size" = @as(?[]const u8, "64"),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, "latin1"),
@@ -410,6 +415,7 @@ test "an optional flag takes its child's value, or none to leave it unset" {
         @"pixels-per-unit": ?[]const u8 = null,
         filter: ?[]const u8 = null,
         mipmaps: ?[]const u8 = null,
+        compression: ?[]const u8 = null,
         @"bake-size": ?[]const u8 = null,
         @"distance-range": ?[]const u8 = null,
         charset: ?[]const u8 = null,

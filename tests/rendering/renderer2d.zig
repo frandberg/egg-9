@@ -96,6 +96,67 @@ test "each quad is filtered as it asks, nearest and linear in one frame" {
     });
 }
 
+test "a BC7 texture is drawn as its blocks say, the last row of blocks past its edge included" {
+    // An 8x5 BC7 texture: two blocks across and two down, the second row of blocks holding one row of
+    // texels and three past the edge. Each block is mode 6 with both endpoints one color and every
+    // index 0 (`solidBc7Block`), so every texel of it is exactly that color: red, green, blue, white,
+    // each channel odd so the shared p-bit of 1 writes it whole.
+    //
+    // Drawn nearest on a 32x15 quad: a texel is 4 pixels wide and 3 tall, block column 0 pixels 0..15
+    // and column 1 16..31, texel row 4 — the partial block row — pixel rows 12..14. A copy that lays a
+    // level out by texels, or drops the last row of blocks, puts the wrong colors or none there.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const red = [4]u8{ 255, 1, 1, 255 };
+    const green = [4]u8{ 1, 255, 1, 255 };
+    const blue = [4]u8{ 1, 1, 255, 255 };
+    const blocks = [2][2][16]u8{ .{ solidBc7Block(red), solidBc7Block(green) }, .{ solidBc7Block(blue), solidBc7Block(Fixtures.white) } };
+    const texture = try gpu.createTexture(.{ .size = .{ .width = 8, .height = 5 }, .format = .bc7_srgb_block });
+    defer gpu.destroyTexture(texture);
+    const write = try gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 1 } });
+    errdefer gpu.cancelTextureWrite(write);
+    const level = write.levels.constSlice()[0];
+    try std.testing.expectEqual(@as(u32, 2), level.rows);
+    for (blocks, 0..) |row, y| @memcpy(level.bytes[y * level.bytes_per_row ..][0..32], std.mem.asBytes(&row));
+    try gpu.endTextureWrite(write);
+    try Fixtures.waitForUploads(gpu);
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    try renderer.draw(.{ .transform = .{ .position = .{ .x = 0, .y = 0.5, .z = 0.5 }, .scale = .{ .x = 32, .y = 15 }, .rotation = 0 }, .texture = texture, .filter = .nearest });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 7, .row = 5, .rgba = red, .what = "first block" },
+        .{ .column = 24, .row = 5, .rgba = green, .what = "second block across" },
+        .{ .column = 7, .row = 13, .rgba = blue, .what = "first block of the row past the edge" },
+        .{ .column = 24, .row = 13, .rgba = Fixtures.white, .what = "last block" },
+    });
+}
+
+/// A BC7 block of one color: mode 6 — the mode's bit, then each channel's two 7-bit endpoints, then
+/// the two p-bits, then the indices, least significant bit first — both endpoints `rgba` and every
+/// index 0. Endpoint 0 is a channel's top seven bits and the p-bit its last, so each channel must be
+/// odd, with the p-bit 1.
+fn solidBc7Block(rgba: [4]u8) [16]u8 {
+    var bits: u128 = 1 << 6;
+    var at: u7 = 7;
+    for (rgba) |channel| {
+        std.debug.assert(channel % 2 == 1);
+        bits |= @as(u128, channel >> 1) << at;
+        bits |= @as(u128, channel >> 1) << (at + 7);
+        at += 14;
+    }
+    bits |= @as(u128, 0b11) << 63;
+    var block: [16]u8 = undefined;
+    std.mem.writeInt(u128, &block, bits, .little);
+    return block;
+}
+
 test "each background layer is filtered as it asks" {
     // The same 2x1 texture as two background bands, one tile 16x8 each, at x 0 of the world: the
     // nearest layer from world y 0 to 8 (rows 0..7), the linear one from -8 to 0 (rows 8..15). The

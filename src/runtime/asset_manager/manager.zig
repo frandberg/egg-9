@@ -233,7 +233,7 @@ pub fn Manager(comptime config: Config) type {
             metadata: union(enum) {
                 none,
                 texture: asset.texture.MetaData,
-                atlas: struct { color_space: asset.texture.ColorSpace, normal_map: ?[]u8 },
+                atlas: struct { color_space: asset.texture.ColorSpace, compression: asset.texture.Compression, normal_map: ?[]u8 },
                 shader: [:0]u8,
             },
 
@@ -521,6 +521,7 @@ pub fn Manager(comptime config: Config) type {
                 .texture => |metadata| .{ .texture = metadata },
                 .atlas => |metadata| .{ .atlas = .{
                     .color_space = metadata.color_space,
+                    .compression = metadata.compression,
                     .normal_map = if (metadata.normal_map) |normal_map| try self.allocator.dupe(u8, normal_map) else null,
                 } },
                 .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
@@ -540,7 +541,7 @@ pub fn Manager(comptime config: Config) type {
         fn prepare(allocator: std.mem.Allocator, io: std.Io, job: *const Job) LoadError!Prepared {
             return switch (job.handle) {
                 .texture => if (comptime config.hasGpu()) .{
-                    .texture = try prepareImage(allocator, io, job.path, colorFormat(job.metadata.texture.color_space)),
+                    .texture = try prepareImage(allocator, io, job.path, asset.TextureImage.chooseColorFormat(job.metadata.texture.color_space, job.metadata.texture.compression)),
                 } else error.AssetNeedsGpu,
                 .atlas => if (comptime config.hasGpu()) try prepareAtlas(allocator, io, job) else error.AssetNeedsGpu,
                 .font => if (comptime config.hasGpu()) try prepareFont(allocator, io, job) else error.AssetNeedsGpu,
@@ -653,9 +654,9 @@ pub fn Manager(comptime config: Config) type {
         /// pages and mesh pages — a page is an ordinary texture, it just belongs to the atlas, the font
         /// or the mesh rather than to an asset of its own.
         ///
-        /// `expected` is the format the asset's metadata says the texture is in — its color space, or
-        /// `r8_unorm` for a font's distance page — or null where the texture says it alone (a mesh's
-        /// page, baked in its role's color space). An artifact in another format was baked from other
+        /// `expected` is the format the asset's metadata says the texture is in — its color space and
+        /// compression, or `r8_unorm` for a font's distance page — or null where the texture says it
+        /// alone (a mesh's page, baked in its role's color space). An artifact in another format was baked from other
         /// metadata, and is refused rather than drawn in the wrong encoding.
         fn prepareImage(allocator: std.mem.Allocator, io: std.Io, path: []const u8, expected: ?asset.TextureImage.Format) !PreparedImage {
             const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.TextureImage.max_bytes));
@@ -671,14 +672,6 @@ pub fn Manager(comptime config: Config) type {
             return .{ .bytes = bytes, .image = image };
         }
 
-        /// The format a color texture of `color_space` is baked in.
-        fn colorFormat(color_space: asset.texture.ColorSpace) asset.TextureImage.Format {
-            return switch (color_space) {
-                .srgb => .rgba8_srgb,
-                .linear => .rgba8_unorm,
-            };
-        }
-
         /// Create the texture an image becomes and stage the upload of every level in one write.
         fn uploadImage(self: *Self, prepared: *const PreparedImage) !LoadedTexture {
             if (comptime !config.hasGpu()) {
@@ -692,6 +685,8 @@ pub fn Manager(comptime config: Config) type {
                     .rgba8_srgb => .r8g8b8a8_srgb,
                     .rgba8_unorm => .r8g8b8a8_unorm,
                     .r8_unorm => .r8_unorm,
+                    .bc7_srgb => .bc7_srgb_block,
+                    .bc7_unorm => .bc7_unorm_block,
                 },
                 .mip_levels = image.levels,
             });
@@ -743,7 +738,7 @@ pub fn Manager(comptime config: Config) type {
             const page_path = try asset.makeAtlasPagePath(allocator, job.path, layout.meta.image);
             defer allocator.free(page_path);
 
-            var page = try prepareImage(allocator, io, page_path, colorFormat(metadata.color_space));
+            var page = try prepareImage(allocator, io, page_path, asset.TextureImage.chooseColorFormat(metadata.color_space, metadata.compression));
             errdefer page.deinit(allocator);
 
             // The normal map is data, not color: linear whatever the page's color space says, or a
@@ -752,7 +747,7 @@ pub fn Manager(comptime config: Config) type {
             const normal_page: ?PreparedImage = if (metadata.normal_map) |normal_map| made: {
                 const normal_path = try asset.makeAtlasPagePath(allocator, job.path, normal_map);
                 defer allocator.free(normal_path);
-                var normals = try prepareImage(allocator, io, normal_path, .rgba8_unorm);
+                var normals = try prepareImage(allocator, io, normal_path, asset.TextureImage.chooseColorFormat(.linear, metadata.compression));
                 const normal_size = normals.image.size;
                 const page_size = page.image.size;
                 if (normal_size.w != page_size.w or normal_size.h != page_size.h) {
@@ -1003,8 +998,9 @@ pub fn Manager(comptime config: Config) type {
             try self.gpu.waitForUploads(self.gpu.pendingUploadTicket());
         }
 
-        /// Every level of `image` in one write, each copied row by row using the pitch the backend
-        /// handed back. A flat `@memcpy` only works while the staging pitch happens to be tight.
+        /// Every level of `image` in one write, each copied a row of blocks at a time using the pitch
+        /// the backend handed back. A flat `@memcpy` only works while the staging pitch happens to be
+        /// tight.
         fn uploadLevels(self: *Self, gpu_texture: Gpu.Texture.Handle, image: asset.TextureImage) !void {
             const desc: Gpu.Texture.UploadDesc = .{ .chain = .{ .levels = image.levels } };
             const write = self.gpu.beginTextureWrite(gpu_texture, desc) catch |err| switch (err) {
@@ -1018,8 +1014,9 @@ pub fn Manager(comptime config: Config) type {
 
             for (write.levels.constSlice(), 0..) |level, index| {
                 const source = image.level(@intCast(index));
-                const source_pitch: usize = @as(usize, level.size.width) * image.format.bytesPerTexel();
-                for (0..level.size.height) |row| {
+                const block = image.format.block();
+                const source_pitch: usize = @as(usize, std.math.divCeil(u32, level.size.width, block.width) catch unreachable) * block.bytes;
+                for (0..level.rows) |row| {
                     @memcpy(level.bytes[row * level.bytes_per_row ..][0..source_pitch], source[row * source_pitch ..][0..source_pitch]);
                 }
             }

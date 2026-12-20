@@ -247,9 +247,8 @@ Per area, as a game needs them:
   `World3D` are two types today (a system that only reads a placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
   are reloaded (`Assets.revision`), which a world does not support yet.
-- **Textures**: block compression at build time — BC7 for color, BC4 for a distance page — a
-  quarter of a color texture's bytes on disk and on the device; the next step before a game with
-  large atlases ships.
+- **Textures**: BC4 for a font's distance page, should a page grow large enough to want half its
+  bytes; a compressed format for a platform without BC7, chosen by the build for its target.
 - **Loading**: streaming a large world's regions around the camera, by the app or the world, on
   `SceneLoad` and counted loads; assets kept past their last owner, under a memory budget, once a game
   switching back and forth between levels shows it reloads too much (until then an asset is freed at

@@ -37,7 +37,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `CollisionMeshHandle`/`SoundHandle`/`RigHandle`/`RigClipHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
   (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: color space, pixels per
-  unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
+  unit, filter, mipmaps and compression; `font.zig`: bake size, distance range and charset; `scene.zig`: its
   collections file, if it has one; `mesh.zig`: how many simpler levels and whether clusters;
   `Tilemap.zig`, `prefab.zig`, `collision_mesh.zig`, `sound.zig`, `Rig.zig` and `RigClip.zig`: nothing) — plain data only; the compiler and the baker are external,
   invoked by the build.
@@ -47,9 +47,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - **A metadata field has a reader.** `color_space` has one: the baker writes `rgba8_srgb` versus
   `_unorm` from it, the asset manager checks the texture against it, and it is the field the sRGB trap
   in `src/runtime/CLAUDE.md` is about.
-  `shader.stage` has the build. A field nothing reads — a texture's intended usage, say — does not go
-  in until something consumes it (compression is the likely first); adding one then is a field plus
-  a generated flag, so leaving it out costs no capability.
+  `shader.stage` has the build, and `compression` the baker and the loader alike. A field nothing reads
+  — a texture's intended usage, say — does not go in until something consumes it; adding one then is a
+  field plus a generated flag, so leaving it out costs no capability.
 - **Empty metadata rather than speculative**, for scenes, prefabs, tilemaps, rigs, rig clips, collision meshes and sounds alike, because the two
   directions are not symmetric: adding a field later costs nothing, removing one breaks every
   registry that carries it (`Registry.parse`, below). `{"scene": {}}` is what an entry looks like,
@@ -67,13 +67,21 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   can zoom out from wants mipmaps, an image only ever shown at its own size does not, and which it is
   is the art's. The levels are baked into the texture (below); an atlas page gets only as many as its
   padding allows.
+- **And whether they are block-compressed: `compression`** (`bc7`, the default, or `none`): BC7 is a
+  quarter of the bytes on disk and on the device and close to the art, but lossy — a texel may move a
+  few steps, an edge's alpha more — so art that must stay exact, pixel art drawn `nearest` or a lookup
+  table, says `none`. The art's again, for the reason `filter` is. An atlas's normal map follows its
+  page. Not for a font's page, which stays a byte a texel (`src/tools/asset_baker/CLAUDE.md`), nor a
+  mesh's pages, a model's images, which are always BC7: a model's registry entry has nothing to say of
+  each image.
 
 ## Baked textures
 
 - **Every image the runtime loads is a baked texture** (`format/TextureImage.zig`, `egg9.texture`): a
   texture asset, an atlas's page and normal map, a font's page, a mesh's pages. Its texels ready to
-  upload — every mip level, largest first, rows top first, tightly packed — behind a header of eight
-  magic bytes and six little-endian `u32`s: version, format, width, height, levels, and a zero. The
+  upload — every mip level, largest first, rows of texel blocks top first, tightly packed — behind a
+  header of eight magic bytes and six little-endian `u32`s: version, format, width, height, levels,
+  and a zero. The
   baker writes it (`src/tools/asset_baker/CLAUDE.md`); the loader reads it in place and copies the
   levels into one upload.
   - **Binary, not JSON with a buffer beside it**: one file of texels, nothing in it a person edits, and
@@ -83,15 +91,19 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`parse` checks everything a reader relies on**: a known format, a size of at most `max_side` on
     a side, no more levels than the chain has, and the length exactly what they make
     (`TextureImageLengthMismatch`) — so `level` slices the bytes with no check of its own.
-  - **The format is the color space's, written in the file**: `rgba8_srgb` or `rgba8_unorm` for color,
-    `r8_unorm` for a distance field. The loader checks it against the asset's metadata rather than
-    trusting either alone (`src/runtime/CLAUDE.md`).
+  - **The format is the color space's and the compression's, written in the file**: `rgba8_srgb` or
+    `rgba8_unorm` for color, `bc7_srgb` or `bc7_unorm` for it compressed, `r8_unorm` for a distance
+    field. `chooseColorFormat` is the one answer to which a color texture's metadata asks for, the
+    baker's and the loader's alike; the loader checks the file against it rather than trusting either
+    alone (`src/runtime/CLAUDE.md`).
+  - **A level is rows of its format's blocks** (`Format.block`): a texel uncompressed, 4×4 texels in
+    sixteen bytes for BC7, a level's edge rounded up to whole blocks — what the GPU interface uploads
+    as it is (`src/core/CLAUDE.md`).
   - **The mip chain is the one definition** (`computeLevelSize`, `countLevels`, `countBytes`): each
     level half the last, rounded down, no side under one. `Gpu.Texture`'s chain arithmetic forwards
     here, so what the baker lays out and what the device allocates agree.
-  - **Uncompressed for now.** A block-compressed format (BC7 on desktop) is a new `Format` and a
-    version: a quarter of the bytes on disk and on the device, which is where the next step for
-    textures lies.
+  - **BC7, not ASTC or ETC**: what every desktop GPU samples and Metal on Apple silicon does too. A
+    platform that lacks it is a `Format` of its own, chosen by the build for its target.
 
 ## Baked sounds
 

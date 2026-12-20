@@ -14,6 +14,14 @@ pub const Filter = enum {
     nearest,
 };
 
+/// How a color image is stored on disk and on the device: `bc7` compresses each 4×4 block of texels
+/// into 16 bytes, a quarter of them, decoded by the GPU as it samples — close to the art, not exactly
+/// it; `none` keeps every texel as it is, for art that must stay exact.
+pub const Compression = enum {
+    bc7,
+    none,
+};
+
 /// What a texture's metadata is refused with.
 pub const ValidateError = error{PixelsPerUnitInvalid};
 
@@ -39,11 +47,11 @@ pub const MetaData = struct {
     /// filter: off for an image only ever shown at its own size. On by default, since anything a camera
     /// can zoom out from wants them.
     mipmaps: bool = true,
+    /// How it is stored: BC7 by default, a quarter of the bytes on disk and on the device; `none` for
+    /// art whose every texel must be exactly as painted — pixel art drawn `nearest` may want it.
+    compression: Compression = .bc7,
 
     pub fn validate(self: MetaData) ValidateError!void {
         try validatePixelsPerUnit(self.pixels_per_unit);
     }
-
-    // Compression is not supported: it is a format change *and* a pipeline change, so no field
-    // declares it until something consumes it.
 };

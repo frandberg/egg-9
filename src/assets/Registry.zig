@@ -156,7 +156,8 @@ const test_registry_json =
     \\        "color_space": "linear",
     \\        "pixels_per_unit": 100,
     \\        "filter": "linear",
-    \\        "mipmaps": true
+    \\        "mipmaps": true,
+    \\        "compression": "bc7"
     \\      }
     \\    }
     \\  },
@@ -255,7 +256,8 @@ test "an atlas's normal map is written when set and left out when not, and reads
         \\        "color_space": "srgb",
         \\        "pixels_per_unit": 16,
         \\        "filter": "nearest",
-        \\        "mipmaps": true
+        \\        "mipmaps": true,
+        \\        "compression": "bc7"
         \\      }
         \\    }
         \\  },
@@ -269,6 +271,7 @@ test "an atlas's normal map is written when set and left out when not, and reads
         \\        "pixels_per_unit": 16,
         \\        "filter": "nearest",
         \\        "mipmaps": true,
+        \\        "compression": "bc7",
         \\        "normal_map": "bumpy_n.png"
         \\      }
         \\    }

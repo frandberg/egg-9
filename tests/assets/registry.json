@@ -8,7 +8,8 @@
         "color_space": "srgb",
         "pixels_per_unit": 100,
         "filter": "linear",
-        "mipmaps": true
+        "mipmaps": true,
+        "compression": "none"
       }
     }
   },
@@ -43,7 +44,8 @@
         "color_space": "srgb",
         "pixels_per_unit": 100,
         "filter": "linear",
-        "mipmaps": true
+        "mipmaps": true,
+        "compression": "bc7"
       }
     }
   },
@@ -69,6 +71,7 @@
         "pixels_per_unit": 8,
         "filter": "nearest",
         "mipmaps": true,
+        "compression": "none",
         "normal_map": "bumps_n.png"
       }
     }

@@ -420,7 +420,7 @@ test "a texture that cannot be loaded is asked for again only once the assets re
         fn loadTexture(ctx: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {
             const self: *@This() = @ptrCast(@alignCast(ctx));
             self.loads += 1;
-            return error.Unsupported;
+            return error.TextureImageUnrecognized;
         }
         fn revision(ctx: *anyopaque) u64 {
             const self: *@This() = @ptrCast(@alignCast(ctx));
@@ -437,14 +437,14 @@ test "a texture that cannot be loaded is asked for again only once the assets re
     var browser: AssetBrowser = .{};
     const photo: engine.asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
 
-    for (0..3) |_| try std.testing.expectError(error.Unsupported, browser.loadTexture(&owned, photo));
+    for (0..3) |_| try std.testing.expectError(error.TextureImageUnrecognized, browser.loadTexture(&owned, photo));
     try std.testing.expectEqual(@as(u32, 1), undecodable.loads);
     // Another texture is another question.
-    try std.testing.expectError(error.Unsupported, browser.loadTexture(&owned, .fromInt(0x00000000_0000_4000_8000_0000000000b2)));
+    try std.testing.expectError(error.TextureImageUnrecognized, browser.loadTexture(&owned, .fromInt(0x00000000_0000_4000_8000_0000000000b2)));
     try std.testing.expectEqual(@as(u32, 2), undecodable.loads);
     // A reload may have built it.
     undecodable.reloads += 1;
-    try std.testing.expectError(error.Unsupported, browser.loadTexture(&owned, .fromInt(0x00000000_0000_4000_8000_0000000000b2)));
+    try std.testing.expectError(error.TextureImageUnrecognized, browser.loadTexture(&owned, .fromInt(0x00000000_0000_4000_8000_0000000000b2)));
     try std.testing.expectEqual(@as(u32, 3), undecodable.loads);
 }
 

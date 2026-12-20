@@ -63,13 +63,20 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 shaders += 1;
             },
             .texture => {
-                // Level 0 the texels of the source of its own name: the fixtures' two textures differ,
-                // so one baked in the other's place fails too.
+                const metadata = entry.metadata.texture;
+                // In the format its metadata says, every level deep, and — uncompressed — level 0 the
+                // texels of the source of its own name: the fixtures' two textures differ, so one baked
+                // in the other's place fails too. A compressed one is its source's size; that its
+                // blocks hold the texels is the baker's test.
                 const source_name = std.fs.path.stem(entry.artifact_path);
+                const source_path = try std.fs.path.join(arena, &.{ fixtures.source_root, "textures", source_name });
                 const image = try asset.TextureImage.parse(bytes);
-                try std.testing.expectEqual(asset.TextureImage.Format.rgba8_srgb, image.format);
+                try std.testing.expectEqual(asset.TextureImage.chooseColorFormat(metadata.color_space, metadata.compression), image.format);
                 try std.testing.expectEqual(asset.TextureImage.countLevels(image.size), image.levels);
-                try expectSourceTexels(arena, try std.fs.path.join(arena, &.{ fixtures.source_root, "textures", source_name }), image);
+                switch (metadata.compression) {
+                    .none => try expectSourceTexels(arena, source_path, image),
+                    .bc7 => try expectSourceSize(arena, source_path, image),
+                }
                 textures += 1;
             },
             .font => {
@@ -236,12 +243,13 @@ fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     try std.testing.expectEqual(@as(u32, 4), layout.vertex_count);
     try std.testing.expectEqual(@as(usize, 2), layout.textures.len);
     const sources = [_][]const u8{ "quad_color.png", "quad normal.png" };
-    const formats = [_]asset.TextureImage.Format{ .rgba8_srgb, .rgba8_unorm };
+    // BC7 always, in the color space of the page's role.
+    const formats = [_]asset.TextureImage.Format{ .bc7_srgb, .bc7_unorm };
     for (layout.textures, sources, formats) |texture, source_name, format| {
         const page = try std.Io.Dir.cwd().readFileAlloc(io, try asset.makePagePath(arena, layout_path, texture.page), arena, .limited(1 << 20));
         const image = try asset.TextureImage.parse(page);
         try std.testing.expectEqual(format, image.format);
-        try expectSourceTexels(arena, try std.fs.path.join(arena, &.{ fixtures.source_root, "meshes", source_name }), image);
+        try expectSourceSize(arena, try std.fs.path.join(arena, &.{ fixtures.source_root, "meshes", source_name }), image);
     }
     for (vertices) |vertex| {
         const green = Math.cross(vertex.normal, vertex.tangent[0..3].*) * @as(@Vector(3, f32), @splat(vertex.tangent[3]));
@@ -259,6 +267,14 @@ fn expectSourceTexels(arena: std.mem.Allocator, source_path: []const u8, image: 
     try std.testing.expectEqualSlices(u8, source.rawBytes(), image.level(0));
 }
 
+/// `image` is the size of the image at `source_path`.
+fn expectSourceSize(arena: std.mem.Allocator, source_path: []const u8, image: asset.TextureImage) !void {
+    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+    var source = try zigimg.Image.fromFilePath(arena, std.testing.io, source_path, &read_buffer);
+    defer source.deinit(arena);
+    try std.testing.expectEqual(asset.TextureImage.Size{ .w = @intCast(source.width), .h = @intCast(source.height) }, image.size);
+}
+
 /// The hand-made `bumps` atlas: its layout, and beside it the page and the normal map its registry
 /// entry names, each baked at the size the layout says and as many levels deep as its padding allows
 /// — the page in the atlas's color space, the normal map linear, its tilted frame's texel the normal
@@ -267,10 +283,9 @@ fn expectAtlasPages(arena: std.mem.Allocator, layout_path: []const u8, bytes: []
     const layout = try asset.AtlasLayout.parse(arena, bytes);
     try std.testing.expectEqual(@as(usize, 2), layout.frames.len);
     const normal_map = metadata.normal_map orelse return error.TestExpectedNormalMap;
-    const page_format: asset.TextureImage.Format = switch (metadata.color_space) {
-        .srgb => .rgba8_srgb,
-        .linear => .rgba8_unorm,
-    };
+    // Uncompressed, so the normal map's texel can be read back exactly.
+    try std.testing.expectEqual(asset.texture.Compression.none, metadata.compression);
+    const page_format = asset.TextureImage.chooseColorFormat(metadata.color_space, metadata.compression);
     for ([_][]const u8{ layout.meta.image, normal_map }, [_]asset.TextureImage.Format{ page_format, .rgba8_unorm }) |name, format| {
         const page_path = try asset.makeAtlasPagePath(arena, layout_path, name);
         const page_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, page_path, arena, .limited(1 << 20));

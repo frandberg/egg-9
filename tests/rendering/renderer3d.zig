@@ -1526,7 +1526,7 @@ const Stage = struct {
         try self.writeTexture(page, made, asset.TextureImage.countLevels(.{ .w = page_size.width, .h = page_size.height }));
         self.count += 1;
         const handle: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, self.count));
-        try self.manifest.entries.put(arena, .{ .texture = handle }, .{ .artifact_path = page, .metadata = .{ .texture = .{ .color_space = made.color_space, .filter = made.filter } } });
+        try self.manifest.entries.put(arena, .{ .texture = handle }, .{ .artifact_path = page, .metadata = .{ .texture = .{ .color_space = made.color_space, .filter = made.filter, .compression = .none } } });
         return handle;
     }
 

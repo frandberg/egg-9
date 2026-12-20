@@ -47,9 +47,9 @@ pub fn makeLevels(chain: []u8, size: TextureImage.Size, texels: Texels, levels: 
     var parent_at: usize = 0;
     var parent_size = size;
     for (1..levels) |index| {
-        const parent_len = @as(usize, parent_size.w) * parent_size.h * format.bytesPerTexel();
+        const parent_len = @as(usize, parent_size.w) * parent_size.h * format.block().bytes;
         const child_size = TextureImage.computeLevelSize(size, @intCast(index));
-        const child_len = @as(usize, child_size.w) * child_size.h * format.bytesPerTexel();
+        const child_len = @as(usize, child_size.w) * child_size.h * format.block().bytes;
         const parent = chain[parent_at..][0..parent_len];
         const child = chain[parent_at + parent_len ..][0..child_len];
         switch (texels) {

@@ -517,8 +517,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             var written: Gpu.Texture.WriteDesc = .{ .handle = write_handle, .levels = .{} };
             for (transfer_write.layout.levels.constSlice()) |level| {
                 written.levels.append(.{
-                    .bytes = transfer_write.staging.bytes[level.offset..][0 .. level.row_pitch * level.size.height],
+                    .bytes = transfer_write.staging.bytes[level.offset..][0 .. level.row_pitch * level.rows],
                     .bytes_per_row = level.row_pitch,
+                    .rows = level.rows,
                     .size = level.size,
                 }) catch unreachable;
             }
