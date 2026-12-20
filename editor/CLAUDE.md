@@ -185,7 +185,7 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   runs `zig build new-project` at egg-9's root, which is no project. A platform that will not say
   where the editor is is logged, and each build is then refused in the status line. `egg9` hands the
   build what the editor's are owed:
-  - **The editor's build tools** (`project/tools.zig`): the five installed beside it, passed as
+  - **The editor's build tools** (`project/tools.zig`): the seven installed beside it, passed as
     `-D<tool>=<path>` before what it is given, since what follows a `--` is a step's own
     (`asset-reg -- …`). A project's build compiles no tools of its own, so a new project's first build
     is the game's own compile, seconds.

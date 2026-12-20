@@ -202,6 +202,8 @@ const tool_options = [_][]const u8{
     asset_pipeline.artifact_names.asset_registry,
     asset_pipeline.artifact_names.asset_baker,
     asset_pipeline.artifact_names.fingerprint,
+    asset_pipeline.artifact_names.darwin_extractor,
+    asset_pipeline.artifact_names.darwin_generator,
 };
 
 fn engineModule(engine_builder: *std.Build, module_name: []const u8) *std.Build.Module {

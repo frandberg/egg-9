@@ -28,6 +28,9 @@ pub const artifact_names = struct {
     pub const asset_registry = "asset_registry";
     pub const asset_baker = "asset_baker";
     pub const fingerprint = "fingerprint";
+    /// darwin-zig's two tools, which generate the bindings the platform's modules are built on.
+    pub const darwin_extractor = "apple-api";
+    pub const darwin_generator = "darwin-zig-generator";
 };
 
 /// The generated manifest's filename, forwarded from `format/` so `install.zig` needs only this

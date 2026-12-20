@@ -135,19 +135,34 @@ pub const Tools = struct {
     asset_baker: *std.Build.Step.Compile,
     /// The fingerprint tool, which hashes what builds a binary (`fingerprint.zig`).
     fingerprint: *std.Build.Step.Compile,
+    /// darwin-zig's extractor and generator, carried so that a project's build generates the
+    /// platform's bindings without compiling them (`createPlatform`).
+    darwin_extractor: *std.Build.Step.Compile,
+    darwin_generator: *std.Build.Step.Compile,
 };
+
+/// darwin-zig's two tools for `target`, from an instance of it that builds only them.
+fn createDarwinTools(b: *std.Build, target: std.Build.ResolvedTarget) struct { *std.Build.Step.Compile, *std.Build.Step.Compile } {
+    const darwin_zig = b.lazyDependency("darwin_zig", .{
+        .@"tool-target" = target.result.zigTriple(b.allocator) catch @panic("OOM"),
+    }) orelse unreachable; // fetched by `fetchToolPackages`
+    return .{ darwin_zig.artifact("apple-api"), darwin_zig.artifact("darwin-zig-generator") };
+}
 
 /// The build tools built for `target`: what the editor carries when it is built for a target other
 /// than the host, whose tools `createModules` already makes. `b` is egg-9's own builder, its tool
 /// packages fetched (`fetchToolPackages`).
 pub fn createTools(b: *std.Build, target: std.Build.ResolvedTarget) Tools {
     const tool_modules = createToolModules(b, target);
+    const darwin_extractor, const darwin_generator = createDarwinTools(b, target);
     return .{
         .shader_compiler = createShaderCompiler(b, target),
         .shader_converter = spirv_cross_build.createConverter(b, target, tool_optimize),
         .asset_registry = createAssetRegistry(b, tool_modules).tool,
         .asset_baker = createAssetBaker(b, tool_modules),
         .fingerprint = createFingerprint(b, target),
+        .darwin_extractor = darwin_extractor,
+        .darwin_generator = darwin_generator,
     };
 }
 
@@ -159,7 +174,8 @@ pub fn fetchToolPackages(b: *std.Build) bool {
     const shader_converter = b.lazyDependency("spirv_cross", .{});
     const clap = b.lazyDependency("clap", .{ .target = b.graph.host, .optimize = tool_optimize });
     const zigimg = b.lazyDependency("zigimg", .{ .target = b.graph.host, .optimize = tool_optimize });
-    return shader_compiler != null and shader_converter != null and clap != null and zigimg != null;
+    const darwin_zig = b.lazyDependency("darwin_zig", .{ .@"tool-target" = b.graph.host.result.zigTriple(b.allocator) catch @panic("OOM") });
+    return shader_compiler != null and shader_converter != null and clap != null and zigimg != null and darwin_zig != null;
 }
 
 /// The engine's modules, and — `is_root`, this repository's own build, its tool packages fetched
@@ -257,7 +273,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
         .imports = &.{ core_import, math_import, utils_import },
     });
-    const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
 
     // `core.Audio` in portable Zig: the mixer, rendered by whatever output calls it.
     const mixer = b.addModule("mixer", .{
@@ -267,48 +282,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ core_import, math_import, utils_import, config_import },
     });
 
-    // The Metal backend, Cocoa and the audio output: darwin-zig generates their bindings from the SDK
-    // installed where it builds. Absent until the package is fetched, which the lazy dependency asks
-    // for, configure then running again. One instance of the bindings, AppKit's included, for every
-    // module on them: two would be two sets of types for one class.
-    const darwin: ?*std.Build.Module = darwin: {
-        const darwin_zig = b.lazyDependency("darwin_zig", .{
-            .target = target,
-            .optimize = optimize,
-            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio", "CoreAudioTypes", "GameController", "CoreHaptics" }),
-            .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
-        }) orelse break :darwin null;
-        break :darwin darwin_zig.module("darwin");
+    // The Metal backend, Cocoa, where they meet and the audio output, each registered by name for
+    // what this build makes from them; a project's build makes its own (`createPlatform`).
+    const platform = createPlatform(b, target, optimize, null);
+    if (platform) |modules| for (modules.imports()) |import| {
+        b.modules.put(b.graph.arena, b.graph.dupeString(import.name), import.module) catch @panic("OOM");
     };
-    const metal_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("metal_api", .{
-        .root_source_file = b.path("src/metal/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, core_import, math_import, utils_import, config_import, gpu_parts_import },
-    }) else null;
-
-    // Cocoa, macOS's own window system, on darwin-zig's AppKit; and where it meets Metal — a layer on a
-    // window's view and the display link that calls the program's frames.
-    const cocoa_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("cocoa_api", .{
-        .root_source_file = b.path("src/cocoa/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, core_import, math_import, utils_import },
-    }) else null;
-    if (darwin) |darwin_module| _ = b.addModule("metal_cocoa_integration", .{
-        .root_source_file = b.path("src/metal_cocoa/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, .{ .name = "cocoa_api", .module = cocoa_api.? } },
-    });
-    // The audio output, on darwin-zig's AudioToolbox: the default output unit calling a render function.
-    // It names no mixer, and the mixer names no output: the runtime wires the two.
-    const coreaudio_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("coreaudio_api", .{
-        .root_source_file = b.path("src/coreaudio/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "darwin", .module = darwin_module }},
-    }) else null;
+    const metal_api: ?*std.Build.Module = if (platform) |modules| modules.metal_api else null;
+    const cocoa_api: ?*std.Build.Module = if (platform) |modules| modules.cocoa_api else null;
+    const coreaudio_api: ?*std.Build.Module = if (platform) |modules| modules.coreaudio_api else null;
 
     // `asset` for the manifest/handle types and the baked formats it reads, and the `mixer` it plays an
     // app's audio through. No window system, GPU backend or audio output: `App.create` adds the ones
@@ -333,12 +315,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         // build machine can execute. Building one for the app's target breaks every cross-compile.
         const host_modules = createToolModules(b, b.graph.host);
         const registry_tool = createAssetRegistry(b, host_modules);
+        const darwin_extractor, const darwin_generator = createDarwinTools(b, b.graph.host);
         const tools: Tools = .{
             .shader_compiler = createShaderCompiler(b, b.graph.host),
             .shader_converter = spirv_cross_build.createConverter(b, b.graph.host, tool_optimize),
             .asset_registry = registry_tool.tool,
             .asset_baker = createAssetBaker(b, host_modules),
             .fingerprint = createFingerprint(b, b.graph.host),
+            .darwin_extractor = darwin_extractor,
+            .darwin_generator = darwin_generator,
         };
 
         // The image decoder, which the baker bakes textures with and the tests read and write their PNGs
@@ -541,6 +526,91 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .coreaudio = coreaudio_api,
         .repository = repository,
     };
+}
+
+/// The platform's modules: the Metal backend, Cocoa, where the two meet and the audio output.
+pub const Platform = struct {
+    metal_api: *std.Build.Module,
+    cocoa_api: *std.Build.Module,
+    metal_cocoa_integration: *std.Build.Module,
+    coreaudio_api: *std.Build.Module,
+
+    /// Each by the name a program imports it by.
+    pub fn imports(self: Platform) [4]std.Build.Module.Import {
+        return .{
+            .{ .name = "metal_api", .module = self.metal_api },
+            .{ .name = "cocoa_api", .module = self.cocoa_api },
+            .{ .name = "metal_cocoa_integration", .module = self.metal_cocoa_integration },
+            .{ .name = "coreaudio_api", .module = self.coreaudio_api },
+        };
+    }
+};
+
+/// darwin-zig's tools, prebuilt: what a project's build is handed by the editor.
+pub const DarwinTools = struct {
+    extractor: std.Build.LazyPath,
+    generator: std.Build.LazyPath,
+};
+
+/// The platform's modules for `target`, on darwin-zig's bindings generated from the SDK installed
+/// where the build runs — by `tools` when given, else by the tools darwin-zig builds. `b` is egg-9's
+/// builder, whose `core`, `math`, `utils`, `config` and `gpu_parts` they import, its `createModules`
+/// run. `null` until darwin-zig is fetched, which the lazy dependency asks for, configure then
+/// running again. Call it once per build: every module on the bindings shares one instance of them,
+/// AppKit's included, since two would be two sets of types for one class.
+pub fn createPlatform(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, tools: ?DarwinTools) ?Platform {
+    const frameworks: []const []const u8 = &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio", "CoreAudioTypes", "GameController", "CoreHaptics" };
+    const clang_target = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)});
+    const darwin_zig = if (tools) |given| b.lazyDependency("darwin_zig", .{
+        .target = target,
+        .optimize = optimize,
+        .frameworks = frameworks,
+        .@"clang-target" = clang_target,
+        .extractor = given.extractor,
+        .generator = given.generator,
+    }) else b.lazyDependency("darwin_zig", .{
+        .target = target,
+        .optimize = optimize,
+        .frameworks = frameworks,
+        .@"clang-target" = clang_target,
+    });
+    const darwin = (darwin_zig orelse return null).module("darwin");
+    const engine_module = struct {
+        fn get(builder: *std.Build, name: []const u8) std.Build.Module.Import {
+            return .{ .name = name, .module = builder.modules.get(name) orelse std.debug.panic("egg-9 has no module '{s}'", .{name}) };
+        }
+    }.get;
+    const darwin_import: std.Build.Module.Import = .{ .name = "darwin", .module = darwin };
+    const core, const math, const utils = .{ engine_module(b, "core"), engine_module(b, "math"), engine_module(b, "utils") };
+    const metal_api = b.createModule(.{
+        .root_source_file = b.path("src/metal/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ darwin_import, core, math, utils, engine_module(b, "config"), engine_module(b, "gpu_parts") },
+    });
+    // Cocoa, macOS's own window system, on darwin-zig's AppKit; and where it meets Metal — a layer on a
+    // window's view and the display link that calls the program's frames.
+    const cocoa_api = b.createModule(.{
+        .root_source_file = b.path("src/cocoa/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ darwin_import, core, math, utils },
+    });
+    const metal_cocoa_integration = b.createModule(.{
+        .root_source_file = b.path("src/metal_cocoa/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ darwin_import, .{ .name = "cocoa_api", .module = cocoa_api } },
+    });
+    // The audio output, on darwin-zig's AudioToolbox: the default output unit calling a render function.
+    // It names no mixer, and the mixer names no output: the runtime wires the two.
+    const coreaudio_api = b.createModule(.{
+        .root_source_file = b.path("src/coreaudio/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{darwin_import},
+    });
+    return .{ .metal_api = metal_api, .cocoa_api = cocoa_api, .metal_cocoa_integration = metal_cocoa_integration, .coreaudio_api = coreaudio_api };
 }
 
 /// The registry tool (`src/tools/asset_registry/`): everything that touches `registry.json`, plus the

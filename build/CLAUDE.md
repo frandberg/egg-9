@@ -126,8 +126,11 @@ by relative path.
     Linux build on Vulkan and GLFW; the selection points keep their shape with one arm each —
     `choosePlatform`, `GpuApi`, `WindowSystemApi` and `AudioApi`, and the runtime's switch on them — so the
     branch adds an arm rather than a mechanism. **One instance of darwin-zig's bindings serves both**
-    (`createModules`): two would be two sets of types for one class, and the layer one makes would
-    not be the layer the other takes. A program names no backend; `GpuApi` is `src/config/gpu.zig`'s,
+    (`modules.createPlatform`, called once per build): two would be two sets of types for one class,
+    and the layer one makes would not be the layer the other takes. egg-9's own build registers its
+    set by name; a project's build makes its own on the editor's darwin tools (below) and hands it to
+    `App.create` (`platform_modules`), so the set egg-9's dependency builder would make is never
+    compiled there. A program names no backend; `GpuApi` is `src/config/gpu.zig`'s,
     and `AudioApi` `src/config/audio.zig`'s, which the build reads by relative path.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
   engine's own shaders (below); `internal/fingerprint.zig` — the fingerprint (above);
@@ -482,8 +485,21 @@ compile error: each is an invariant a copied line silently violates.
   that has a binary; CoreAudioTypes is headers alone, and darwin-zig links it to nothing. It generates
   from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or its command line tools;
   `clang-target` is the target's architecture at macOS 15, the backend's floor (`src/metal/CLAUDE.md`).
+  The SDK's `SDKSettings.json` is an input of its configuring and its extracting, so an SDK updated
+  in place generates again; a change of `DEVELOPER_DIR` alone is not seen.
+  - **The editor carries darwin-zig's two tools**, `apple-api` and `darwin-zig-generator`, with its
+    others, and a project's build runs them rather than compiling them in every project's cache —
+    twelve seconds of `ReleaseSafe` compile on every new cache. **Not the generated bindings**: those
+    would be the SDK of whoever built the editor, and a game built against an older SDK would fail
+    to link the first call egg-9 makes that the SDK lacks; the tools generate from the SDK of the Mac
+    building the game, as darwin-zig does itself. darwin-zig takes them as `.extractor` and
+    `.generator`, and builds them for the editor's target with `.@"tool-target"`.
+  - **A project's dependency on egg-9 cannot see the options the editor passes**: they are the
+    project builder's, and a dependency is handed only its arguments. So `project.add` makes the
+    platform's modules itself, from egg-9's builder (`modules.createPlatform`), rather than every
+    project's `build.zig` forwarding the tools to `b.dependency`.
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
-  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, stb_vorbis, cgltf and MikkTSpace)
+  `imgui_bindings`, `fingerprint` and darwin-zig's two (with their `clap`, and the baker's `zigimg`, stb_truetype, stb_vorbis, cgltf and MikkTSpace)
   are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from
   the target" before any of your own code is compiled. This is easy to reintroduce by copying the
