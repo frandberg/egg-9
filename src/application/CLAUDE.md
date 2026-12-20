@@ -268,7 +268,9 @@ holds the interfaces the context hands out (`Gpu.Context`, `Audio`, `Assets`, `I
     optionals, arrays and the element types std's byte-backed containers keep. **Not by telling the
     game's types apart by name and walking only those**: a file's struct is named for its file alone
     (`Game`), with no module, so a field of the game's own type would go unseen. Walking the
-    engine's and std's types too costs about a second on the platformer's game library.
+    engine's and std's types too — about 1500 on the examples' game library — costs about a second
+    of its compile, with the types seen kept in an open-addressed table and numbers hashed as bytes;
+    a list searched from the start and numbers printed as digits cost four times that.
   - **The old library stays loaded while the state lives**: a vtable, a literal or a function pointer
     in the state may point into it. Within one fingerprint the engine's and std's code is the same in
     both libraries, so only the game's own functions can differ — a function pointer the state keeps
