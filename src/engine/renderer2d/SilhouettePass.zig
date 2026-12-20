@@ -152,6 +152,8 @@ pipeline: Gpu.Pipeline.Handle,
 sampler: Gpu.Sampler.Handle,
 /// The rows regions are packed in: as wide as `begin` makes them, each as tall as its tallest.
 packer: Packer = .{},
+/// Frames in a row whose regions needed at most half the images' height.
+frames_oversized: u32 = 0,
 
 /// Rows of regions from the top-left, each region where the last left off, a new row once one does not
 /// fit, a pixel apart so nothing filtered reads a neighbor.
@@ -235,11 +237,19 @@ pub fn deinit(self: *SilhouettePass) void {
 }
 
 /// Ready for a frame drawn onto an output of `size`: the rows as wide as a region of the whole output
-/// and an outline round it, as tall as the device allows.
+/// and its effects round it, their room `max_heights` such outputs tall — what the device allows at
+/// most — so a frame of figures filling the output twice over draws the rest as their parts rather
+/// than holding images many outputs large.
 pub fn begin(self: *SilhouettePass, size: math.Size2Du) void {
     const max_side = self.gpu.limits().max_texture_2d_size;
-    self.packer = .{ .width = @min(@max(size.width + 64, 256), max_side), .max_height = max_side };
+    self.packer = .{ .width = @min(@max(size.width + 64, 256), max_side), .max_height = @min(max_heights * size.height + 64, max_side) };
 }
+
+/// How many outputs tall the images' room is (`begin`).
+pub const max_heights = 2;
+/// How many frames in a row the images may hold more than twice what each needs before they are made
+/// again at what is needed (`fitImages`).
+pub const shrink_after_frames = 120;
 
 /// A region for a group drawn over `rect` of the output, its look, and one look per slot in rank order,
 /// their places in the output's pixels: where it is in the images, in their pixels from their top-left,
@@ -318,19 +328,24 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     return .{ .color = images.effect, .ranks = images.ranks };
 }
 
-/// The images holding at least `needed`: kept while they do, else made larger — the next power of two
-/// down, never smaller than they were — before the old ones are destroyed, freed once the frames reading
-/// them finish. They never shrink: a frame that drew that many groups will again.
+/// The images holding at least `needed`: kept while they do, else made again — before the old ones are
+/// destroyed, freed once the frames reading them finish. Made larger, they are as wide as the rows and
+/// the next power of two down, never smaller than they were; after `shrink_after_frames` frames in a
+/// row of needing at most half their height, they are made again at what the frame needs, so a moment
+/// of many figures does not hold its images for the rest of the run.
 fn fitImages(self: *SilhouettePass, needed: math.Size2Du) !Images {
-    if (self.images) |images| {
-        if (images.size.width >= needed.width and images.size.height >= needed.height) return images;
-    }
     const max_side = self.gpu.limits().max_texture_2d_size;
-    const old: math.Size2Du = if (self.images) |images| images.size else .{ .width = 0, .height = 0 };
-    const size: math.Size2Du = .{
-        .width = @max(old.width, needed.width),
-        .height = @min(@max(old.height, std.math.ceilPowerOfTwoAssert(u32, @max(needed.height, 64))), max_side),
-    };
+    const fitted = @min(std.math.ceilPowerOfTwoAssert(u32, @max(needed.height, 64)), max_side);
+    var old: math.Size2Du = .{ .width = 0, .height = 0 };
+    if (self.images) |images| {
+        const holds = images.size.width >= needed.width and images.size.height >= needed.height;
+        self.frames_oversized = if (holds and fitted * 2 <= images.size.height) self.frames_oversized + 1 else 0;
+        if (holds and self.frames_oversized < shrink_after_frames) return images;
+        // Shrinking starts again from what this frame needs, wide as its rows.
+        if (!holds) old = images.size;
+    }
+    self.frames_oversized = 0;
+    const size: math.Size2Du = .{ .width = @max(old.width, needed.width), .height = @max(old.height, fitted) };
     const flat = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = image_format }, .sampled = true });
     errdefer self.gpu.destroyOffscreenTarget(flat);
     const ranks = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = SpritePass.ranks_format }, .sampled = true });

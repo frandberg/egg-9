@@ -344,8 +344,8 @@ pub fn addRigPart(self: *Renderer2D, rig: RigHandle, assets: *AssetSet, part: Ri
 
 /// The rig drawing `poses` from the next `render`, in their order at its depth, the first behind: what
 /// its rig system posed, each region part's matrix or mesh part's vertices in the rig's frame, which
-/// the rig's placement takes into the world (`setTransform`) — a mesh's triangles in its order. The
-/// vertices are copied. Nothing for a removed rig.
+/// the rig's placement takes into the world (`setTransform`) — a mesh's triangles in its order — each
+/// silhouette's member at most one of them. The vertices are copied. Nothing for a removed rig.
 pub fn poseRig(self: *Renderer2D, rig: RigHandle, poses: []const RigPartPose) std.mem.Allocator.Error!void {
     return self.rigs.pose(rig, poses);
 }

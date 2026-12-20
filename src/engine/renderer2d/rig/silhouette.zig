@@ -4,8 +4,8 @@
 //! renderer names no rig, so its terms are its own: a silhouette of members, each part a member of one
 //! or of none.
 //!
-//! What is here is pure: the settings, where a pose's members fall into runs, the map from the world to
-//! the output's pixels a figure is drawn into the silhouette images by, and its lengths in pixels.
+//! What is here is pure: the settings, where a pose's members fall into runs, and a silhouette's lengths
+//! in the output's pixels.
 
 const std = @import("std");
 const math = @import("math");
@@ -79,7 +79,8 @@ pub const Silhouette = struct {
     };
 
     /// A posed part's place in its figure's silhouettes: which, which member it is, and where that member's
-    /// fades are measured from in the figure's frame, as its pose placed them.
+    /// fades are measured from in the figure's frame, as its pose placed them. Each member is at most one
+    /// part of a pose.
     pub const Membership = struct {
         silhouette: u8,
         member: u8,
@@ -125,55 +126,12 @@ pub fn findRuns(owners: []const ?u8, ranks: []u8, runs: *std.ArrayList(Run), all
     }
 }
 
-/// The map from the world, on the plane at `depth`, to the pixels of an output of `size` seen through
-/// `view_projection` — x right and y down from its top-left — as an affine, or `null` where the plane
-/// is behind the view or seen edge on. Exact for any camera looking straight at the plane, an
-/// orthographic one or a perspective one; the plane taken through three of its points otherwise.
-pub fn findScreenMap(view_projection: math.Mat4f, size: math.Size2Du, depth: f32) ?Affine {
-    const width: f32 = @floatFromInt(size.width);
-    const height: f32 = @floatFromInt(size.height);
-    var pixels: [3]math.Vec2f = undefined;
-    const points = [3]math.Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 1 } };
-    for (points, &pixels) |point, *pixel| {
-        const m = view_projection;
-        const clip = m[0] * @as(@Vector(4, f32), @splat(point.x)) + m[1] * @as(@Vector(4, f32), @splat(point.y)) + m[2] * @as(@Vector(4, f32), @splat(depth)) + m[3];
-        if (!(clip[3] > 0)) return null;
-        // Clip space's y is -1 at the target's top row.
-        pixel.* = .{ .x = (clip[0] / clip[3] + 1) * 0.5 * width, .y = (clip[1] / clip[3] + 1) * 0.5 * height };
-    }
-    const map: Affine = .{
-        .axes = .{ pixels[1].x - pixels[0].x, pixels[1].y - pixels[0].y, pixels[2].x - pixels[0].x, pixels[2].y - pixels[0].y },
-        .origin = .{ pixels[0].x, pixels[0].y, 0 },
-    };
-    if (measureDeterminant(map) == 0) return null;
-    return map;
-}
-
-/// `map`'s inverse, its depth left at 0, or `null` for one of no area.
-pub fn invertAffine(map: Affine) ?Affine {
-    const a = map.axes;
-    const determinant = measureDeterminant(map);
-    if (determinant == 0 or !std.math.isFinite(determinant)) return null;
-    const inverse = [4]f32{ a[3] / determinant, -a[1] / determinant, -a[2] / determinant, a[0] / determinant };
-    const o = map.origin;
-    return .{
-        .axes = inverse,
-        .origin = .{ -(inverse[0] * o[0] + inverse[2] * o[1]), -(inverse[1] * o[0] + inverse[3] * o[1]), 0 },
-    };
-}
-
-/// How much `map` scales an area: its 2D part's determinant, negative for a mirror.
-pub fn measureDeterminant(map: Affine) f32 {
-    const a = map.axes;
-    return a[0] * a[3] - a[2] * a[1];
-}
-
 /// What `length`, in `unit`, is in the output's pixels: a figure's length through `figure_to_pixels` —
 /// its placement and the screen map together — taken by how it scales an area, so a stretched figure's
 /// is its mean; a point by `content_scale`.
 pub fn measurePixels(length: f32, unit: Silhouette.Unit, figure_to_pixels: Affine, content_scale: f32) f32 {
     return switch (unit) {
-        .figure => length * @sqrt(@abs(measureDeterminant(figure_to_pixels))),
+        .figure => length * @sqrt(@abs(figure_to_pixels.determinant())),
         .points => length * content_scale,
     };
 }
@@ -214,25 +172,6 @@ test "members next to each other in the draw order are one run, and any other pa
     try std.testing.expectEqual(@as(usize, 0), runs.items.len);
     try findRuns(&.{ 2, 2, 2 }, ranks[0..3], &runs, std.testing.allocator);
     try std.testing.expectEqualSlices(Run, &.{.{ .silhouette = 2, .start = 0, .end = 3, .first = 1, .last = 3 }}, runs.items);
-}
-
-test "the screen map takes the world to the output's pixels, y down, and its inverse back" {
-    // A view of 100 x 50 world units about (10, 0), y up, onto an output of 200 x 100 pixels: two pixels
-    // a unit, the world's (10, 0) at the output's center, its +y up the output.
-    const view_projection: math.Mat4f = .{ .{ 0.02, 0, 0, 0 }, .{ 0, -0.04, 0, 0 }, .{ 0, 0, 1, 0 }, .{ -0.2, 0, 0, 1 } };
-    const map = findScreenMap(view_projection, .{ .width = 200, .height = 100 }, 0.5).?;
-    const center = map.apply(.{ .x = 10, .y = 0 });
-    try std.testing.expectApproxEqAbs(@as(f32, 100), center.x, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 50), center.y, 1e-4);
-    // A unit up in the world is two pixels up the output: y counts down.
-    const up = map.apply(.{ .x = 10, .y = 1 });
-    try std.testing.expectApproxEqAbs(@as(f32, 48), up.y, 1e-4);
-    const back = invertAffine(map).?.apply(.{ .x = 100, .y = 48 });
-    try std.testing.expectApproxEqAbs(@as(f32, 10), back.x, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 1), back.y, 1e-4);
-    // Behind a perspective view's eye, there is no map.
-    const behind: math.Mat4f = .{ .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 1 }, .{ 0, 0, 0, 0 } };
-    try std.testing.expectEqual(@as(?Affine, null), findScreenMap(behind, .{ .width = 10, .height = 10 }, -1));
 }
 
 test "a length is in pixels by the figure's scale or the display's, an effect held to its widest, a light turned" {

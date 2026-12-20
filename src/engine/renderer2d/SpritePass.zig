@@ -388,6 +388,26 @@ pub const Affine = struct {
     pub fn depth(self: Affine) f32 {
         return self.origin[2];
     }
+
+    /// How much it scales an area: its 2D part's determinant, negative for a mirror.
+    pub fn determinant(self: Affine) f32 {
+        const a = self.axes;
+        return a[0] * a[3] - a[2] * a[1];
+    }
+
+    /// Its 2D part undone — `apply` of it takes back where `apply` of `self` put a point — its depth
+    /// 0; `null` for one of no area.
+    pub fn inverse(self: Affine) ?Affine {
+        const a = self.axes;
+        const scale = self.determinant();
+        if (scale == 0 or !std.math.isFinite(scale)) return null;
+        const undone = [4]f32{ a[3] / scale, -a[1] / scale, -a[2] / scale, a[0] / scale };
+        const o = self.origin;
+        return .{
+            .axes = undone,
+            .origin = .{ -(undone[0] * o[0] + undone[2] * o[1]), -(undone[1] * o[0] + undone[3] * o[1]), 0 },
+        };
+    }
 };
 
 /// A quad with its matrix made: what the renderer keeps of each of its drawables' quads, and hands to

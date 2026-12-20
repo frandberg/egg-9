@@ -25,6 +25,7 @@ const AssetSet = @import("../../assets/AssetSet.zig");
 const resolution = @import("../sprite/resolve.zig");
 const SilhouettePass = @import("../SilhouettePass.zig");
 const silhouette = @import("silhouette.zig");
+const screen = @import("../screen/screen.zig");
 
 const PartSet = @This();
 
@@ -279,8 +280,8 @@ fn resolvePart(self: *PartSet, assets: *AssetSet, part: Part) AddError!Resolved 
 }
 
 /// The rig drawing `poses`, in their order, from the next `render`. A pose naming no part of the rig, a
-/// matrix for a mesh part, vertices for a region part or another count of them than its mesh has are
-/// faults of the caller's. Nothing for a removed rig.
+/// matrix for a mesh part, vertices for a region part or another count of them than its mesh has, and a
+/// silhouette's member named by more than one pose, are faults of the caller's. Nothing for a removed rig.
 pub fn pose(self: *PartSet, handle: Handle, poses: []const PartPose) std.mem.Allocator.Error!void {
     const entry = self.entries.get(handle) orelse return;
     var vertex_count: usize = 0;
@@ -299,10 +300,14 @@ pub fn pose(self: *PartSet, handle: Handle, poses: []const PartPose) std.mem.All
     entry.posed.clearRetainingCapacity();
     entry.posed_info.clearRetainingCapacity();
     entry.vertices.clearRetainingCapacity();
+    // A member at most once a pose: so no silhouette has more drawn than members, and a rank fits a byte.
+    var counts: [256]u16 = @splat(0);
     for (poses) |part_pose| {
         if (part_pose.silhouette) |membership| {
             std.debug.assert(membership.silhouette < entry.silhouettes.len);
             std.debug.assert(membership.member < entry.silhouettes[membership.silhouette].members.len);
+            counts[membership.silhouette] += 1;
+            std.debug.assert(counts[membership.silhouette] <= entry.silhouettes[membership.silhouette].members.len);
         }
         entry.posed_info.appendAssumeCapacity(.{ .membership = part_pose.silhouette, .first_placed = 0 });
     }
@@ -436,7 +441,7 @@ fn drawWithSilhouettes(self: *PartSet, rig: *Entry, world: *SpritePass, pass: *S
     const placement: SpritePass.Affine = .fromMat4(rig.placement);
     const depth = placement.depth();
     try self.states.resize(self.allocator, rig.silhouettes.len);
-    const screen_map = silhouette.findScreenMap(view.view_projection, view.size, depth);
+    const screen_map = screen.computeWorldToPixels(view.view_projection, view.size, depth);
     for (self.states.items, 0..) |*state, index| {
         state.* = if (screen_map) |map| try self.placeSilhouette(rig, @intCast(index), map, placement, pass, view) else .plain;
     }
@@ -514,26 +519,9 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
     if (!(low.x <= high.x and low.y <= high.y)) return .hidden;
 
     const figure_to_pixels = screen_map.compose(placement);
-    const outline_pixels = if (settings.outline) |line| silhouette.measureEffectPixels(line.width, settings.unit, figure_to_pixels, view.content_scale) else 0;
-    // Room for the outline round it, and a pixel more, which nothing draws.
-    const pad = @ceil(outline_pixels) + 1;
-    const width: f32 = @floatFromInt(view.size.width);
-    const height: f32 = @floatFromInt(view.size.height);
-    // What is past the output by more than the outline draws nothing on it.
-    const left = @max(@floor(low.x) - pad, -pad);
-    const top = @max(@floor(low.y) - pad, -pad);
-    const right = @min(@ceil(high.x) + pad, width + pad);
-    const bottom = @min(@ceil(high.y) + pad, height + pad);
-    if (!(right > left and bottom > top)) return .hidden;
-    const to_world = silhouette.invertAffine(screen_map) orelse return .plain;
-    const rect: math.Recti = .{
-        .origin = .{ .x = @intFromFloat(left), .y = @intFromFloat(top) },
-        .size = .{ .width = @intFromFloat(right - left), .height = @intFromFloat(bottom - top) },
-    };
-
     var look: SilhouettePass.RegionLook = .{ .toward_light = silhouette.turnDirection(settings.toward_light, screen_map) };
     if (settings.outline) |line| {
-        look.outline_width = outline_pixels;
+        look.outline_width = silhouette.measureEffectPixels(line.width, settings.unit, figure_to_pixels, view.content_scale);
         look.outline_color = line.color;
     }
     if (settings.inner_edge) |line| {
@@ -544,6 +532,28 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
         look.shade_offset = silhouette.measureEffectPixels(shade.offset, settings.unit, figure_to_pixels, view.content_scale);
         look.shade_darkness = shade.darkness;
     }
+    // How far any of its effects reads from a pixel: what the region must hold past the output's edge, so
+    // a pixel on it reads what is there rather than taking the region's edge for the silhouette's.
+    var reach = @max(look.outline_width, @max(look.edge_width, look.shade_offset));
+    for (settings.members) |member| if (member.shadow) |shadow| {
+        reach = @max(reach, silhouette.measureEffectPixels(shadow.offset, settings.unit, figure_to_pixels, view.content_scale));
+    };
+    // Room for the outline round it, and a pixel more, which nothing draws.
+    const pad = @ceil(look.outline_width) + 1;
+    const margin = @ceil(reach) + 1;
+    const width: f32 = @floatFromInt(view.size.width);
+    const height: f32 = @floatFromInt(view.size.height);
+    // What is past the output by more than any effect reads draws nothing on it.
+    const left = @max(@floor(low.x) - pad, -margin);
+    const top = @max(@floor(low.y) - pad, -margin);
+    const right = @min(@ceil(high.x) + pad, width + margin);
+    const bottom = @min(@ceil(high.y) + pad, height + margin);
+    if (!(right > left and bottom > top)) return .hidden;
+    const to_world = screen_map.inverse() orelse return .plain;
+    const rect: math.Recti = .{
+        .origin = .{ .x = @intFromFloat(left), .y = @intFromFloat(top) },
+        .size = .{ .width = @intFromFloat(right - left), .height = @intFromFloat(bottom - top) },
+    };
 
     // The members' looks in the output's pixels, moved into the images with the region.
     self.member_looks.clearRetainingCapacity();

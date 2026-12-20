@@ -496,8 +496,17 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   pass's stable sort, which is what places each composite.
 - **The images are one set for every silhouette of the frame** (`SilhouettePass`): a region each, at
   the output's resolution — the members' bounds on the output, padded by the outline and a pixel,
-  cut to the output and that pad — packed in rows at fixed pixels, so the images growing to hold a
-  frame's regions moves none; they never shrink. Three images: the flat color, premultiplied, and
+  cut to the output and as far past it as any effect reads and a pixel — packed in rows at fixed
+  pixels, so the images growing to hold a frame's regions moves none. **Cut by the reach, not the
+  outline**: a pixel on the output's edge reads a shade's, a shadow's or an inner edge's offset away,
+  and a region ending sooner would read its own edge as the silhouette's — a false shade band, a lost
+  shadow along the screen's edge.
+  - **Their room is two outputs tall** (`max_heights`), so a frame of figures filling the output more
+    than twice over draws the rest as their parts rather than holding images many outputs large — each
+    a frame slot's, in three images of up to eight bytes a pixel. **And they shrink**: after
+    `shrink_after_frames` (120) frames in a row needing at most half their height, they are made again
+    at what is needed, so a moment of many figures does not keep its memory for the run. Not shrunk at
+    once, which would remake them each time a crowd comes and goes. Three images: the flat color, premultiplied, and
   beside it each pixel's **rank** — which member of its silhouette is on top, by its place in the draw
   order from 1, 0 for none (`ranks_format`, r8) — drawn by a sprite pass of the silhouette pass's own
   (`Target.ranks`, `batch_ranked.frag`) with every member clipped to its region; then the effect color,
@@ -509,7 +518,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **Ranks, not member indices**: what each effect asks is which member is *later*, and a rank says
     it whatever order a clip's draw order puts the members in. Each region's members' records are
     handed in rank order, per frame, read by address as every per-frame record is (`GpuRegion`,
-    `GpuMember`). So a silhouette holds at most 255 members (`asset.Rig.max_group_slots`).
+    `GpuMember`). So a silhouette holds at most 255 members (`asset.Rig.max_group_slots`), each named
+    by one part of a pose at most, and a figure 256 silhouettes (`asset.Rig.max_groups`).
   - **Where a pixel is partly covered, the outline is under it in the effect color**, composited there:
     the run keeping that pixel draws the outline beneath its edge, and the outline's composite keeps
     only rank 0. Without it a silhouette's soft edge would show the scene through a gap in the line.
@@ -531,13 +541,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     light is a direction in the world, turned onto the output with the camera, so a mirrored figure
     keeps its shade on the scene's dark side.
   - **A silhouette the images have no room for is drawn as its parts**, each by itself, logged once per
-    rig: the device's largest texture, or a region wider than the rows, which cut to the output it never
-    is. One wholly off the output and its outline draws nothing. Out of memory is never that fallback:
+    rig: past their two outputs' height, or a region wider than the rows, which cut to the output it
+    never is. One wholly off the output and its outline draws nothing. Out of memory is never that fallback:
     every record is reserved before a region is placed, and the error goes up.
 - **The golden tests probe each rule by hand** (`tests/rendering/renderer2d.zig`): an outline's ring at
   its width in figure units at two zooms and in points, the draw order across two runs and a part
-  between them — against `references/silhouettes.png` too — the shade, a tone and its fade, an inner
-  edge far from its point and not near it, and a shadow on the earlier member alone.
+  between them — against `references/silhouettes.png` too — the shade, and no false shade where a
+  figure crosses the output's edge, a tone and its fade, an inner edge far from its point and not near
+  it, a shadow on the earlier member alone, and a mesh member drawn over frames on one renderer as the
+  images grow for a taller pose and shrink back.
 
 ## renderer2d/BackgroundPass.zig
 
