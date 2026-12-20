@@ -428,7 +428,7 @@ pub fn World(comptime GameComponents: type) type {
                 .sprite = attachment.sprite,
                 .mesh = if (attachment.mesh) |mesh| .{ .uvs = mesh.uvs, .triangles = mesh.triangles } else null,
             };
-            const drawn = try self.renderer.addRig(self.group, &self.assets, parts, placement);
+            const drawn = try self.renderer.addRig(self.group, &self.assets, parts, &.{}, placement);
             errdefer self.renderer.remove(.{ .rig = drawn });
             try self.rig_entities.put(self.allocator, played, id);
             errdefer _ = self.rig_entities.remove(played);

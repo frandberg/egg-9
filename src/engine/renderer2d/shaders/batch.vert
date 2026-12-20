@@ -24,6 +24,9 @@ struct Quad {
   float field_range;
   // An ellipse's hole (`Quad.Ellipse.hole`); 0 and unread for any other quad.
   float ellipse_hole;
+  // A draw into the silhouette images, its slot's rank; a group's composite, its rank image's index
+  // (`GpuQuad.extra`).
+  uint extra;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Quads {
@@ -54,6 +57,7 @@ layout(location = 6) out flat float out_field_range;
 // what an ellipse is cut by.
 layout(location = 7) out vec2 out_local;
 layout(location = 8) out flat float out_ellipse_hole;
+layout(location = 9) out flat uint out_extra;
 
 // Where each corner samples within the source rect, as fractions of its size from its top-left. V runs
 // opposite to Y: texel (0,0) is the image's top-left, and with +y up the quad's *top* corners (2, 3)
@@ -92,5 +96,6 @@ void main() {
   out_field_range = quad.field_range;
   out_local = local;
   out_ellipse_hole = quad.ellipse_hole;
+  out_extra = quad.extra;
   gl_Position = push_constants.view_projection * vec4(world, 1.0);
 }

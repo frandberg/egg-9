@@ -54,7 +54,7 @@ struct Triangle
     uint texture_and_flags;
     spvUnsafeArray<float2, 3> texcoords;
     uint normal_index;
-    uint padding;
+    uint rank;
     float4 tint;
     float4 axes;
 };
@@ -74,7 +74,7 @@ struct Triangle_1
     uint texture_and_flags;
     float2 texcoords[3];
     uint normal_index;
-    uint padding;
+    uint rank;
     float4 tint;
     float4 axes;
 };
@@ -95,6 +95,7 @@ struct main0_out
     float out_field_range [[user(locn6)]];
     float2 out_local [[user(locn7)]];
     float out_ellipse_hole [[user(locn8)]];
+    uint out_extra [[user(locn9)]];
     float4 gl_Position [[position]];
 };
 
@@ -113,19 +114,20 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     _46.texcoords[1] = push_constants.triangles->triangles[_42].texcoords[1];
     _46.texcoords[2] = push_constants.triangles->triangles[_42].texcoords[2];
     _46.normal_index = push_constants.triangles->triangles[_42].normal_index;
-    _46.padding = push_constants.triangles->triangles[_42].padding;
+    _46.rank = push_constants.triangles->triangles[_42].rank;
     _46.tint = push_constants.triangles->triangles[_42].tint;
     _46.axes = push_constants.triangles->triangles[_42].axes;
     Triangle triangle = _46;
     out.out_texcoord = triangle.texcoords[corner];
-    out.out_texture_index = triangle.texture_and_flags & 67108863u;
-    out.out_flags = triangle.texture_and_flags & 4227858432u;
+    out.out_texture_index = triangle.texture_and_flags & 33554431u;
+    out.out_flags = triangle.texture_and_flags & 4261412864u;
     out.out_normal_index = triangle.normal_index;
     out.out_axes = triangle.axes;
     out.out_color = triangle.tint;
     out.out_field_range = 0.0;
     out.out_local = float2(0.0);
     out.out_ellipse_hole = 0.0;
+    out.out_extra = triangle.rank;
     out.gl_Position = push_constants.view_projection * float4(triangle.corners[corner], triangle.depth, 1.0);
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;

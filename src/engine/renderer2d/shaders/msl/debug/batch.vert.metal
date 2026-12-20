@@ -57,6 +57,7 @@ struct Quad
     uint normal_index;
     float field_range;
     float ellipse_hole;
+    uint extra;
 };
 
 struct PushConstants
@@ -77,7 +78,7 @@ struct Quad_1
     uint normal_index;
     float field_range;
     float ellipse_hole;
-    char _m0_final_padding[4];
+    uint extra;
 };
 
 struct Quads
@@ -100,6 +101,7 @@ struct main0_out
     float out_field_range [[user(locn6)]];
     float2 out_local [[user(locn7)]];
     float out_ellipse_hole [[user(locn8)]];
+    uint out_extra [[user(locn9)]];
     float4 gl_Position [[position]];
 };
 
@@ -145,6 +147,7 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     _94.normal_index = push_constants.quads->quads[quad_index].normal_index;
     _94.field_range = push_constants.quads->quads[quad_index].field_range;
     _94.ellipse_hole = push_constants.quads->quads[quad_index].ellipse_hole;
+    _94.extra = push_constants.quads->quads[quad_index].extra;
     Quad quad = _94;
     float2 local = _104[corner];
     float3 world = float3((quad.axes.xy * local.x) + (quad.axes.zw * local.y), 0.0) + quad.origin;
@@ -160,8 +163,8 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     }
     uint sample_corner = _142;
     out.out_texcoord = quad.source.xy + (quad.source.zw * _164[sample_corner]);
-    out.out_texture_index = quad.texture_and_flags & 67108863u;
-    out.out_flags = quad.texture_and_flags & 4227858432u;
+    out.out_texture_index = quad.texture_and_flags & 33554431u;
+    out.out_flags = quad.texture_and_flags & 4261412864u;
     out.out_normal_index = quad.normal_index;
     float2 param = quad.axes.xy;
     float2 param_1 = quad.axes.zw;
@@ -170,6 +173,7 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     out.out_field_range = quad.field_range;
     out.out_local = local;
     out.out_ellipse_hole = quad.ellipse_hole;
+    out.out_extra = quad.extra;
     out.gl_Position = push_constants.view_projection * float4(world, 1.0);
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;

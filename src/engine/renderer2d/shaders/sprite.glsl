@@ -1,6 +1,6 @@
-// A sprite quad's color: what both of the sprite pass's fragment shaders compute, one onto a single
-// color attachment (`batch.frag`), one onto the scene's color, its unlit mask and its normal buffer
-// (`batch_lit.frag`).
+// A sprite quad's color: what the sprite pass's fragment shaders compute, onto a single color attachment
+// (`batch.frag`), onto the scene's color, its unlit mask and its normal buffer (`batch_lit.frag`), or
+// onto the silhouette images' color and slot ranks (`batch_ranked.frag`).
 
 layout(location = 0) in vec2 v_tex_coords;
 layout(location = 1) in flat uint v_tex_index;
@@ -14,6 +14,8 @@ layout(location = 6) in flat float v_field_range;
 // Where the fragment is in the quad's own square, and an ellipse's hole (`batch.vert`).
 layout(location = 7) in vec2 v_local;
 layout(location = 8) in flat float v_ellipse_hole;
+// A draw into the silhouette images, its slot's rank; a group's composite, its rank image's index.
+layout(location = 9) in flat uint v_extra;
 
 #include "quad_flags.glsl"
 
@@ -106,8 +108,22 @@ float coverEllipse() {
   return coverage;
 }
 
+// A rig group's composite: the silhouette color image's pixel under the fragment — its texture
+// coordinates are in that image's pixels — where its slot's rank is in the window `v_field_range` to
+// `v_ellipse_hole`, and nothing elsewhere. The image holds premultiplied color, which the pass's blend
+// takes straight.
+vec4 compositeSilhouette() {
+  ivec2 texel = ivec2(floor(v_tex_coords));
+  float rank = floor(texelFetch(sampler2D(u_textures[nonuniformEXT(v_extra)], u_samplers[push_constants.nearest_sampler]), texel, 0).r * 255.0 + 0.5);
+  if (rank < v_field_range || rank > v_ellipse_hole) return vec4(0.0);
+  vec4 color = texelFetch(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[push_constants.nearest_sampler]), texel, 0);
+  return color.a > 0.0 ? vec4(color.rgb / color.a, color.a) : vec4(0.0);
+}
+
 // The quad's color before an ellipse cuts it.
 vec4 findColor() {
+  // Per primitive, as the branches below are.
+  if ((v_flags & silhouette_bit) != 0u) return compositeSilhouette();
   // A solid quad is its tint. Per primitive, so a 2x2 shading quad never mixes the two branches and
   // the sample below keeps its derivatives.
   if ((v_flags & solid_bit) != 0u) return v_color;

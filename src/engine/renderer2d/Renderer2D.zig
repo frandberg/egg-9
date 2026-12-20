@@ -40,6 +40,7 @@ const BackgroundPass = @import("BackgroundPass.zig");
 const SpritePass = @import("SpritePass.zig");
 const PostPass = @import("PostPass.zig");
 const SceneImages = @import("SceneImages.zig");
+const SilhouettePass = @import("SilhouettePass.zig");
 const Camera = @import("../camera/Camera.zig").Camera;
 const Environment = @import("light/Environment.zig");
 const LightPass = @import("LightPass.zig");
@@ -74,9 +75,13 @@ pub const RigHandle = PartSet.Handle;
 pub const RigPart = PartSet.Part;
 /// A rig's mesh part's triangles over its sprite's image (`RigPart.mesh`).
 pub const RigMesh = PartSet.Mesh;
-/// A rig's part as posed: which part, its tint, and its matrix — or a mesh part's vertices — in the
-/// rig's frame (`poseRig`).
+/// A rig's part as posed: which part, its tint, its matrix — or a mesh part's vertices — in the rig's
+/// frame, and the silhouette it is drawn in (`poseRig`).
 pub const RigPartPose = PartSet.PartPose;
+/// Parts of a rig drawn as one shape: flat together, outlined round the whole, shaded, edged, toned and
+/// shadowed as it says, and composited among the rig's other parts in their order (`addRig`); a posed
+/// part names its own as a `RigSilhouette.Membership`.
+pub const RigSilhouette = PartSet.Silhouette;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
 pub const Drawable = union(enum) {
@@ -122,6 +127,8 @@ bloom_pass: BloomPass,
 // A second pass, not a second `render` of `sprites`: a pass writes its frame slot's buffer from the
 // start each time, so it renders once a frame.
 screen_pass: SpritePass,
+/// The frame's rig silhouettes, drawn into images of their own before the sprites composite them.
+silhouette_pass: SilhouettePass,
 
 /// A textured, solid or distance-field quad: what `draw` and `drawScreen` take.
 pub const Quad = SpritePass.Quad;
@@ -184,6 +191,9 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     var screen = try SpritePass.init(allocator, gpu, .{ .max_quads = 64, .max_triangles = 64, .clear_color = null });
     errdefer screen.deinit();
 
+    var silhouettes = try SilhouettePass.init(allocator, gpu);
+    errdefer silhouettes.deinit();
+
     var post = try PostPass.init(allocator, gpu);
     errdefer post.deinit();
 
@@ -209,6 +219,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
         .sprite_pass = sprites,
         .post_pass = post,
         .screen_pass = screen,
+        .silhouette_pass = silhouettes,
         .light_pass = lights,
         .bloom_pass = bloom,
     };
@@ -228,6 +239,7 @@ pub fn deinit(self: *Renderer2D) void {
     self.bloom_pass.deinit();
     self.light_pass.deinit();
     if (self.light_image) |image| self.gpu.destroyOffscreenTarget(image.target);
+    self.silhouette_pass.deinit();
     self.screen_pass.deinit();
     self.post_pass.deinit();
     self.sprite_pass.deinit();
@@ -314,12 +326,14 @@ pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: T
 }
 
 /// A rig's figure added to `group` at `placement` — its entity's — drawing none of `parts` until posed
-/// (`poseRig`), their atlases loaded into `assets`. A sprite an atlas lacks is `error.AtlasSpriteUnknown`,
-/// and a mesh part's sprite trimmed or rotated in its atlas `error.RigMeshSpriteTrimmed`, each logged
-/// with the name.
-pub fn addRig(self: *Renderer2D, group: Group, assets: *AssetSet, parts: []const RigPart, placement: math.Mat4f) AddRigError!RigHandle {
+/// (`poseRig`), their atlases loaded into `assets`, and the parts a pose names members of one of
+/// `silhouettes` drawn as it (copied; at most 256, each of at most 255 members). Drawn unlit, flat: a
+/// silhouette is not lit by the group's lights nor shaded by its parts' normal maps. A sprite an atlas
+/// lacks is `error.AtlasSpriteUnknown`, and a mesh part's sprite trimmed or rotated in its atlas
+/// `error.RigMeshSpriteTrimmed`, each logged with the name.
+pub fn addRig(self: *Renderer2D, group: Group, assets: *AssetSet, parts: []const RigPart, silhouettes: []const RigSilhouette, placement: math.Mat4f) AddRigError!RigHandle {
     _ = try self.groups.validate(group);
-    return self.rigs.add(assets, group, parts, placement);
+    return self.rigs.add(assets, group, parts, silhouettes, placement);
 }
 
 /// `part` added to the rig, at the index it returns — a part the rig's file does not name, a weapon the
@@ -490,7 +504,8 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     try self.shapes.draw(group, &self.sprite_pass, &self.screen_pass, view);
     try self.texts.draw(group, &self.sprite_pass, &self.screen_pass, view);
     try self.sprites.draw(group, &self.sprite_pass, &self.screen_pass, view);
-    try self.rigs.draw(group, &self.sprite_pass);
+    self.silhouette_pass.begin(size);
+    try self.rigs.draw(group, &self.sprite_pass, &self.silhouette_pass, .{ .view_projection = view_projection, .size = size, .content_scale = content_scale });
     try self.lights.draw(group, &self.light_pass);
 
     // Each records its own command buffer, and the order is the dependency: the sprites composite
@@ -499,12 +514,15 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     const environment = look.environment;
     self.background_pass.clear_color = .{ .float = look.clear_color.toArray() };
     try self.background_pass.render(frame, ndc_to_world, scene, look.backdrops.items);
+    // The silhouettes before the sprites that composite them.
+    const silhouettes = try self.silhouette_pass.render(frame);
     try self.sprite_pass.render(frame, view_projection, .{
         .color = scene.colorTarget(),
         .color_format = self.formats.color,
         .depth = scene.depthTarget(),
         .depth_format = self.formats.depth,
         .lit = .{ .mask = .{ .offscreen = scene.mask }, .normals = .{ .offscreen = scene.normals } },
+        .silhouettes = silhouettes,
         .size = scene.size,
     });
     // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.
@@ -533,6 +551,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
 fn discard(self: *Renderer2D) void {
     self.background_pass.discard();
     self.sprite_pass.discard();
+    self.silhouette_pass.discard();
     self.light_pass.discard();
     self.screen_pass.discard();
 }

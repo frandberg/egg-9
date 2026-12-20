@@ -81,7 +81,7 @@ struct spvDescriptorSetBuffer1
     spvDescriptor<sampler> u_samplers [[id(0)]][1] /* unsized array hack */;
 };
 
-constant spvUnsafeArray<float2, 4> _252 = spvUnsafeArray<float2, 4>({ float2(-1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0) });
+constant spvUnsafeArray<float2, 4> _254 = spvUnsafeArray<float2, 4>({ float2(-1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0) });
 
 struct main0_out
 {
@@ -101,21 +101,56 @@ struct main0_in
     float v_field_range [[user(locn6), flat]];
     float2 v_local [[user(locn7)]];
     float v_ellipse_hole [[user(locn8), flat]];
+    uint v_extra [[user(locn9)]];
 };
+
+static inline __attribute__((always_inline))
+float4 compositeSilhouette(constant PushConstants& push_constants, const spvDescriptorArray<texture2d<float>> u_textures, const spvDescriptorArray<sampler> u_samplers, thread float2& v_tex_coords, thread uint& v_tex_index, thread float& v_field_range, thread float& v_ellipse_hole, thread uint& v_extra)
+{
+    int2 texel = int2(floor(v_tex_coords));
+    uint _349 = v_extra;
+    float rank = floor((u_textures[_349].read(uint2(texel), 0).x * 255.0) + 0.5);
+    bool _367 = rank < v_field_range;
+    bool _374;
+    if (!_367)
+    {
+        _374 = rank > v_ellipse_hole;
+    }
+    else
+    {
+        _374 = _367;
+    }
+    if (_374)
+    {
+        return float4(0.0);
+    }
+    uint _381 = v_tex_index;
+    float4 color = u_textures[_381].read(uint2(texel), 0);
+    float4 _396;
+    if (color.w > 0.0)
+    {
+        _396 = float4(color.xyz / float3(color.w), color.w);
+    }
+    else
+    {
+        _396 = float4(0.0);
+    }
+    return _396;
+}
 
 static inline __attribute__((always_inline))
 uint findSamplerIndex(thread uint& v_flags, constant PushConstants& push_constants)
 {
-    uint _43;
+    uint _45;
     if ((v_flags & 536870912u) != 0u)
     {
-        _43 = push_constants.nearest_sampler;
+        _45 = push_constants.nearest_sampler;
     }
     else
     {
-        _43 = push_constants.linear_sampler;
+        _45 = push_constants.linear_sampler;
     }
-    return _43;
+    return _45;
 }
 
 static inline __attribute__((always_inline))
@@ -123,15 +158,15 @@ float coverDistance(thread const uint& sampler_index, const spvDescriptorArray<t
 {
     float2 across_x = dfdx(v_tex_coords);
     float2 across_y = dfdy(v_tex_coords);
-    uint _162 = v_tex_index;
-    uint _166 = sampler_index;
-    float2 size = float2(int2(u_textures[_162].get_width(), u_textures[_162].get_height()));
+    uint _164 = v_tex_index;
+    uint _168 = sampler_index;
+    float2 size = float2(int2(u_textures[_164].get_width(), u_textures[_164].get_height()));
     float texels = fast::max(length(across_x * size), length(across_y * size));
     if (texels <= 1.0)
     {
-        uint _190 = v_tex_index;
-        uint _194 = sampler_index;
-        float _distance = u_textures[_190].sample(u_samplers[_194], v_tex_coords).x;
+        uint _192 = v_tex_index;
+        uint _196 = sampler_index;
+        float _distance = u_textures[_192].sample(u_samplers[_196], v_tex_coords).x;
         float width = fast::max(0.5 * length(float2(dfdx(_distance), dfdy(_distance))), 9.9999997473787516355514526367188e-05);
         return smoothstep(0.5 - width, 0.5 + width, _distance);
     }
@@ -141,18 +176,22 @@ float coverDistance(thread const uint& sampler_index, const spvDescriptorArray<t
     float coverage = 0.0;
     for (int i = 0; i < 4; i++)
     {
-        float2 at = v_tex_coords + (((quarter_x * _252[i].x) + (quarter_y * _252[i].y)) * 0.5);
-        uint _271 = v_tex_index;
-        uint _275 = sampler_index;
-        float _distance_1 = u_textures[_271].sample(u_samplers[_275], at, gradient2d(quarter_x, quarter_y)).x;
+        float2 at = v_tex_coords + (((quarter_x * _254[i].x) + (quarter_y * _254[i].y)) * 0.5);
+        uint _273 = v_tex_index;
+        uint _277 = sampler_index;
+        float _distance_1 = u_textures[_273].sample(u_samplers[_277], at, gradient2d(quarter_x, quarter_y)).x;
         coverage += fast::clamp(((_distance_1 - 0.5) / span) + 0.5, 0.0, 1.0);
     }
     return 0.25 * coverage;
 }
 
 static inline __attribute__((always_inline))
-float4 findColor(thread uint& v_flags, constant PushConstants& push_constants, const spvDescriptorArray<texture2d<float>> u_textures, const spvDescriptorArray<sampler> u_samplers, thread float2& v_tex_coords, thread uint& v_tex_index, thread float& v_field_range, thread float4& v_color)
+float4 findColor(thread uint& v_flags, constant PushConstants& push_constants, const spvDescriptorArray<texture2d<float>> u_textures, const spvDescriptorArray<sampler> u_samplers, thread float2& v_tex_coords, thread uint& v_tex_index, thread float& v_field_range, thread float& v_ellipse_hole, thread uint& v_extra, thread float4& v_color)
 {
+    if ((v_flags & 33554432u) != 0u)
+    {
+        return compositeSilhouette(push_constants, u_textures, u_samplers, v_tex_coords, v_tex_index, v_field_range, v_ellipse_hole, v_extra);
+    }
     if ((v_flags & 1073741824u) != 0u)
     {
         return v_color;
@@ -163,9 +202,9 @@ float4 findColor(thread uint& v_flags, constant PushConstants& push_constants, c
         uint param = sampler_index;
         return float4(v_color.xyz, v_color.w * coverDistance(param, u_textures, u_samplers, v_tex_coords, v_tex_index, v_field_range));
     }
-    uint _373 = v_tex_index;
-    uint _377 = sampler_index;
-    float4 texel = u_textures[_373].sample(u_samplers[_377], v_tex_coords);
+    uint _456 = v_tex_index;
+    uint _460 = sampler_index;
+    float4 texel = u_textures[_456].sample(u_samplers[_460], v_tex_coords);
     return texel * v_color;
 }
 
@@ -183,9 +222,9 @@ float coverEllipse(thread float2& v_local, thread float& v_ellipse_hole)
 }
 
 static inline __attribute__((always_inline))
-float4 shadeSprite(thread uint& v_flags, constant PushConstants& push_constants, const spvDescriptorArray<texture2d<float>> u_textures, const spvDescriptorArray<sampler> u_samplers, thread float2& v_tex_coords, thread uint& v_tex_index, thread float& v_field_range, thread float2& v_local, thread float& v_ellipse_hole, thread float4& v_color)
+float4 shadeSprite(thread uint& v_flags, constant PushConstants& push_constants, const spvDescriptorArray<texture2d<float>> u_textures, const spvDescriptorArray<sampler> u_samplers, thread float2& v_tex_coords, thread uint& v_tex_index, thread float& v_field_range, thread float2& v_local, thread float& v_ellipse_hole, thread uint& v_extra, thread float4& v_color)
 {
-    float4 color = findColor(v_flags, push_constants, u_textures, u_samplers, v_tex_coords, v_tex_index, v_field_range, v_color);
+    float4 color = findColor(v_flags, push_constants, u_textures, u_samplers, v_tex_coords, v_tex_index, v_field_range, v_ellipse_hole, v_extra, v_color);
     if ((v_flags & 67108864u) != 0u)
     {
         color.w *= coverEllipse(v_local, v_ellipse_hole);
@@ -196,23 +235,23 @@ float4 shadeSprite(thread uint& v_flags, constant PushConstants& push_constants,
 static inline __attribute__((always_inline))
 float4 shadeNormal(thread const float& coverage, thread uint& v_flags, constant PushConstants& push_constants, thread uint& v_normal_index, const spvDescriptorArray<texture2d<float>> u_textures, const spvDescriptorArray<sampler> u_samplers, thread float2& v_tex_coords, thread float4& v_axes)
 {
-    bool _64 = v_normal_index == 4294967295u;
-    bool _72;
-    if (!_64)
+    bool _66 = v_normal_index == 4294967295u;
+    bool _74;
+    if (!_66)
     {
-        _72 = (v_flags & 1342177280u) != 0u;
+        _74 = (v_flags & 1342177280u) != 0u;
     }
     else
     {
-        _72 = _64;
+        _74 = _66;
     }
-    if (_72)
+    if (_74)
     {
         return float4(0.5, 0.5, 0.0, coverage);
     }
-    uint _87 = v_normal_index;
-    uint _96 = findSamplerIndex(v_flags, push_constants);
-    float4 texel = u_textures[_87].sample(u_samplers[_96], v_tex_coords);
+    uint _89 = v_normal_index;
+    uint _98 = findSamplerIndex(v_flags, push_constants);
+    float4 texel = u_textures[_89].sample(u_samplers[_98], v_tex_coords);
     float2 local = (texel.xy * 2.0) - float2(1.0);
     if ((v_flags & 2147483648u) != 0u)
     {
@@ -228,7 +267,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
     main0_out out = {};
-    float4 color = shadeSprite(in.v_flags, push_constants, u_textures, u_samplers, in.v_tex_coords, in.v_tex_index, in.v_field_range, in.v_local, in.v_ellipse_hole, in.v_color);
+    float4 color = shadeSprite(in.v_flags, push_constants, u_textures, u_samplers, in.v_tex_coords, in.v_tex_index, in.v_field_range, in.v_local, in.v_ellipse_hole, in.v_extra, in.v_color);
     out.frag_color = color;
     out.frag_unlit = float4(float((in.v_flags & 134217728u) != 0u), 0.0, 0.0, color.w);
     float param = color.w;
