@@ -7,7 +7,7 @@ component lives under the system that consumes it, and the root holds `root.zig`
 The systems: `assets/` (`AssetSet`); `audio/` (the `Source` component, a sound an entity plays from
 where it is in either kind of world, and the `SourceSet` that plays them); `camera/` (the camera and the opt-in `PanZoom2D`, `Follow2D`, `Fly3D` and
 `Orbit3D` controllers); `ui/`, a game's own UI on the screen layer (`Ui`, `Style`, the `Layout` it is placed by, and the `Pose`, `Easing`, `Spring` and `Animation` its elements move by); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
-`SpritePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
+`SpritePass`, `SilhouettePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
 the drawables section below): `sprite/`, the `Sprite` component — an atlas sprite named by
@@ -337,7 +337,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **A quad names a texture, not an offscreen target.** A sampled target has global indices too, one
     per frame slot, but which is current is known only while recording
     (`CommandBuffer.offscreenTextureIndex`); drawing a render target as a sprite means a quad that
-    carries a target handle and is resolved on the recorder — small, and waiting for a user.
+    carries a target handle and is resolved on the recorder — small, and waiting for a user. **The
+    one exception is the renderer's own**: a rig silhouette's composite (`QuadData.silhouette`) samples
+    the frame's silhouette images, which `render` is handed in its `Target` and resolves on the recorder
+    for every composite at once, naming them as sampled targets — no handle in the quad.
   - **A quad with no texture is a solid quad of its tint** (`Quad.texture = null`, the solid bit;
     the shader returns the tint without sampling). Optional rather than defaulted, so a forgotten
     texture is not silently a white square, and no white texture has to be loaded to stand for
@@ -358,10 +361,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     buffer needs no rebinding because the next frame simply asks again.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere.
-  - **The flags ride in the texture word's top six bits** — ellipse in bit 26, unlit in 27, distance
-    in 28, nearest in 29, solid in 30, rotated in 31 — and `render` asserts no texture index reaches
-    them: 26 bits of index is far past any device's table (a million entries is 20 bits), so one that
-    does cannot happen, not an error a caller handles. A normal map's index has a word of its own (`normal_index`), since the
+  - **The flags ride in the texture word's top seven bits** — a silhouette's composite in bit 25,
+    ellipse in 26, unlit in 27, distance in 28, nearest in 29, solid in 30, rotated in 31 — and `render`
+    asserts no texture index reaches them: 25 bits of index is far past any device's table (a million
+    entries is 20 bits), so one that does cannot happen, not an error a caller handles. A normal map's index has a word of its own (`normal_index`), since the
     texture word has no bit to spare, a distance field's range takes another and an ellipse's hole a
     third; the record is 80 B, five 16-byte rows. The shaders read the same bits from `shaders/quad_flags.glsl`, and `"the texture
     word's bits are the ones the shaders read"` reads that header and compares, so a bit moved on one
@@ -471,6 +474,82 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     touched and its `QuadData` copied. Skipping entities wholesale is broad-phase, needs a spatial
     structure, and belongs to whoever owns them: the renderer has no idea how the world is laid out.
     Both are worth having; this one is nearly free and holds regardless of what the caller submits.
+
+## Rig silhouettes: `renderer2d/rig/silhouette.zig`, `SilhouettePass`
+
+- **A rig's figure may draw parts as one silhouette** (`Renderer2D.RigSilhouette`, what a rig's groups
+  are drawn as — `asset.Rig.Group`): flat together, outlined around the whole shape, shaded on the side
+  away from a light, edged where a later member lies over an earlier one, each member toned — faded in
+  from a point — its edge faded near a point, and casting a shadow onto the earlier members. The
+  renderer names no rig: a posed part is a member of a silhouette or of none
+  (`RigPartPose.silhouette`), and the points its fades are measured from are handed with each pose, in
+  the figure's frame, as its vertices are.
+- **The order is the figure's, kept exactly.** A rig is drawn at one depth in its pose's order, so the
+  only things that can come between a silhouette's members are the figure's own other parts, and the
+  order is known every frame. Each pose's members fall into **runs** — members next to each other in
+  the order, no other part between (`findRuns`; a member of another silhouette ends a run too). The
+  silhouette is drawn into images of its own, then composited back into the sprite stream at the
+  rig's depth: the outline once, where its first member is drawn, keeping only the pixels outside the
+  silhouette; then a quad per run where the run starts, keeping only that run's members' pixels. So a
+  part drawn after members covers them and the outline, a later run covers a part drawn before it, and
+  nothing of a run covers the outline's ring. Ties at one depth keep the order they came in, the sprite
+  pass's stable sort, which is what places each composite.
+- **The images are one set for every silhouette of the frame** (`SilhouettePass`): a region each, at
+  the output's resolution — the members' bounds on the output, padded by the outline and a pixel,
+  cut to the output and as far past it as any effect reads and a pixel — packed in rows at fixed
+  pixels, so the images growing to hold a frame's regions moves none. **Cut by the reach, not the
+  outline**: a pixel on the output's edge reads a shade's, a shadow's or an inner edge's offset away,
+  and a region ending sooner would read its own edge as the silhouette's — a false shade band, a lost
+  shadow along the screen's edge.
+  - **Their room is two outputs tall** (`max_heights`), so a frame of figures filling the output more
+    than twice over draws the rest as their parts rather than holding images many outputs large — each
+    a frame slot's, in three images of up to eight bytes a pixel. **And they shrink**: after
+    `shrink_after_frames` (120) frames in a row needing at most half their height, they are made again
+    at what is needed, so a moment of many figures does not keep its memory for the run. Not shrunk at
+    once, which would remake them each time a crowd comes and goes. Three images: the flat color, premultiplied, and
+  beside it each pixel's **rank** — which member of its silhouette is on top, by its place in the draw
+  order from 1, 0 for none (`ranks_format`, r8) — drawn by a sprite pass of the silhouette pass's own
+  (`Target.ranks`, `batch_ranked.frag`) with every member clipped to its region; then the effect color,
+  a quad per region (`silhouette.vert`, `silhouette.frag`) reading the other two by texel. A rank is
+  written whole wherever a member covers any of the pixel (alpha 1 or 0 under the blend), so the
+  topmost member's is exact. A composite then samples the effect color and the rank by texel — its
+  texture coordinates are the images' pixels, so they never move when the images grow — and keeps the
+  pixel when its rank is in the composite's window.
+  - **Ranks, not member indices**: what each effect asks is which member is *later*, and a rank says
+    it whatever order a clip's draw order puts the members in. Each region's members' records are
+    handed in rank order, per frame, read by address as every per-frame record is (`GpuRegion`,
+    `GpuMember`). So a silhouette holds at most 255 members (`asset.Rig.max_group_slots`), each named
+    by one part of a pose at most, and a figure 256 silhouettes (`asset.Rig.max_groups`).
+  - **Where a pixel is partly covered, the outline is under it in the effect color**, composited there:
+    the run keeping that pixel draws the outline beneath its edge, and the outline's composite keeps
+    only rank 0. Without it a silhouette's soft edge would show the scene through a gap in the line.
+  - **Unlit and flat**: a composite writes the unlit mask whole and the normal buffer flat, so a
+    silhouette's look is its effects', not the group's lights' or its parts' normal maps.
+  - **Each effect is a disc of texel reads at most `max_effect_pixels` (8) wide**, in the output's pixels
+    whatever the silhouette asks: a line's width, a shade's or a shadow's offset. The outline is the
+    most of the silhouette's coverage within its width, each texel weighted by how much of the line
+    reaches it (`coverWithin`: whole to the width, the pixel's share across the last); the inner edge
+    the same over later members' ranks, times their fade. Not a distance field (jump flooding) of the
+    region: a field is passes per region and a buffer more for widths of a few pixels a figure needs.
+  - **A cast shadow is per pixel, from the ranks**: a pixel is in a later member's shadow when the
+    rank its offset toward the light reads is that member's. So it falls only on members earlier than
+    the caster, and only where the caster's own topmost pixels reach — a caster partly under another
+    later member casts less than its whole shape would. The approximation is the ranks': one member a
+    pixel.
+  - **Lengths are the figure's units or points** (`Unit`): the figure's scaled by its placement and the
+    camera's zoom (`measurePixels`, the mean of the scale), points by the display's content scale. The
+    light is a direction in the world, turned onto the output with the camera, so a mirrored figure
+    keeps its shade on the scene's dark side.
+  - **A silhouette the images have no room for is drawn as its parts**, each by itself, logged once per
+    rig: past their two outputs' height, or a region wider than the rows, which cut to the output it
+    never is. One wholly off the output and its outline draws nothing. Out of memory is never that fallback:
+    every record is reserved before a region is placed, and the error goes up.
+- **The golden tests probe each rule by hand** (`tests/rendering/renderer2d.zig`): an outline's ring at
+  its width in figure units at two zooms and in points, the draw order across two runs and a part
+  between them — against `references/silhouettes.png` too — the shade, and no false shade where a
+  figure crosses the output's edge, a tone and its fade, an inner edge far from its point and not near
+  it, a shadow on the earlier member alone, and a mesh member drawn over frames on one renderer as the
+  images grow for a taller pose and shrink back.
 
 ## renderer2d/BackgroundPass.zig
 
@@ -1521,6 +1600,11 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     when the skeleton is made** (`Skeleton.InitError`): the first would sample its neighbors in the
     page, the second has no rest to move from. The format cannot check either: it knows neither the
     sprite's size nor the bones' rest matrices.
+- **A slot in a group is drawn in its group's silhouette** (`asset.Rig.Group`): the skeleton resolves
+  each grouped slot to its group, its place among the group's slots and its fades' bones
+  (`Skeleton.GroupSlot`); `listDraws` names each part's slot, so whoever hands the figure its pose says
+  which member each part is. The draw order stays the pose's: a clip reordering slots reorders the
+  group's runs with them.
 - **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
@@ -1604,7 +1688,14 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   another animator is refused, and one past what the rig has (`error.RigIdOutOfRange`) — a game rebuilt
   against a newer rig than the one the world made its skeleton from. `setRigIkTarget` sets an ik
   constraint's target in the world, refusing a transform constraint's id (`error.RigConstraintNotIk`).
-  A clip whose file names another rig is refused by name (`error.RigClipOfAnotherRig`). Poses are a
+  A clip whose file names another rig is refused by name (`error.RigClipOfAnotherRig`). **A rig's
+  groups are its figure's silhouettes** (`Renderer2D.RigSilhouette`, `renderer2d/rig/`), made from the
+  file when the rig spawns — lengths in the rig's pixels taken to the figure's world units by its
+  scale, points left as points, the light's degrees a direction — and each pose names every drawn
+  part's member by its slot (`Skeleton.Slot.group`, `RigSet.Draw.slot`) with its fades' bones where
+  the pose put them (`RigSet.boneOrigin`): a game draws its groups with no code of its own. Nothing of
+  a group is set by the game at run time yet — a team's outline color would be the first call, with
+  generated group ids. Poses are a
   step's, not blended between steps: the figure's placement is blended as every drawable's is, the
   bones' motion within it steps at the step's rate.
 

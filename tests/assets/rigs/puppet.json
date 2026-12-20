@@ -1,5 +1,5 @@
 {
-  "format": "egg9.rig", "version": 1,
+  "format": "egg9.rig", "version": 4,
   "pixels_per_unit": 8,
   "bones": [
     { "name": "root" },
@@ -13,5 +13,9 @@
     { "name": "flat", "atlas": "ebd99c00-80c8-4b0c-8f81-0795db67ffff", "sprite": "flat" },
     { "name": "tilted", "atlas": "ebd99c00-80c8-4b0c-8f81-0795db67ffff", "sprite": "tilted", "x": 4,
       "points": [{ "name": "tip", "x": 4 }] }
+  ],
+  "groups": [
+    { "name": "figure", "light": 90, "outline": { "width": 2, "color": [1, 0, 0, 1] }, "inner_edge": { "width": 1 },
+      "slots": [{ "slot": "item", "tone": 0.5, "edge_fade": { "bone": "arm", "near": 1, "far": 4 } }, { "slot": "body" }] }
   ]
 }

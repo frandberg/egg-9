@@ -210,6 +210,7 @@ test {
     _ = @import("renderer2d/BackgroundPass.zig");
     _ = @import("renderer2d/PostPass.zig");
     _ = @import("renderer2d/LightPass.zig");
+    _ = @import("renderer2d/SilhouettePass.zig");
     _ = @import("render_parts/BloomPass.zig");
     _ = @import("render_parts/display.zig");
     _ = @import("render_parts/fullscreen.zig");
@@ -223,6 +224,7 @@ test {
     _ = @import("renderer2d/light/lights.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
     _ = @import("renderer2d/rig/PartSet.zig");
+    _ = @import("renderer2d/rig/silhouette.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("renderer2d/text/texts.zig");
     _ = @import("renderer2d/shape/shapes.zig");

@@ -1507,3 +1507,335 @@ fn expectProbeSet(pixels: []const u8, width: usize, set: []const Probe) !void {
     }
     if (failures > 0) return error.ProbeMismatch;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// A rig's silhouettes. Each scene is a rig of 8 x 8 sprites of solid red, green, blue and white, drawn
+// onto a 64 x 32 output, one world unit a pixel about the origin, so a square centered on (x, y) covers
+// columns x + 28 to x + 35 and rows 12 - y to 19 - y. Every probe below is derived from that, the sRGB
+// encode and the silhouette pass's rules, in the comment beside it.
+
+const rig_size = math.Size2Du{ .width = 64, .height = 32 };
+const magenta_line: math.Color = .{ .r = 1, .g = 0, .b = 1, .a = 1 };
+
+/// An `Assets` holding one atlas — `rig_layout` on a page the test made — and nothing else: the calls a
+/// renderer makes to load, wait for, read and give back an atlas.
+const RigAtlas = struct {
+    var atlas: engine.Assets.Atlas = undefined;
+    fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) engine.Assets.Error!void {}
+    fn wait(_: *anyopaque, _: asset.Handle) engine.Assets.Error!void {}
+    fn get(_: *anyopaque, _: asset.AtlasHandle) ?engine.Assets.Atlas {
+        return atlas;
+    }
+    fn unload(_: *anyopaque, _: asset.Handle) void {}
+    const vtab: engine.Assets.VTab = vtab: {
+        var table: engine.Assets.VTab = undefined;
+        table.loadAtlas = &loadAtlas;
+        table.wait = &wait;
+        table.atlas = &get;
+        table.unload = &unload;
+        break :vtab table;
+    };
+    const handle: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
+};
+
+/// Four 8 x 8 sprites on a 16 x 16 page, laid out as `Fixtures.quadrants` is: red, green / blue, white.
+const rig_layout: asset.AtlasLayout = .{
+    .frames = &.{
+        .{ .filename = "red", .frame = .{ .x = 0, .y = 0, .w = 8, .h = 8 } },
+        .{ .filename = "green", .frame = .{ .x = 8, .y = 0, .w = 8, .h = 8 } },
+        .{ .filename = "blue", .frame = .{ .x = 0, .y = 8, .w = 8, .h = 8 } },
+        .{ .filename = "white", .frame = .{ .x = 8, .y = 8, .w = 8, .h = 8 } },
+    },
+    .meta = .{ .image = "rig.png", .size = .{ .w = 16, .h = 16 } },
+};
+
+/// A rig's part, posed: its sprite's square — a pixel a unit — centered on (`x`, `y`) and stretched by
+/// `scale`, in silhouette 0 as `member`, or in none.
+const RigPiece = struct {
+    sprite: []const u8,
+    x: f32,
+    y: f32 = 0,
+    scale: [2]f32 = .{ 1, 1 },
+    member: ?u8 = null,
+    tone_from: math.Vec2f = .{ .x = 0, .y = 0 },
+    edge_from: math.Vec2f = .{ .x = 0, .y = 0 },
+};
+
+/// `pieces` drawn as a rig with `silhouette`, in their order, through `camera`, onto a `rig_size` output
+/// cleared to `clear`, read back into `pixels`.
+fn renderRig(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, pieces: []const RigPiece, clear: math.Color, pixels: []u8) !void {
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const page = try Fixtures.texture(gpu, 16, 16, struct {
+        fn at(x: usize, y: usize) [4]u8 {
+            return Fixtures.quadrant(x, y, 8, .{ Fixtures.red, Fixtures.green, Fixtures.blue, Fixtures.white });
+        }
+    }.at);
+    defer gpu.destroyTexture(page);
+    try Fixtures.waitForUploads(gpu);
+    RigAtlas.atlas = .{ .page = page, .layout = &rig_layout, .pixels_per_unit = 1, .filter = .nearest };
+    var context: u8 = 0;
+    var assets: engine.AssetSet = .init(allocator, .{ .ctx = &context, .vtab = &RigAtlas.vtab });
+    defer assets.deinit();
+
+    const Renderer2D = engine.renderer2d.Renderer2D;
+    var renderer = try Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    renderer.setClearColor(group, clear);
+    var parts: [8]Renderer2D.RigPart = undefined;
+    var poses: [8]Renderer2D.RigPartPose = undefined;
+    for (pieces, parts[0..pieces.len], poses[0..pieces.len], 0..) |piece, *part, *pose, index| {
+        part.* = .{ .atlas = RigAtlas.handle, .sprite = piece.sprite };
+        pose.* = .{
+            .part = @intCast(index),
+            .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = piece.x, .y = piece.y, .z = 0 }, .scale = .{ .x = piece.scale[0], .y = piece.scale[1] }, .rotation = 0 }).mat4() },
+            .silhouette = if (piece.member) |member| .{ .silhouette = 0, .member = member, .tone_from = piece.tone_from, .edge_from = piece.edge_from } else null,
+        };
+    }
+    const rig = try renderer.addRig(group, &assets, parts[0..pieces.len], &.{silhouette}, (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }).mat4());
+    try renderer.poseRig(rig, poses[0..pieces.len]);
+    try renderSized(backend, &renderer, group, camera, rig_size, .r8g8b8a8_srgb, pixels);
+}
+
+const pixel_camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
+
+test "a silhouette's outline is a ring as wide as it says, in the figure's units scaled by the zoom and in points not" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const square = [_]RigPiece{.{ .sprite = "red", .x = 0, .member = 0 }};
+
+    // Two units wide, a pixel a unit: the red square on columns 28..35, rows 12..19. A pixel k out from
+    // the nearest red one is covered by `clamp(2 + 1 - k, 0, 1)` of the line: whole at 1 and 2, none at
+    // 3, where the clear shows — black.
+    try renderRig(backend, pixel_camera, .{ .outline = .{ .width = 2, .color = magenta_line }, .members = &.{.{}} }, &square, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 31, .row = 15, .rgba = Fixtures.red, .what = "inside the silhouette, its slot's color" },
+        .{ .column = 27, .row = 15, .rgba = Fixtures.magenta, .what = "outline, a pixel left" },
+        .{ .column = 26, .row = 15, .rgba = Fixtures.magenta, .what = "outline, two pixels left" },
+        .{ .column = 25, .row = 15, .rgba = Fixtures.black, .what = "past the outline, left" },
+        .{ .column = 37, .row = 15, .rgba = Fixtures.magenta, .what = "outline, two pixels right" },
+        .{ .column = 38, .row = 15, .rgba = Fixtures.black, .what = "past the outline, right" },
+        .{ .column = 31, .row = 10, .rgba = Fixtures.magenta, .what = "outline, two pixels up" },
+        .{ .column = 31, .row = 9, .rgba = Fixtures.black, .what = "past the outline, up" },
+    });
+
+    // Zoomed to two pixels a unit, the square is 16 pixels, columns 24..39 and rows 8..23. The figure's
+    // two units are four pixels now: columns 20..23 the line, 19 the clear.
+    const zoomed: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 2.0 } }) };
+    try renderRig(backend, zoomed, .{ .outline = .{ .width = 2, .color = magenta_line }, .members = &.{.{}} }, &square, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 20, .row = 15, .rgba = Fixtures.magenta, .what = "figure units zoomed: four pixels out" },
+        .{ .column = 19, .row = 15, .rgba = Fixtures.black, .what = "figure units zoomed: past four pixels" },
+    });
+    // Two points at a pixel a point stay two pixels at any zoom: columns 22..23, 21 the clear.
+    try renderRig(backend, zoomed, .{ .unit = .points, .outline = .{ .width = 2, .color = magenta_line }, .members = &.{.{}} }, &square, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 22, .row = 15, .rgba = Fixtures.magenta, .what = "points zoomed: two pixels out" },
+        .{ .column = 21, .row = 15, .rgba = Fixtures.black, .what = "points zoomed: past two pixels" },
+        .{ .column = 24, .row = 15, .rgba = Fixtures.red, .what = "points zoomed: the square's own edge" },
+    });
+}
+
+test "a silhouette keeps the draw order: a later run covers a slot drawn before it, and a slot drawn after covers the group and its outline" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // Red in the silhouette at x -6 (columns 22..29), green in none at 0 (28..35), blue in the silhouette
+    // at 6 (34..41), drawn in that order: two runs around a slot outside them.
+    const pieces = [_]RigPiece{
+        .{ .sprite = "red", .x = -6, .member = 0 },
+        .{ .sprite = "green", .x = 0 },
+        .{ .sprite = "blue", .x = 6, .member = 1 },
+    };
+    try renderRig(backend, pixel_camera, .{ .outline = .{ .width = 2, .color = magenta_line }, .members = &.{ .{}, .{} } }, &pieces, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &rig_order_probes);
+    try reference.expect(std.testing.allocator, rig_size, &pixels, "tests/rendering/references/silhouettes.png");
+}
+
+const rig_order_probes = [_]Probe{
+    .{ .column = 24, .row = 15, .rgba = Fixtures.red, .what = "the first run" },
+    .{ .column = 38, .row = 15, .rgba = Fixtures.blue, .what = "the second run" },
+    // Columns 28..29: red, then green over it — a slot drawn after the group's covers it.
+    .{ .column = 28, .row = 15, .rgba = Fixtures.green, .what = "a slot drawn after a run covers it" },
+    // Columns 34..35: green, then blue over it — the run after the slot covers it.
+    .{ .column = 35, .row = 15, .rgba = Fixtures.blue, .what = "a run drawn after a slot covers it" },
+    // Columns 30..33 are within two pixels of red or blue, so all the outline — under green, drawn
+    // after it.
+    .{ .column = 31, .row = 15, .rgba = Fixtures.green, .what = "a slot drawn after the outline covers it" },
+    // The outline round both runs as one silhouette.
+    .{ .column = 20, .row = 15, .rgba = Fixtures.magenta, .what = "the outline left of the first run" },
+    .{ .column = 19, .row = 15, .rgba = Fixtures.black, .what = "past the outline, left" },
+    .{ .column = 43, .row = 15, .rgba = Fixtures.magenta, .what = "the outline right of the second run" },
+    .{ .column = 44, .row = 15, .rgba = Fixtures.black, .what = "past the outline, right" },
+    .{ .column = 24, .row = 11, .rgba = Fixtures.magenta, .what = "the outline over the first run" },
+    // Over green, (2, 3) from red's corner and (3, 3) from blue's: farther than 3 pixels, no line.
+    .{ .column = 31, .row = 9, .rgba = Fixtures.black, .what = "nothing above the slot between" },
+};
+
+test "a silhouette is shaded on the side away from its light, and each slot toned, faded in from its bone" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // The light toward +x, the shade two pixels at half darkness: a pixel is shaded where the pixel two
+    // to its left is outside — columns 28 and 29 of the square on 28..35 — red 1 × 0.5 = 0.5, encoded
+    // 188. Column 30 and the right edge are red whole.
+    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &.{.{ .sprite = "red", .x = 0, .member = 0 }}, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 28, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "shaded, the rim away from the light" },
+        .{ .column = 29, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "shaded, two pixels in" },
+        .{ .column = 30, .row = 15, .rgba = Fixtures.red, .what = "unshaded three pixels in" },
+        .{ .column = 35, .row = 15, .rgba = Fixtures.red, .what = "unshaded on the side toward the light" },
+    });
+
+    // Two red slots: the first at x -8 (columns 20..27) toned 0.5 whole — encoded 188 — the second at
+    // 8 (36..43) toned 0.5 faded in over 4 units from (4, 0.5), its left edge on row 15's center. Column
+    // 36's center is 0.5 from it: 1 − 0.5 × 0.125 = 0.9375, encoded 248. Column 41's is 6.5 away, past 4:
+    // 188.
+    try renderRig(backend, pixel_camera, .{ .members = &.{ .{ .tone = 0.5 }, .{ .tone = 0.5, .tone_distance = 4 } } }, &.{
+        .{ .sprite = "red", .x = -8, .member = 0 },
+        .{ .sprite = "red", .x = 8, .member = 1, .tone_from = .{ .x = 4, .y = 0.5 } },
+    }, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 24, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "toned whole" },
+        .{ .column = 36, .row = 15, .rgba = .{ 248, 0, 0, 255 }, .what = "toned little beside its bone" },
+        .{ .column = 41, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "toned whole past its distance" },
+    });
+}
+
+test "an inner edge lines an earlier slot where a later one lies over it, faded near the later slot's bone" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // Red first on columns 28..35, blue after it on 32..39. A one-pixel edge falls on red's column 31,
+    // a pixel from blue, black; column 30 is two pixels from it, red. Blue's fade from (0, 4) is a step at
+    // 3 units: row 19's pixel on column 31, center (−0.5, −3.5), is 7.5 from it — edged; row 12's,
+    // (−0.5, 3.5), is 0.7 — not.
+    try renderRig(backend, pixel_camera, .{ .inner_edge = .{ .width = 1, .color = .black }, .members = &.{ .{}, .{ .edge_fade = .{ .near = 3, .far = 3 } } } }, &.{
+        .{ .sprite = "red", .x = 0, .member = 0 },
+        .{ .sprite = "blue", .x = 4, .member = 1, .edge_from = .{ .x = 0, .y = 4 } },
+    }, .{ .r = 0.25, .g = 0.25, .b = 0.25, .a = 1 }, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 31, .row = 19, .rgba = Fixtures.black, .what = "edged far from the later slot's bone" },
+        .{ .column = 31, .row = 12, .rgba = Fixtures.red, .what = "not edged near the later slot's bone" },
+        .{ .column = 30, .row = 19, .rgba = Fixtures.red, .what = "not edged past the edge's width" },
+        .{ .column = 33, .row = 19, .rgba = Fixtures.blue, .what = "the later slot itself, no edge" },
+        // The clear: 0.25 encoded is 137, and nothing of the group's lines it.
+        .{ .column = 26, .row = 15, .rgba = .{ 137, 137, 137, 255 }, .what = "outside the group, no edge" },
+    });
+}
+
+test "a slot's shadow falls away from the light onto the group's earlier slots alone" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // Red first on columns 28..35, rows 12..19; blue after it on 36..43, twice as tall — rows 8..23 — its
+    // shadow two pixels from the light at +x, half dark. A pixel is under it where the pixel two to its
+    // right is blue: red's columns 34 and 35, 1 × 0.5 = 0.5, encoded 188; 33 is not. Row 9 has no red, so
+    // the clear on column 34 there — 0.25, 137 — is no slot and takes no shadow; blue takes none of its
+    // own.
+    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .members = &.{ .{}, .{ .shadow = .{ .offset = 2, .darkness = 0.5 } } } }, &.{
+        .{ .sprite = "red", .x = 0, .member = 0 },
+        .{ .sprite = "blue", .x = 8, .scale = .{ 1, 2 }, .member = 1 },
+    }, .{ .r = 0.25, .g = 0.25, .b = 0.25, .a = 1 }, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 34, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "the earlier slot in the shadow" },
+        .{ .column = 35, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "the earlier slot in the shadow, beside the caster" },
+        .{ .column = 33, .row = 15, .rgba = Fixtures.red, .what = "the earlier slot past the shadow" },
+        .{ .column = 34, .row = 9, .rgba = .{ 137, 137, 137, 255 }, .what = "no slot, no shadow" },
+        .{ .column = 37, .row = 15, .rgba = Fixtures.blue, .what = "the caster takes none of its own" },
+    });
+}
+
+test "a silhouette crossing the output's edge reads what lies past it, so its shade falls only where it is" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // Red at x −32 covers columns −4..3, half past the output's left edge. The light toward +x, the shade
+    // two pixels: a pixel is shaded where the one two to its left is outside, which on the output is
+    // none — column 0 reads column −2, red. A region cut a pixel past the edge would read −2 as
+    // outside, and shade columns 0 and 1 to 188.
+    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &.{.{ .sprite = "red", .x = -32, .member = 0 }}, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 0, .row = 15, .rgba = Fixtures.red, .what = "the output's edge, its left past it red" },
+        .{ .column = 1, .row = 15, .rgba = Fixtures.red, .what = "a pixel in from the edge" },
+        .{ .column = 3, .row = 15, .rgba = Fixtures.red, .what = "the square's right edge, toward the light" },
+        .{ .column = 4, .row = 15, .rgba = Fixtures.black, .what = "past the square" },
+    });
+}
+
+/// A 64 x 128 output, one unit a pixel about the origin: a square centered on (x, y) covers columns
+/// x + 28 to x + 35 and rows 60 − y to 67 − y.
+const tall_size = math.Size2Du{ .width = 64, .height = 128 };
+
+test "a mesh member is drawn frame after frame on one renderer, the images growing for a taller pose and shrinking back" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const page = try Fixtures.texture(gpu, 16, 16, struct {
+        fn at(x: usize, y: usize) [4]u8 {
+            return Fixtures.quadrant(x, y, 8, .{ Fixtures.red, Fixtures.green, Fixtures.blue, Fixtures.white });
+        }
+    }.at);
+    defer gpu.destroyTexture(page);
+    try Fixtures.waitForUploads(gpu);
+    RigAtlas.atlas = .{ .page = page, .layout = &rig_layout, .pixels_per_unit = 1, .filter = .nearest };
+    var context: u8 = 0;
+    var assets: engine.AssetSet = .init(allocator, .{ .ctx = &context, .vtab = &RigAtlas.vtab });
+    defer assets.deinit();
+
+    const Renderer2D = engine.renderer2d.Renderer2D;
+    var renderer = try Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    renderer.setClearColor(group, .black);
+    // Red as a mesh of two triangles over its whole image, its corners from the top-left
+    // counterclockwise; blue a quad. Both in a silhouette outlined a pixel wide.
+    const uvs = [_][2]f32{ .{ 0, 0 }, .{ 0, 8 }, .{ 8, 8 }, .{ 8, 0 } };
+    const triangles = [_][3]u16{ .{ 0, 1, 2 }, .{ 2, 3, 0 } };
+    const rig = try renderer.addRig(group, &assets, &.{
+        .{ .atlas = RigAtlas.handle, .sprite = "red", .mesh = .{ .uvs = &uvs, .triangles = &triangles } },
+        .{ .atlas = RigAtlas.handle, .sprite = "blue" },
+    }, &.{.{ .outline = .{ .width = 1, .color = magenta_line }, .members = &.{ .{}, .{} } }}, (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }).mat4());
+    const blue: Renderer2D.RigPartPose = .{ .part = 1, .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = 8, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }).mat4() }, .silhouette = .{ .silhouette = 0, .member = 1 } };
+    const square = [_]math.Vec2f{ .{ .x = -4, .y = 4 }, .{ .x = -4, .y = -4 }, .{ .x = 4, .y = -4 }, .{ .x = 4, .y = 4 } };
+    const stretched = [_]math.Vec2f{ .{ .x = -4, .y = 50 }, .{ .x = -4, .y = -50 }, .{ .x = 4, .y = -50 }, .{ .x = 4, .y = 50 } };
+    var pixels: [tall_size.width * tall_size.height * 4]u8 = undefined;
+
+    // The square: red on columns 28..35 and blue on 36..43, rows 60..67, a pixel of outline round
+    // them both and the clear a pixel further. Its region is 12 rows: the images' first 64.
+    const square_probes = [_]Probe{
+        .{ .column = 30, .row = 63, .rgba = Fixtures.red, .what = "the mesh member" },
+        .{ .column = 40, .row = 63, .rgba = Fixtures.blue, .what = "the quad member" },
+        .{ .column = 27, .row = 63, .rgba = Fixtures.magenta, .what = "the outline left of the mesh" },
+        .{ .column = 26, .row = 63, .rgba = Fixtures.black, .what = "past the outline" },
+        .{ .column = 30, .row = 59, .rgba = Fixtures.magenta, .what = "the outline over the mesh" },
+        .{ .column = 30, .row = 58, .rgba = Fixtures.black, .what = "past it" },
+        .{ .column = 44, .row = 63, .rgba = Fixtures.magenta, .what = "the outline right of the quad" },
+    };
+    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &square }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue });
+    try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
+    try expectProbeSet(&pixels, tall_size.width, &square_probes);
+    try std.testing.expectEqual(@as(u32, 64), renderer.silhouette_pass.images.?.size.height);
+
+    // The mesh stretched to rows 14..113: a region of 104 rows, past the images' 64 — they grow to 128,
+    // packed again from their top, and both frames draw where they should.
+    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &stretched }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue });
+    try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
+    try expectProbeSet(&pixels, tall_size.width, &.{
+        .{ .column = 30, .row = 20, .rgba = Fixtures.red, .what = "the stretched mesh, near its top" },
+        .{ .column = 30, .row = 110, .rgba = Fixtures.red, .what = "the stretched mesh, near its bottom" },
+        .{ .column = 30, .row = 13, .rgba = Fixtures.magenta, .what = "the outline over the stretched mesh" },
+        .{ .column = 30, .row = 12, .rgba = Fixtures.black, .what = "past it" },
+        .{ .column = 27, .row = 20, .rgba = Fixtures.magenta, .what = "the outline beside it, far from the quad" },
+        .{ .column = 40, .row = 63, .rgba = Fixtures.blue, .what = "the quad member, as it was" },
+        .{ .column = 40, .row = 58, .rgba = Fixtures.black, .what = "two pixels over the quad, five from the mesh" },
+    });
+    try std.testing.expectEqual(@as(u32, 128), renderer.silhouette_pass.images.?.size.height);
+
+    // Square again: the images hold more than twice its need, kept for 119 frames and made again at 64
+    // on the 120th — still drawn as it should be.
+    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &square }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue });
+    for (1..@TypeOf(renderer.silhouette_pass).shrink_after_frames) |_| {
+        try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
+        try std.testing.expectEqual(@as(u32, 128), renderer.silhouette_pass.images.?.size.height);
+    }
+    try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
+    try std.testing.expectEqual(@as(u32, 64), renderer.silhouette_pass.images.?.size.height);
+    try expectProbeSet(&pixels, tall_size.width, &square_probes);
+}

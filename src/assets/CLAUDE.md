@@ -339,9 +339,28 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
       constraint with a transform's mixes — are `checkAgainst`'s (`Mismatch.What.constraint`,
       `constraint_key_mismatched`); a track keyed twice and a mix outside 0 to 1 are the clip's own
       (`validate`).
-  - **Versions grow by what they add**: a rig and a clip at version 3 are read from version 1
-    (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without meshes or
-    deforms, and either a version-3 one without constraints or constraint tracks. The version is
+  - **A rig may group slots into one silhouette** (`Rig.Group`, version 4): drawn flat together,
+    outlined around the whole shape, shaded on the side away from the light, edged where a later slot of
+    the group lies over an earlier one, each slot toned — faded in from a bone (`tone_gradient`) — its
+    edge faded near a bone (`edge_fade`) and casting a shadow onto the group's earlier slots
+    (`shadow`). What a chibi figure's body and limbs share under one outline, while its head and sword
+    keep the outlines drawn into their art. The slots keep the rig's draw order, a clip's included
+    (`engine.rig2d`, `renderer2d/rig/`).
+    - **A slot is in one group at most** (`RigGroupSlotRepeated`): the group is what draws it. Its
+      order in the group says nothing; the draw order says which slot is earlier.
+    - **Every length of a group is in its `unit`** — the rig's pixels, scaled with the figure and the
+      zoom as its art is, or the screen's points — widths, offsets and a bone's distances alike, so one
+      group never mixes the two. The light is a direction in the world (`light`, degrees), not the
+      rig's: a figure mirrored to face left keeps its shade on the scene's dark side.
+    - **No ids are generated for groups**: nothing a game calls names one yet. A game setting a group's
+      look per instance — a team's outline — is the first call that would, and the id comes with it.
+    - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`) **and
+      `max_groups` groups a rig** (`RigGroupCountUnsupported`): a renderer tells slots apart in a byte
+      a pixel, and groups in a byte a part. Each refusal of a group is a `RigGroup…` error by name.
+  - **Versions grow by what they add**: a rig at version 4 and a clip at version 3 are read from
+    version 1 (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without
+    meshes or deforms, either a version-3 one without constraints or constraint tracks, and a rig of
+    any earlier version a version-4 one without groups. The version is
     bumped so that a reader of an older version refuses a file that may hold them by its version, not
     by an unknown field; an older file that holds them anyway is read, since nothing it means changes.
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,

@@ -19,7 +19,8 @@ struct Triangle {
   vec2 texcoords[3];
   // The normal map's global index, or `no_normal_map` (`quad_flags.glsl`) for a triangle lit flat.
   uint normal_index;
-  uint padding;
+  // A draw into the silhouette images, its slot's rank; 0 and unread otherwise.
+  uint rank;
   vec4 tint;
   // Where the image's x and its up lie in the world, unit length: what a normal-mapped texel's normal
   // is turned into the world by, as a quad's axes are. Worked out on the CPU from how the triangle lays
@@ -49,6 +50,7 @@ layout(location = 5) out flat vec4 out_axes;
 layout(location = 6) out flat float out_field_range;
 layout(location = 7) out vec2 out_local;
 layout(location = 8) out flat float out_ellipse_hole;
+layout(location = 9) out flat uint out_extra;
 
 void main() {
   uint corner = uint(gl_VertexIndex) % 3u;
@@ -63,5 +65,6 @@ void main() {
   out_field_range = 0.0;
   out_local = vec2(0.0);
   out_ellipse_hole = 0.0;
+  out_extra = triangle.rank;
   gl_Position = push_constants.view_projection * vec4(triangle.corners[corner], triangle.depth, 1.0);
 }

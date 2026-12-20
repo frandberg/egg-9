@@ -48,7 +48,7 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, versions 1 and 2 read as 3 — rig-clip — its deforms and constraint keys checked against their rig — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name — versions 1 to 3 read as 4 — rig-clip — its deforms and constraint keys checked against their rig — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
@@ -170,7 +170,12 @@ At the root:
     without NaN, a target at its start moving nothing, the order each reads, three in turn, overrides
     before them, a mix an overshooting curve keys held to 0 to 1, a game's target taken through the rig's placement and
     cleared, mixes and a bend keyed by a clip, a clip keying a constraint's other kind refused by name,
-    out of memory everywhere it allocates; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
+    out of memory everywhere it allocates, a grouped slot resolved to its group, its place and its fades' bones; a pose's group
+    members split into runs — another group's member ending one — the map from the world to the
+    output's pixels and back, a group's lengths in pixels — in the figure's units, in points, held to
+    eight — its regions packed in rows and its slots' records, a figure's group drawn flat by rank into
+    its region and composited where its outline and each run are drawn, none wholly off the output and
+    its parts as themselves where the images have no room, logged once; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
     face's two points solved together, a turning platform carrying what stands on it — bouncing — a box
     as high as a ball, across a tile seam as on a flat floor, the threshold the app's — `moveAndSlide`
@@ -380,7 +385,7 @@ At the root:
   move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
   is — a scene's prefab
   instances spawned over the real asset
-  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name and one past what the rig has, a mesh part skinned by its bones each step and drawn where they bend it, moved with its entity, an ik target set in the world turning its bone, kept where it was put as the entity moves — posed again at once when moved after its step — and cleared; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name and one past what the rig has, a mesh part skinned by its bones each step and drawn where they bend it, moved with its entity, an ik target set in the world turning its bone, kept where it was put as the entity moves — posed again at once when moved after its step — and cleared, its groups drawn as silhouettes made from its file, each pose naming its slots' members and their bones; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
@@ -458,7 +463,13 @@ At the root:
   sixty-four at one place drawing as one of their whole intensity, one round a corner of four tiles on
   a slice boundary lighting all four quarters, a fragment finding its own slice's lights however far
   the slices reach — and a masked
-  material's cut edge between at four and cut whole at one; and lines for one
+  material's cut edge between at four and cut whole at one; a rig's group as one silhouette — an
+  outline at its width in figure units at two zooms and in points, a later run covering a slot drawn
+  before it and a slot drawn after covering the group and its outline, against
+  `references/silhouettes.png` and its own probes, the shade away from its light, a tone and its fade
+  from a bone, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
+  group crossing the output's edge shaded only where it is, and a mesh member drawn frame after frame
+  on one renderer as the images grow for a taller pose and shrink back; and lines for one
   frame — as wide as asked and their color exact through either output, an edge inside a pixel
   covering its share of it, hidden behind a quad and shown
   before it, drawn from where they come into view from behind the eye. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
@@ -1336,7 +1347,8 @@ live`).
   bent further by deform keys; played by `rig2d.RigSet` — looped or once, fitted to a duration, faded —
   events reported per step, bones overridden, parts swapped or added by the game and their points read,
   then transform and ik constraints applied in the rig's order, their mixes keyed by clips and an ik
-  target set by the game;
+  target set by the game; slots grouped into one silhouette, drawn flat into images of their own,
+  outlined, shaded, edged, toned and shadowed, and composited back in the draw order;
   drawn by `Renderer2D` as a figure of quads and triangles; a `rig` component in 2D scenes, driven
   through `World2D`'s rig calls by the ids the build generates.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `world2d/`): authored entities as

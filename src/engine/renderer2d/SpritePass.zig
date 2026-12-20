@@ -31,6 +31,12 @@ pub const Target = struct {
     depth_format: ?Gpu.Format.Depth = null,
     /// What the light is shaded by, which only the scene has. See `Lit`.
     lit: ?Lit = null,
+    /// The silhouette images' slot ranks, written beside the color — which slot of its group each pixel
+    /// is (`ranks_format`) — for a pass drawing a rig's groups flat (`SilhouettePass`). Never with `lit`.
+    ranks: ?rendering.RenderTarget = null,
+    /// The frame's silhouette images, sampled by its groups' composites (`QuadData.silhouette`): `null`
+    /// for a frame drawing none.
+    silhouettes: ?Silhouettes = null,
     size: math.Size2Du,
     /// The shader encodes sRGB: the color is display-referred and its format does not encode on
     /// write. Blending then happens on encoded values, the usual cost of such an output. `false` for
@@ -50,6 +56,13 @@ pub const Lit = struct {
     normals: rendering.RenderTarget,
 };
 
+/// The images a frame's rig groups are composited from (`SilhouettePass`): each pixel's color, its
+/// effects applied, and which slot of its group it is.
+pub const Silhouettes = struct {
+    color: Gpu.OffscreenTarget.Handle,
+    ranks: Gpu.OffscreenTarget.Handle,
+};
+
 /// What a pipeline is built for: its attachments' formats, and the kind of shape it draws. One pipeline
 /// per set the pass has drawn, made the first time.
 const Formats = struct {
@@ -57,15 +70,26 @@ const Formats = struct {
     kind: Kind,
     color: Gpu.Format.Color,
     depth: ?Gpu.Format.Depth,
-    /// The mask and the normal buffer beside the color (`Lit`), and the shader that writes them
-    /// (`batch_lit.frag`).
-    lit: bool,
+    outputs: Outputs,
+};
+
+/// What a pipeline writes beside the color, and the fragment shader that writes it.
+const Outputs = enum {
+    /// The color alone (`batch.frag`).
+    color,
+    /// The mask and the normal buffer (`Lit`, `batch_lit.frag`).
+    lit,
+    /// Each pixel's slot rank (`Target.ranks`, `batch_ranked.frag`).
+    ranked,
 };
 
 /// The unlit mask's format: one channel, 0 lit and 1 unlit, blended as coverage.
 pub const mask_format: Gpu.Format.Color = .r8_unorm;
 /// The normal buffer's format: eight bits a channel is ample for a direction a light is shaded by.
 pub const normals_format: Gpu.Format.Color = .r8g8b8a8_unorm;
+/// The silhouette images' ranks' format: a slot's rank in its group over 255, exact in eight bits, 0
+/// where no slot of a group is.
+pub const ranks_format: Gpu.Format.Color = .r8_unorm;
 /// What the normal buffer is cleared to: no normal at all, weight 0 — what a flat quad writes too.
 const flat_normal: [4]f32 = .{ 0.5, 0.5, 0, 0 };
 
@@ -285,6 +309,8 @@ const TriangleData = struct {
     tint: math.Color,
     filter: Gpu.Sampler.Filter,
     unlit: bool,
+    /// `QuadData.rank`.
+    rank: u8 = 0,
 };
 
 /// Everything `packQuad` reads, and nothing the sort or the batcher does. Kept together so the quad
@@ -298,6 +324,20 @@ pub const QuadData = struct {
     filter: Gpu.Sampler.Filter = .linear,
     coverage: Quad.Coverage = .texture,
     unlit: bool = false,
+    /// A rig group's composite (`SilhouettePass`): the quad samples the frame's silhouette images
+    /// (`Target.silhouettes`) in place of a texture, its `source` in their pixels, and keeps only the
+    /// pixels whose slot rank is in this window — `0` to `0` the outline outside the silhouette. Drawn
+    /// with no texture, unlit and flat.
+    silhouette: ?RankWindow = null,
+    /// A draw into the silhouette images (`Target.ranks`): its slot's rank in its group's draw order,
+    /// from 1, written for each pixel it covers. 0 elsewhere, unread.
+    rank: u8 = 0,
+};
+
+/// The ranks a group's composite keeps, `first` to `last` inclusive (`QuadData.silhouette`).
+pub const RankWindow = struct {
+    first: u8,
+    last: u8,
 };
 
 /// A quad's placement as the shader reads it: where the unit square's x and y axes go — its 2D
@@ -347,6 +387,26 @@ pub const Affine = struct {
     /// The depth: where the sort puts it.
     pub fn depth(self: Affine) f32 {
         return self.origin[2];
+    }
+
+    /// How much it scales an area: its 2D part's determinant, negative for a mirror.
+    pub fn determinant(self: Affine) f32 {
+        const a = self.axes;
+        return a[0] * a[3] - a[2] * a[1];
+    }
+
+    /// Its 2D part undone — `apply` of it takes back where `apply` of `self` put a point — its depth
+    /// 0; `null` for one of no area.
+    pub fn inverse(self: Affine) ?Affine {
+        const a = self.axes;
+        const scale = self.determinant();
+        if (scale == 0 or !std.math.isFinite(scale)) return null;
+        const undone = [4]f32{ a[3] / scale, -a[1] / scale, -a[2] / scale, a[0] / scale };
+        const o = self.origin;
+        return .{
+            .axes = undone,
+            .origin = .{ -(undone[0] * o[0] + undone[2] * o[1]), -(undone[1] * o[0] + undone[3] * o[1]), 0 },
+        };
     }
 };
 
@@ -418,12 +478,13 @@ const GpuQuad = extern struct {
     axes: [4]f32,
     /// `Affine.origin`.
     origin: [3]f32,
-    /// The table index in the low 26 bits (`index_mask`) and six flags above it: `ellipse_bit` for a
-    /// quad cut to its ellipse (`Quad.Coverage.ellipse`), `unlit_bit` for a quad the light does not
+    /// The table index in the low 25 bits (`index_mask`) and seven flags above it: `silhouette_bit` for
+    /// a rig group's composite (`QuadData.silhouette`), whose index is its silhouette color image's,
+    /// `ellipse_bit` for a quad cut to its ellipse (`Quad.Coverage.ellipse`), `unlit_bit` for a quad the light does not
     /// reach (`Quad.unlit`), `distance_bit` for a texel that is a distance
     /// (`Quad.Coverage.distance_field`), `nearest_bit` for a quad sampled nearest, `solid_bit` for one
     /// that samples nothing (index 0, unread), and `rotated_bit` for a source rect holding the sprite
-    /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 26 bits of index is far
+    /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 25 bits of index is far
     /// beyond any device's table (a million entries is 20 bits).
     texture_and_flags: u32,
     /// `(u, v, width, height)` of the source rect, top-left origin.
@@ -436,10 +497,14 @@ const GpuQuad = extern struct {
     field_range: f32,
     /// An ellipse's `Quad.Ellipse.hole`, or 0 for any other quad, unread.
     ellipse_hole: f32,
-    _padding: u32 = 0,
+    /// A draw into the silhouette images, its `QuadData.rank`; a silhouette composite, its rank image's
+    /// index in the global table, its window's ranks in `field_range` and `ellipse_hole`; 0 otherwise,
+    /// unread.
+    extra: u32 = 0,
 
     const no_normal_map: u32 = std.math.maxInt(u32);
-    const index_mask: u32 = (1 << 26) - 1;
+    const index_mask: u32 = (1 << 25) - 1;
+    const silhouette_bit: u32 = 1 << 25;
     const ellipse_bit: u32 = 1 << 26;
     const unlit_bit: u32 = 1 << 27;
     const distance_bit: u32 = 1 << 28;
@@ -459,6 +524,7 @@ const GpuQuad = extern struct {
         std.debug.assert(@offsetOf(GpuQuad, "normal_index") == 64);
         std.debug.assert(@offsetOf(GpuQuad, "field_range") == 68);
         std.debug.assert(@offsetOf(GpuQuad, "ellipse_hole") == 72);
+        std.debug.assert(@offsetOf(GpuQuad, "extra") == 76);
     }
 };
 
@@ -475,7 +541,8 @@ const GpuTriangle = extern struct {
     texcoords: [3][2]f32,
     /// `GpuQuad.normal_index`.
     normal_index: u32,
-    _padding: u32 = 0,
+    /// A draw into the silhouette images, its `QuadData.rank`; 0 otherwise, unread.
+    rank: u32 = 0,
     tint: [4]f32,
     /// Where the image's x and its up lie in the world, each unit length or zero — what a quad's
     /// normalized axes are to `batch.vert`, worked out from how the triangle lays its texture
@@ -490,6 +557,7 @@ const GpuTriangle = extern struct {
         std.debug.assert(@offsetOf(GpuTriangle, "texture_and_flags") == 28);
         std.debug.assert(@offsetOf(GpuTriangle, "texcoords") == 32);
         std.debug.assert(@offsetOf(GpuTriangle, "normal_index") == 56);
+        std.debug.assert(@offsetOf(GpuTriangle, "rank") == 60);
         std.debug.assert(@offsetOf(GpuTriangle, "tint") == 64);
         std.debug.assert(@offsetOf(GpuTriangle, "axes") == 80);
     }
@@ -595,6 +663,20 @@ pub fn drawTriangle(self: *SpritePass, triangle: Triangle) std.mem.Allocator.Err
 /// order it draws under what `draw` and `drawTriangle` record.
 pub fn drawPlacedTriangle(self: *SpritePass, triangle: Triangle) std.mem.Allocator.Error!void {
     try self.appendTriangle(triangle, false);
+}
+
+/// Records a rig group's slot for a pass drawing the silhouette images (`Target.ranks`): `placed`,
+/// writing `rank` for each pixel it covers.
+pub fn drawRanked(self: *SpritePass, placed: Placed, rank: u8) std.mem.Allocator.Error!void {
+    var ranked = placed;
+    ranked.data.rank = rank;
+    try self.append(ranked, false);
+}
+
+/// `drawRanked` for a triangle.
+pub fn drawRankedTriangle(self: *SpritePass, triangle: Triangle, rank: u8) std.mem.Allocator.Error!void {
+    try self.appendTriangle(triangle, false);
+    self.draws.items(.shape)[self.draws.len - 1].triangle.rank = rank;
 }
 
 fn append(self: *SpritePass, placed: Placed, immediate: bool) !void {
@@ -707,7 +789,8 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
     var pipelines = std.EnumArray(Kind, ?Gpu.Pipeline.Handle).initFill(null);
     for (std.enums.values(Kind)) |kind| {
         if (counts.get(kind) == 0) continue;
-        pipelines.set(kind, try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .kind = kind, .color = target.color_format, .depth = target.depth_format, .lit = target.lit != null }, self.pipeline_layout, createPipeline));
+        const outputs: Outputs = if (target.lit != null) .lit else if (target.ranks != null) .ranked else .color;
+        pipelines.set(kind, try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .kind = kind, .color = target.color_format, .depth = target.depth_format, .outputs = outputs }, self.pipeline_layout, createPipeline));
     }
 
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
@@ -723,8 +806,8 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
 
     // Each kind's records in draw order, into its own buffer: a run of one kind then reads a
     // contiguous range of it.
-    if (counts.get(.quad) > 0) try self.writeRecords(cmd_buffer, .quad, counts.get(.quad));
-    if (counts.get(.triangle) > 0) try self.writeRecords(cmd_buffer, .triangle, counts.get(.triangle));
+    if (counts.get(.quad) > 0) try self.writeRecords(cmd_buffer, .quad, counts.get(.quad), target.silhouettes);
+    if (counts.get(.triangle) > 0) try self.writeRecords(cmd_buffer, .triangle, counts.get(.triangle), target.silhouettes);
 
     var push_constants = PushConstants{
         .view_projection = @bitCast(view_projection),
@@ -778,7 +861,7 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
 
 /// This frame's `count` records of `kind`, in draw order, written into its buffer's slot for the
 /// recording frame.
-fn writeRecords(self: *SpritePass, cmd_buffer: CommandBuffer, comptime kind: Kind, count: u32) !void {
+fn writeRecords(self: *SpritePass, cmd_buffer: CommandBuffer, comptime kind: Kind, count: u32, silhouettes: ?Silhouettes) !void {
     const Record = switch (kind) {
         .quad => GpuQuad,
         .triangle => GpuTriangle,
@@ -798,6 +881,9 @@ fn writeRecords(self: *SpritePass, cmd_buffer: CommandBuffer, comptime kind: Kin
     const textures = self.draws.items(.texture);
     const normal_maps = self.draws.items(.normal_map);
 
+    // The silhouette images' elements this frame, resolved once: a target has one per frame slot.
+    const silhouette_indices: ?[2]u32 = if (silhouettes) |images| .{ try cmd_buffer.offscreenTextureIndex(images.color), try cmd_buffer.offscreenTextureIndex(images.ranks) } else null;
+
     // Resolved here, not in `draw`, so only the draws that survived culling cost a lookup.
     var slot: usize = 0;
     for (self.order.items) |draw_index| {
@@ -806,12 +892,20 @@ fn writeRecords(self: *SpritePass, cmd_buffer: CommandBuffer, comptime kind: Kin
             else => continue,
         };
         const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
-        // The flags take the top six bits; no device's table reaches them.
+        // The flags take the top seven bits; no device's table reaches them.
         std.debug.assert((texture_index orelse 0) <= GpuQuad.index_mask);
         const normal_index: ?u32 = if (normal_maps[draw_index]) |normal_map| try self.gpu.textureIndex(normal_map) else null;
-        const record = switch (kind) {
+        var record = switch (kind) {
             .quad => packQuad(shape, texture_index, normal_index),
             .triangle => packTriangle(shape, texture_index, normal_index),
+        };
+        if (kind == .quad) if (shape.silhouette != null) {
+            // A composite is drawn only in a frame that made the silhouette images: `Renderer2D` hands
+            // them over whenever its rigs drew a group.
+            const indices = silhouette_indices.?;
+            std.debug.assert(indices[0] <= GpuQuad.index_mask);
+            record.texture_and_flags = (record.texture_and_flags & ~GpuQuad.index_mask) | indices[0];
+            record.extra = indices[1];
         };
         const offset = slot * @sizeOf(Record);
         @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(Record)], std.mem.asBytes(&record));
@@ -854,24 +948,29 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
     return .{
         .axes = affine.axes,
         .origin = affine.origin,
+        // A composite names no texture and is no solid quad: its index is its image's, set by
+        // `writeRecords` once the recorder resolves it.
         .texture_and_flags = (texture_index orelse 0) |
-            (if (texture_index == null) GpuQuad.solid_bit else 0) |
+            (if (texture_index == null and quad_data.silhouette == null) GpuQuad.solid_bit else 0) |
             (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
             (if (quad_data.coverage == .distance_field) GpuQuad.distance_bit else 0) |
             (if (quad_data.coverage == .ellipse) GpuQuad.ellipse_bit else 0) |
             (if (quad_data.unlit) GpuQuad.unlit_bit else 0) |
-            (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
+            (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0) |
+            (if (quad_data.silhouette != null) GpuQuad.silhouette_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
         .tint = quad_data.tint.toArray(),
         .normal_index = normal_index orelse GpuQuad.no_normal_map,
-        .field_range = switch (quad_data.coverage) {
+        // A composite's window rides in the two words a texture quad leaves unread.
+        .field_range = if (quad_data.silhouette) |window| @floatFromInt(window.first) else switch (quad_data.coverage) {
             .texture, .ellipse => 0,
             .distance_field => |field| field.range,
         },
-        .ellipse_hole = switch (quad_data.coverage) {
+        .ellipse_hole = if (quad_data.silhouette) |window| @floatFromInt(window.last) else switch (quad_data.coverage) {
             .texture, .distance_field => 0,
             .ellipse => |ellipse| ellipse.hole,
         },
+        .extra = quad_data.rank,
     };
 }
 
@@ -888,6 +987,7 @@ fn packTriangle(triangle: TriangleData, texture_index: ?u32, normal_index: ?u32)
             (if (triangle.unlit) GpuQuad.unlit_bit else 0),
         .texcoords = undefined,
         .normal_index = normal_index orelse GpuQuad.no_normal_map,
+        .rank = triangle.rank,
         .tint = triangle.tint.toArray(),
         .axes = imageAxes(triangle.corners, triangle.texcoords),
     };
@@ -920,6 +1020,7 @@ fn imageAxes(corners: [3]math.Vec2f, texcoords: [3]math.Vec2f) [4]f32 {
 }
 
 fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target) !void {
+    std.debug.assert(target.lit == null or target.ranks == null);
     const lit = target.lit orelse Lit{ .mask = target.color, .normals = target.color };
     const attachments = [_]rendering.RenderPass.ColorAttachment{
         .{ .target = target.color, .clear_value = self.clear_color },
@@ -928,14 +1029,21 @@ fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target)
         // Flat until a normal-mapped quad covers it: the background beneath is flat too.
         .{ .target = lit.normals, .clear_value = .{ .float = flat_normal } },
     };
+    // No slot of a group anywhere until one is drawn.
+    const ranked = [_]rendering.RenderPass.ColorAttachment{
+        .{ .target = target.color, .clear_value = self.clear_color },
+        .{ .target = target.ranks orelse target.color, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
+    };
+    // A group's composites sample the silhouette images, moved to `shader_read` before the pass opens.
+    const sampled: [2]Gpu.OffscreenTarget.Handle = if (target.silhouettes) |images| .{ images.color, images.ranks } else undefined;
 
     const desc = rendering.RenderPass.Desc{
-        .color_attachments = if (target.lit != null) &attachments else attachments[0..1],
+        .color_attachments = if (target.lit != null) &attachments else if (target.ranks != null) &ranked else attachments[0..1],
         .depth_stencil_attachment = if (target.depth) |depth| .{
             .target = depth,
         } else null,
-        // Quads sample textures, never offscreen targets, so there is no transition to arrange.
-        .sampled_targets = &.{},
+        // Quads sample textures; only a group's composites sample offscreen targets.
+        .sampled_targets = if (target.silhouettes != null) &sampled else &.{},
         .size = target.size,
     };
     try cmd_buffer.beginRenderPass(desc);
@@ -950,16 +1058,25 @@ fn createPipeline(
         .quad => shader_code.embed("batch_vert"),
         .triangle => shader_code.embed("batch_triangle_vert"),
     };
-    const fragment_shader = if (formats.lit) shader_code.embed("batch_lit_frag") else shader_code.embed("batch_frag");
+    const fragment_shader = switch (formats.outputs) {
+        .color => shader_code.embed("batch_frag"),
+        .lit => shader_code.embed("batch_lit_frag"),
+        .ranked => shader_code.embed("batch_ranked_frag"),
+    };
 
     // The target's formats, which a pipeline must match; a scene resize keeps them.
     const color_format = formats.color;
     const depth_format = formats.depth;
 
     const color_formats = [_]Gpu.Format.Color{ color_format, mask_format, normals_format };
+    const ranked_formats = [_]Gpu.Format.Color{ color_format, ranks_format };
     const desc = Gpu.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
-        .color_formats = if (formats.lit) &color_formats else color_formats[0..1],
+        .color_formats = switch (formats.outputs) {
+            .color => color_formats[0..1],
+            .lit => &color_formats,
+            .ranked => &ranked_formats,
+        },
         .depth_format = depth_format,
         // `.less_or_equal`, not the `.less` default: drawn farthest first, a later quad at the
         // *same* depth must paint over the earlier one, and `.less` would reject it.
@@ -1281,6 +1398,21 @@ test "the texture word keeps the index, the nearest, solid and rotated flags apa
     try std.testing.expectEqual(GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, solid.texture_and_flags);
 }
 
+test "a group's composite sets its own bit and no solid one, and carries its window; a ranked draw its rank" {
+    const composite = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .unlit = true, .silhouette = .{ .first = 2, .last = 5 } }, null, null);
+    try std.testing.expectEqual(GpuQuad.silhouette_bit | GpuQuad.unlit_bit, composite.texture_and_flags);
+    try std.testing.expectEqual(@as(f32, 2), composite.field_range);
+    try std.testing.expectEqual(@as(f32, 5), composite.ellipse_hole);
+    try std.testing.expectEqual(GpuQuad.no_normal_map, composite.normal_index);
+    // The largest index stays clear of the bit.
+    try std.testing.expectEqual(@as(u32, 0), GpuQuad.index_mask & GpuQuad.silhouette_bit);
+    const ranked = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .rank = 7 }, 3, null);
+    try std.testing.expectEqual(@as(u32, 3), ranked.texture_and_flags);
+    try std.testing.expectEqual(@as(u32, 7), ranked.extra);
+    const triangle = packTriangle(.{ .corners = .{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 1 } }, .depth = 0, .texcoords = @splat(.{ .x = 0, .y = 0 }), .tint = .white, .filter = .linear, .unlit = false, .rank = 9 }, 3, null);
+    try std.testing.expectEqual(@as(u32, 9), triangle.rank);
+}
+
 test "a distance-field quad sets its own bit, apart from the index and every other flag, and carries its range" {
     const field = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .distance_field = .{ .range = 8 } } }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.distance_bit, field.texture_and_flags);
@@ -1319,6 +1451,7 @@ test "the texture word's bits are the ones the shaders read" {
         .{ "nearest_bit", GpuQuad.nearest_bit },
         .{ "solid_bit", GpuQuad.solid_bit },
         .{ "rotated_bit", GpuQuad.rotated_bit },
+        .{ "silhouette_bit", GpuQuad.silhouette_bit },
         .{ "no_normal_map", GpuQuad.no_normal_map },
     };
     inline for (bits) |bit| {

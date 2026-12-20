@@ -114,6 +114,31 @@ pub fn convertToPoints(pixels: math.Transform2D, anchor: Anchor, view: View) mat
     };
 }
 
+/// The map from the world, on the plane at `depth`, to the pixels of an output of `size` seen through
+/// `view_projection` — x right and y down from its top-left, unlike the screen layer's space — as an
+/// affine, or `null` where the plane
+/// is behind the view or seen edge on. Exact for any camera looking straight at the plane, an
+/// orthographic one or a perspective one; the plane taken through three of its points otherwise.
+pub fn computeWorldToPixels(view_projection: math.Mat4f, size: math.Size2Du, depth: f32) ?SpritePass.Affine {
+    const width: f32 = @floatFromInt(size.width);
+    const height: f32 = @floatFromInt(size.height);
+    var pixels: [3]math.Vec2f = undefined;
+    const points = [3]math.Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 1 } };
+    for (points, &pixels) |point, *pixel| {
+        const m = view_projection;
+        const clip = m[0] * @as(@Vector(4, f32), @splat(point.x)) + m[1] * @as(@Vector(4, f32), @splat(point.y)) + m[2] * @as(@Vector(4, f32), @splat(depth)) + m[3];
+        if (!(clip[3] > 0)) return null;
+        // Clip space's y is -1 at the target's top row.
+        pixel.* = .{ .x = (clip[0] / clip[3] + 1) * 0.5 * width, .y = (clip[1] / clip[3] + 1) * 0.5 * height };
+    }
+    const map: SpritePass.Affine = .{
+        .axes = .{ pixels[1].x - pixels[0].x, pixels[1].y - pixels[0].y, pixels[2].x - pixels[0].x, pixels[2].y - pixels[0].y },
+        .origin = .{ pixels[0].x, pixels[0].y, 0 },
+    };
+    if (map.determinant() == 0) return null;
+    return map;
+}
+
 test "a placement in points is put in pixels from its anchor, scaled by the content scale" {
     const view: View = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 };
     const placement: math.Transform2D = .{ .position = .{ .x = 16, .y = -10, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = 1, .y = -1 } };
@@ -154,4 +179,23 @@ test "each anchor is its corner, edge or center of the output, the offset y up f
 
 test {
     _ = @import("ScreenAnchor.zig");
+}
+
+test "the world is mapped to the output's pixels, y down, and back by the map's inverse" {
+    // A view of 100 x 50 world units about (10, 0), y up, onto an output of 200 x 100 pixels: two pixels
+    // a unit, the world's (10, 0) at the output's center, its +y up the output.
+    const view_projection: math.Mat4f = .{ .{ 0.02, 0, 0, 0 }, .{ 0, -0.04, 0, 0 }, .{ 0, 0, 1, 0 }, .{ -0.2, 0, 0, 1 } };
+    const map = computeWorldToPixels(view_projection, .{ .width = 200, .height = 100 }, 0.5).?;
+    const center = map.apply(.{ .x = 10, .y = 0 });
+    try std.testing.expectApproxEqAbs(@as(f32, 100), center.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 50), center.y, 1e-4);
+    // A unit up in the world is two pixels up the output: y counts down.
+    const up = map.apply(.{ .x = 10, .y = 1 });
+    try std.testing.expectApproxEqAbs(@as(f32, 48), up.y, 1e-4);
+    const back = map.inverse().?.apply(.{ .x = 100, .y = 48 });
+    try std.testing.expectApproxEqAbs(@as(f32, 10), back.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), back.y, 1e-4);
+    // Behind a perspective view's eye, there is no map.
+    const behind: math.Mat4f = .{ .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 1 }, .{ 0, 0, 0, 0 } };
+    try std.testing.expectEqual(@as(?SpritePass.Affine, null), computeWorldToPixels(behind, .{ .width = 10, .height = 10 }, -1));
 }

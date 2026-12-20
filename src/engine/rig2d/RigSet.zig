@@ -38,6 +38,8 @@ pub const Event = struct {
 /// pixels scaled to world units but not yet placed, so whatever draws it places the rig as a whole. In
 /// draw order, first behind.
 pub const Draw = struct {
+    /// The slot showing it: what says which group it is drawn in (`Skeleton.Slot.group`).
+    slot: u16,
     /// An index into the skeleton's attachments, or past them into the ones the game added
     /// (`addAttachment`).
     attachment: u16,
@@ -419,6 +421,14 @@ pub fn boneTransform(self: *const RigSet, handle: Handle, bone: u16) HandleError
     return math.Matrix.mulMat(instance.toWorld(), instance.worlds[bone]);
 }
 
+/// Where `bone`'s origin is in the rig's frame — scaled to world units, before its placement — as the
+/// last update posed it: what a figure drawn in that frame measures a fade from.
+pub fn boneOrigin(self: *const RigSet, handle: Handle, bone: u16) HandleError!math.Vec2f {
+    const instance = try self.rigs.validate(handle);
+    const matrix = math.Matrix.mulMat(instance.toFrame(), instance.worlds[bone]);
+    return .{ .x = matrix[3][0], .y = matrix[3][1] };
+}
+
 /// The point named `name` on the part `slot` shows, in the world — a blade's tip — or `null` when the
 /// slot shows nothing or its part has no such point. A mesh's point is placed as a quad's, by its frame
 /// and not by how its vertices bend: by the slot's bone and the part's placement, or a weighted mesh's
@@ -450,7 +460,7 @@ pub fn listDraws(self: *const RigSet, handle: Handle, allocator: std.mem.Allocat
             const range = instance.slot_vertices[slot];
             break :shape .{ .vertices = instance.vertices.items[range.start..][0..range.len] };
         } else .{ .matrix = math.Matrix.mulMat(to_frame, math.Matrix.mulMat(instance.worlds[instance.skeleton.slots[slot].bone], part.placement.mat4())) };
-        draws.appendAssumeCapacity(.{ .attachment = shown, .color = instance.pose.colors[slot], .shape = shape });
+        draws.appendAssumeCapacity(.{ .slot = slot, .attachment = shown, .color = instance.pose.colors[slot], .shape = shape });
     }
 }
 
@@ -597,7 +607,11 @@ test "the game's override stands over the clip, and a swapped part is drawn with
     try set.listDraws(rig, std.testing.allocator, &draws);
     try std.testing.expectEqual(@as(usize, 1), draws.items.len);
     try std.testing.expectEqual(@as(u16, 0), draws.items[0].attachment);
+    // The sword is the item slot's, the second.
+    try std.testing.expectEqual(@as(u16, 1), draws.items[0].slot);
     try expectOrigin(.{ 1.7, 0 }, draws.items[0].shape.matrix);
+    // The hand in the rig's frame, before its placement: 15 pixels, a tenth of a unit each.
+    try std.testing.expectEqual(math.Vec2f{ .x = 1.5, .y = 0 }, try set.boneOrigin(rig, 2));
 
     // A part the game adds, swapped into the slot: drawn in its place, the rig's own unchanged.
     const added = try set.addAttachment(rig, .{ .placement = .{ .x = 3 }, .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .sprite = "spear", .points = &.{} });
