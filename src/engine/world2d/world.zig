@@ -428,7 +428,9 @@ pub fn World(comptime GameComponents: type) type {
                 .sprite = attachment.sprite,
                 .mesh = if (attachment.mesh) |mesh| .{ .uvs = mesh.uvs, .triangles = mesh.triangles } else null,
             };
-            const drawn = try self.renderer.addRig(self.group, &self.assets, parts, &.{}, placement);
+            const silhouettes = try makeSilhouettes(self.allocator, skeleton);
+            defer freeSilhouettes(self.allocator, silhouettes);
+            const drawn = try self.renderer.addRig(self.group, &self.assets, parts, silhouettes, placement);
             errdefer self.renderer.remove(.{ .rig = drawn });
             try self.rig_entities.put(self.allocator, played, id);
             errdefer _ = self.rig_entities.remove(played);
@@ -438,6 +440,51 @@ pub fn World(comptime GameComponents: type) type {
                 self.rigs.play(played, resolved, .{}) catch unreachable;
             }
             return .{ .asset = rig.rig, .played = played, .drawn = drawn };
+        }
+
+        /// The silhouettes `skeleton`'s groups are drawn as, their lengths in the rig's pixels made the
+        /// figure's world units, their light a direction. Freed by `freeSilhouettes`.
+        fn makeSilhouettes(allocator: std.mem.Allocator, skeleton: *const rig2d.Skeleton) std.mem.Allocator.Error![]Renderer2D.RigSilhouette {
+            const Silhouette = Renderer2D.RigSilhouette;
+            const groups = skeleton.rig.groups;
+            const silhouettes = try allocator.alloc(Silhouette, groups.len);
+            var made: usize = 0;
+            errdefer {
+                for (silhouettes[0..made]) |silhouette| allocator.free(silhouette.members);
+                allocator.free(silhouettes);
+            }
+            for (groups, silhouettes) |group, *silhouette| {
+                const scale: f32 = switch (group.unit) {
+                    .rig_pixels => skeleton.scale,
+                    .points => 1,
+                };
+                const members = try allocator.alloc(Silhouette.Member, group.slots.len);
+                for (group.slots, members) |slot, *member| member.* = .{
+                    .tone = slot.tone,
+                    .tone_distance = if (slot.tone_gradient) |gradient| gradient.distance * scale else null,
+                    .edge_fade = if (slot.edge_fade) |fade| .{ .near = fade.near * scale, .far = fade.far * scale } else null,
+                    .shadow = if (slot.shadow) |shadow| .{ .offset = shadow.offset * scale, .darkness = shadow.darkness } else null,
+                };
+                const light = std.math.degreesToRadians(group.light);
+                silhouette.* = .{
+                    .unit = switch (group.unit) {
+                        .rig_pixels => .figure,
+                        .points => .points,
+                    },
+                    .toward_light = .{ .x = @cos(light), .y = @sin(light) },
+                    .outline = if (group.outline) |outline| .{ .width = outline.width * scale, .color = .{ .r = outline.color[0], .g = outline.color[1], .b = outline.color[2], .a = outline.color[3] } } else null,
+                    .shade = if (group.shade) |shade| .{ .offset = shade.offset * scale, .darkness = shade.darkness } else null,
+                    .inner_edge = if (group.inner_edge) |edge| .{ .width = edge.width * scale, .color = .{ .r = edge.color[0], .g = edge.color[1], .b = edge.color[2], .a = edge.color[3] } } else null,
+                    .members = members,
+                };
+                made += 1;
+            }
+            return silhouettes;
+        }
+
+        fn freeSilhouettes(allocator: std.mem.Allocator, silhouettes: []Renderer2D.RigSilhouette) void {
+            for (silhouettes) |silhouette| allocator.free(silhouette.members);
+            allocator.free(silhouettes);
         }
 
         /// Whether `instance` has a body physics moves.
@@ -605,10 +652,22 @@ pub fn World(comptime GameComponents: type) type {
                 };
                 self.rig_poses.clearRetainingCapacity();
                 try self.rig_poses.ensureTotalCapacity(self.allocator, self.rig_draws.items.len);
-                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .tint = draw.color, .shape = switch (draw.shape) {
-                    .matrix => |matrix| .{ .matrix = matrix },
-                    .vertices => |vertices| .{ .vertices = vertices },
-                } });
+                const skeleton = self.rig_assets.skeletons.get(rig.asset).?; // made when the rig spawned
+                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{
+                    .part = draw.attachment,
+                    .tint = draw.color,
+                    .shape = switch (draw.shape) {
+                        .matrix => |matrix| .{ .matrix = matrix },
+                        .vertices => |vertices| .{ .vertices = vertices },
+                    },
+                    // A grouped slot's fades measured from its bones where this pose put them.
+                    .silhouette = if (skeleton.slots[draw.slot].group) |group| .{
+                        .silhouette = group.group,
+                        .member = group.member,
+                        .tone_from = if (group.tone_bone) |bone| self.rigs.boneOrigin(rig.played, bone) catch unreachable else .{ .x = 0, .y = 0 },
+                        .edge_from = if (group.edge_bone) |bone| self.rigs.boneOrigin(rig.played, bone) catch unreachable else .{ .x = 0, .y = 0 },
+                    } else null,
+                });
                 try self.renderer.poseRig(rig.drawn, self.rig_poses.items);
             }
         }

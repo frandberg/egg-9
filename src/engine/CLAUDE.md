@@ -1588,6 +1588,11 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     when the skeleton is made** (`Skeleton.InitError`): the first would sample its neighbors in the
     page, the second has no rest to move from. The format cannot check either: it knows neither the
     sprite's size nor the bones' rest matrices.
+- **A slot in a group is drawn in its group's silhouette** (`asset.Rig.Group`): the skeleton resolves
+  each grouped slot to its group, its place among the group's slots and its fades' bones
+  (`Skeleton.GroupSlot`); `listDraws` names each part's slot, so whoever hands the figure its pose says
+  which member each part is. The draw order stays the pose's: a clip reordering slots reorders the
+  group's runs with them.
 - **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
@@ -1671,7 +1676,14 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   another animator is refused, and one past what the rig has (`error.RigIdOutOfRange`) — a game rebuilt
   against a newer rig than the one the world made its skeleton from. `setRigIkTarget` sets an ik
   constraint's target in the world, refusing a transform constraint's id (`error.RigConstraintNotIk`).
-  A clip whose file names another rig is refused by name (`error.RigClipOfAnotherRig`). Poses are a
+  A clip whose file names another rig is refused by name (`error.RigClipOfAnotherRig`). **A rig's
+  groups are its figure's silhouettes** (`Renderer2D.RigSilhouette`, `renderer2d/rig/`), made from the
+  file when the rig spawns — lengths in the rig's pixels taken to the figure's world units by its
+  scale, points left as points, the light's degrees a direction — and each pose names every drawn
+  part's member by its slot (`Skeleton.Slot.group`, `RigSet.Draw.slot`) with its fades' bones where
+  the pose put them (`RigSet.boneOrigin`): a game draws its groups with no code of its own. Nothing of
+  a group is set by the game at run time yet — a team's outline color would be the first call, with
+  generated group ids. Poses are a
   step's, not blended between steps: the figure's placement is blended as every drawable's is, the
   bones' motion within it steps at the step's rate.
 

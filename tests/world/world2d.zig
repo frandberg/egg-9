@@ -1359,6 +1359,52 @@ test "a rig is spawned, posed by its clip each step, its event reported, its fig
     try std.testing.expectError(error.RigIdOfAnotherRig, world.findBoneTransform(id, .{ .rig = .fromInt(0x00000000_0000_4000_8000_000000000099), .index = 1 }));
 }
 
+// The puppet's group holds both its slots: the world hands the renderer its silhouette from the rig file,
+// its lengths in the rig's pixels made world units, and with each pose which slot is which member and
+// where its fade's bone is — no game code asked.
+test "a rig's groups are drawn as silhouettes from its file, each pose naming its slots' members and their bones" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("puppet"), .transform = at(1, 0), .rig = .{ .rig = puppet, .clip = puppet_swing } });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+    try world.update(1.0 / 60.0);
+
+    const figure = fixture.renderer.rigs.entries.get(world.get(id).?.instance.rig.?.drawn).?;
+    try std.testing.expectEqual(@as(usize, 1), figure.silhouettes.len);
+    const silhouette = figure.silhouettes[0];
+    // Two of the rig's pixels at eight a unit; the light up, at 90°.
+    try std.testing.expectEqual(@as(f32, 0.25), silhouette.outline.?.width);
+    try std.testing.expectEqual(@as(f32, 1), silhouette.outline.?.color.r);
+    try std.testing.expectEqual(@as(f32, 0.125), silhouette.inner_edge.?.width);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), silhouette.toward_light.y, 1e-6);
+    try std.testing.expectEqual(@as(f32, 0.5), silhouette.members[0].tone);
+    try std.testing.expectEqual(@as(f32, 0.5), silhouette.members[0].edge_fade.?.far);
+
+    // Drawn body first, then the item: the body is the group's second slot, the item its first, its
+    // fade measured from the arm's origin in the figure's frame, a unit out.
+    const posed = figure.posed_info.items;
+    try std.testing.expectEqual(@as(usize, 2), posed.len);
+    try std.testing.expectEqual(@as(u8, 1), posed[0].membership.?.member);
+    try std.testing.expectEqual(@as(u8, 0), posed[1].membership.?.member);
+    const arm_origin = posed[1].membership.?.edge_from;
+    try std.testing.expectApproxEqAbs(@as(f32, 1), arm_origin.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), arm_origin.y, 1e-5);
+    // Drawn on the device: its silhouette, the composites among the world's sprites.
+    try fixture.renderAt(1);
+}
+
 test "a rig's parts are swapped by the game, one added drawn and its points read, and its bones overridden" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();

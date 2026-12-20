@@ -59,6 +59,20 @@ pub const Slot = struct {
     /// What it shows at rest.
     attachment: ?u16,
     color: math.Color,
+    /// The group it is drawn in as one silhouette, and as which of its slots; none for a slot drawn by
+    /// itself.
+    group: ?GroupSlot = null,
+};
+
+/// A slot's place in its group (`asset.Rig.Group`): the group and the slot's index among the group's
+/// slots, both in the rig file's order, and the bones its fades are measured from.
+pub const GroupSlot = struct {
+    group: u8,
+    member: u8,
+    /// The bone its tone fades in from (`asset.Rig.GroupSlot.tone_gradient`), if it fades.
+    tone_bone: ?u16 = null,
+    /// The bone its inner edge fades near (`asset.Rig.GroupSlot.edge_fade`), if it fades.
+    edge_bone: ?u16 = null,
 };
 
 pub const Attachment = struct {
@@ -236,6 +250,17 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
         .bone = @intCast(rig.findBone(slot.bone).?),
         .attachment = if (slot.attachment) |name| @intCast(rig.findAttachment(name).?) else null,
         .color = .{ .r = slot.color[0], .g = slot.color[1], .b = slot.color[2], .a = slot.color[3] },
+    };
+    // `asset.Rig.validate` refuses a slot in two groups, more than 255 slots a group, and a fade's bone the
+    // rig lacks.
+    std.debug.assert(rig.groups.len <= 256);
+    for (rig.groups, 0..) |group, group_index| for (group.slots, 0..) |member, member_index| {
+        slots[rig.findSlot(member.slot).?].group = .{
+            .group = @intCast(group_index),
+            .member = @intCast(member_index),
+            .tone_bone = if (member.tone_gradient) |gradient| @intCast(rig.findBone(gradient.bone).?) else null,
+            .edge_bone = if (member.edge_fade) |fade| @intCast(rig.findBone(fade.bone).?) else null,
+        };
     };
     skeleton.slots = slots;
     const attachments = try arena.alloc(Attachment, rig.attachments.len);
@@ -945,4 +970,20 @@ test "the bones from one on are placed again, the ones before it left as they we
     try expectPoint(.{ 1, 0 }, worlds[0], .{ 1, 0 });
     try expectPoint(.{ 10, 0 }, worlds[1], .{ 0, 0 });
     try expectPoint(.{ 10, 5 }, worlds[2], .{ 0, 0 });
+}
+
+test "a group's slots know their group, their place in it and the bones their fades are measured from" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(),
+        \\{"format": "egg9.rig", "version": 4,
+        \\ "bones": [{"name": "root"}, {"name": "arm", "parent": "root", "x": 10}],
+        \\ "slots": [{"name": "head", "bone": "root"}, {"name": "body", "bone": "root"}, {"name": "limb", "bone": "arm"}],
+        \\ "groups": [{"name": "figure", "slots": [{"slot": "limb", "tone": 0.5, "tone_gradient": {"bone": "arm", "distance": 4}, "edge_fade": {"bone": "root", "far": 2}}, {"slot": "body"}]}]}
+    );
+    var skeleton = try init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    try std.testing.expectEqual(@as(?GroupSlot, null), skeleton.slots[0].group);
+    try std.testing.expectEqual(GroupSlot{ .group = 0, .member = 1 }, skeleton.slots[1].group.?);
+    try std.testing.expectEqual(GroupSlot{ .group = 0, .member = 0, .tone_bone = 1, .edge_bone = 0 }, skeleton.slots[2].group.?);
 }
