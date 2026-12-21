@@ -22,9 +22,11 @@
 //! (`animators.setBool`), and for anything drawn, the renderer (`renderer.setString`, `renderer.lines`).
 //!
 //! **Its rigs play clips** (`rig2d`, `playRig`): each entity with a `rig` component is a skeleton in
-//! the world's `rigs`, posed each step and drawn by the renderer as a figure placed by the entity; the
-//! events playback passed are `rig_events` for the step, as the contacts are `contacts`, and the game
-//! reads and drives its bones and parts through the world's rig calls, by the ids the build generates.
+//! the world's `rigs`, posed each step and drawn by the renderer as a figure placed by the entity —
+//! clips on layers, each limited to a mask of its rig, weighted, replacing or adding, on a clock of its
+//! own; the events playback passed are `rig_events` for the step, as the contacts are `contacts`, and the
+//! game reads and drives its bones and parts through the world's rig calls, by the ids the build
+//! generates.
 //!
 //! **An app spawns a prefab while the world runs** (`spawn`): its instance made whole as a scene's
 //! would be, every entity it makes given an id and its instances, placed where the app says. Removed
@@ -125,9 +127,11 @@ pub fn World(comptime GameComponents: type) type {
             drawn: Renderer2D.RigHandle,
         };
 
-        /// An event a rig's playback passed in the last step: the entity, and which event of which clip.
+        /// An event a rig's playback passed in the last step: the entity, the layer whose clip passed it, and
+        /// which event of which clip.
         pub const RigEvent = struct {
             entity: Id,
+            layer: u8,
             event: asset.RigEvent,
         };
 
@@ -638,7 +642,7 @@ pub fn World(comptime GameComponents: type) type {
             self.rig_events = &.{};
             for (try self.rigs.update(dt)) |event| {
                 const id = self.rig_entities.get(event.rig) orelse continue;
-                try self.rig_event_list.append(self.allocator, .{ .entity = id, .event = .{ .clip = RigAssets.findClipHandle(event.clip), .index = event.id } });
+                try self.rig_event_list.append(self.allocator, .{ .entity = id, .layer = event.layer, .event = .{ .clip = RigAssets.findClipHandle(event.clip), .index = event.id } });
             }
             self.rig_events = self.rig_event_list.items;
             var it = self.entities.entries.iterator();
@@ -689,14 +693,14 @@ pub fn World(comptime GameComponents: type) type {
         }
 
         /// What a call on an entity's rig fails with: an entity removed, one with no rig, an id — a bone, a
-        /// slot, a part or a constraint — of another rig than the entity's, and one past what the entity's
-        /// rig has.
+        /// slot, a part, a constraint or a mask — of another rig than the entity's, and one past what the
+        /// entity's rig has.
         pub const RigError = error{ EntityHandleStale, EntityWithoutRig, RigIdOfAnotherRig, RigIdOutOfRange };
 
-        /// An id of `rig`'s — its asset `of` and its index among the rig's bones, slots, parts or
-        /// constraints — checked: one of another rig, and one past what this rig has — an id generated from
-        /// a newer build of the rig than the one the world made its skeleton from — refused by name.
-        fn checkId(self: *const World2D, rig: RigInstance, of: asset.RigHandle, index: u16, kind: enum { bone, slot, attachment, constraint }) RigError!void {
+        /// An id of `rig`'s — its asset `of` and its index among the rig's bones, slots, parts, constraints
+        /// or masks — checked: one of another rig, and one past what this rig has — an id generated from a
+        /// newer build of the rig than the one the world made its skeleton from — refused by name.
+        fn checkId(self: *const World2D, rig: RigInstance, of: asset.RigHandle, index: u16, kind: enum { bone, slot, attachment, constraint, mask }) RigError!void {
             if (!of.eql(rig.asset)) return error.RigIdOfAnotherRig;
             const skeleton = self.rig_assets.skeletons.get(rig.asset).?; // made when the rig spawned
             const count = switch (kind) {
@@ -704,6 +708,7 @@ pub fn World(comptime GameComponents: type) type {
                 .slot => skeleton.slots.len,
                 .attachment => skeleton.attachments.len,
                 .constraint => skeleton.constraints.len,
+                .mask => skeleton.masks.len,
             };
             if (index >= count) return error.RigIdOutOfRange;
         }
@@ -713,75 +718,103 @@ pub fn World(comptime GameComponents: type) type {
             return entity.instance.rig orelse error.EntityWithoutRig;
         }
 
-        /// What `playRig` fails with: the entity, loading the clip and its rig's skeleton
-        /// (`RigAssets.FindClipError`), a clip of another rig, one naming what the rig lacks or deforming
-        /// a part that is no mesh, or of another count of vertices, and an option `RigSet.play` refuses.
+        /// What `playRig` fails with: the entity, a mask of another rig or past this one's, loading the
+        /// clip and its rig's skeleton (`RigAssets.FindClipError`), a clip of another rig, one naming what
+        /// the rig lacks or deforming a part that is no mesh, or of another count of vertices, and an option
+        /// `RigSet.play` refuses.
         pub const PlayRigError = RigError || RigAssets.FindClipError || error{ RigLayerOutOfRange, RigLayerWeightInvalid, PlaySpeedInvalid, PlayDurationInvalid, PlayFadeInvalid, PlayStartOutOfRange };
 
-        /// `id`'s rig playing `clip` from the next step, as `options` say — looped or once, at a speed or
-        /// fitted to a duration, from a time, faded in over what played (`rig2d.RigSet.PlayOptions`). The clip
-        /// is loaded the first time and kept. A clip of another rig is `error.RigClipOfAnotherRig`.
-        pub fn playRig(self: *World2D, id: Id, clip: asset.RigClipHandle, options: rig2d.RigSet.PlayOptions(u16)) PlayRigError!void {
+        /// `id`'s rig playing `clip` from the next step, as `options` say — on a layer, limited to a mask of
+        /// its rig by the id the build generates, counting for a weight, replacing or adding, looped or once,
+        /// at a speed or fitted to a duration, from a time, faded in over what the layer played
+        /// (`rig2d.RigSet.PlayOptions`). The clip is loaded the first time and kept. A clip of another rig is
+        /// `error.RigClipOfAnotherRig`.
+        pub fn playRig(self: *World2D, id: Id, clip: asset.RigClipHandle, options: rig2d.RigSet.PlayOptions(asset.RigMask)) PlayRigError!void {
             const rig = try self.findRig(id);
+            if (options.mask) |mask| try self.checkId(rig, mask.rig, mask.index, .mask);
             const resolved = try self.rig_assets.findClip(&self.assets, rig.asset, clip);
-            self.rigs.play(rig.played, resolved, options) catch |err| switch (err) {
+            var by_index: rig2d.RigSet.PlayOptions(u16) = undefined;
+            inline for (@typeInfo(@TypeOf(options)).@"struct".field_names) |name| {
+                @field(by_index, name) = if (comptime std.mem.eql(u8, name, "mask")) if (options.mask) |mask| mask.index else null else @field(options, name);
+            }
+            self.rigs.play(rig.played, resolved, by_index) catch |err| switch (err) {
                 error.HandleStale, error.HandleInvalid => unreachable,
                 else => |e| return e,
             };
         }
 
-        /// What `setRigSpeed`, `setRigTime` and `advanceRig` refuse beside `RigError`: a rig playing no clip.
-        pub const RigPlaybackError = RigError || error{PlaybackMissing};
+        /// What `setRigSpeed`, `setRigTime` and `advanceRig` refuse beside `RigError`: a layer from
+        /// `rig2d.RigSet.max_layers` on, and one playing no clip.
+        pub const RigPlaybackError = RigError || error{ RigLayerOutOfRange, PlaybackMissing };
 
-        /// `id`'s rig's clip played at `speed` from now on — 1 its own pace, in place of a speed fitted to
-        /// a duration — with no restart and any fade kept, the clip fading in the one changed
-        /// (`rig2d.RigSet.setSpeed`). Not finite or below 0 is `error.PlaySpeedInvalid`.
-        pub fn setRigSpeed(self: *World2D, id: Id, speed: f32) (RigPlaybackError || error{PlaySpeedInvalid})!void {
+        /// The clip on `id`'s rig's `layer` played at `speed` from now on — 1 its own pace, in place of a
+        /// speed fitted to a duration — with no restart and any fade kept, the clip fading in the one changed
+        /// (`rig2d.RigSet.setSpeed`), every other layer's clock its own. Not finite or below 0 is
+        /// `error.PlaySpeedInvalid`.
+        pub fn setRigSpeed(self: *World2D, id: Id, layer: u8, speed: f32) (RigPlaybackError || error{PlaySpeedInvalid})!void {
             const rig = try self.findRig(id);
-            self.rigs.setSpeed(rig.played, 0, speed) catch |err| switch (err) {
-                // Layer 0 is every rig's.
-                error.HandleStale, error.HandleInvalid, error.RigLayerOutOfRange => unreachable,
+            self.rigs.setSpeed(rig.played, layer, speed) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
                 else => |e| return e,
             };
         }
 
-        /// Where `id`'s rig's clip is, in its seconds — the clip fading in, during a fade — or `null` with
-        /// none playing.
-        pub fn rigTime(self: *const World2D, id: Id) RigError!?f32 {
+        /// Where the clip on `id`'s rig's `layer` is, in its seconds — the clip fading in, during a fade —
+        /// or `null` with none playing.
+        pub fn rigTime(self: *const World2D, id: Id, layer: u8) (RigError || error{RigLayerOutOfRange})!?f32 {
             const rig = try self.findRig(id);
-            const playback = self.rigs.playback(rig.played, 0) catch unreachable orelse return null;
+            const playback = self.rigs.playback(rig.played, layer) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            } orelse return null;
             return playback.time;
         }
 
-        /// `id`'s rig's clip moved to `seconds` of it from the next step, with no restart and any fade kept,
-        /// passing no event (`rig2d.RigSet.setTime`): wrapped into a looped clip's length, a time outside 0
-        /// to its duration refused for a clip played once, as not finite is (`error.PlayStartOutOfRange`).
-        pub fn setRigTime(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || error{PlayStartOutOfRange})!void {
+        /// The clip on `id`'s rig's `layer` moved to `seconds` of it from the next step, with no restart and
+        /// any fade kept, passing no event (`rig2d.RigSet.setTime`): wrapped into a looped clip's length, a
+        /// time outside 0 to its duration refused for a clip played once, as not finite is
+        /// (`error.PlayStartOutOfRange`).
+        pub fn setRigTime(self: *World2D, id: Id, layer: u8, seconds: f32) (RigPlaybackError || error{PlayStartOutOfRange})!void {
             const rig = try self.findRig(id);
-            self.rigs.setTime(rig.played, 0, seconds) catch |err| switch (err) {
-                // Layer 0 is every rig's.
-                error.HandleStale, error.HandleInvalid, error.RigLayerOutOfRange => unreachable,
+            self.rigs.setTime(rig.played, layer, seconds) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
                 else => |e| return e,
             };
         }
 
-        /// `id`'s rig's clip moved on by `seconds` of its own time, not its speed's — a walk by the distance
-        /// moved over its stride — its events reported in the next step's `rig_events` as a step's are, its
-        /// fade kept to the steps' time (`rig2d.RigSet.advance`). Not finite or below 0 is
-        /// `error.PlayAdvanceInvalid`.
-        pub fn advanceRig(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
+        /// The clip on `id`'s rig's `layer` moved on by `seconds` of its own time, not its speed's — a walk
+        /// by the distance moved over its stride — while the other layers keep their clocks, its events
+        /// reported in the next step's `rig_events` as a step's are, its fade kept to the steps' time
+        /// (`rig2d.RigSet.advance`). Not finite or below 0 is `error.PlayAdvanceInvalid`.
+        pub fn advanceRig(self: *World2D, id: Id, layer: u8, seconds: f32) (RigPlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
             const rig = try self.findRig(id);
-            self.rigs.advance(rig.played, 0, seconds) catch |err| switch (err) {
-                // Layer 0 is every rig's.
-                error.HandleStale, error.HandleInvalid, error.RigLayerOutOfRange => unreachable,
+            self.rigs.advance(rig.played, layer, seconds) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
                 else => |e| return e,
             };
         }
 
-        /// `id`'s rig back at rest from the next step: nothing playing, its overrides and swaps kept.
-        pub fn stopRig(self: *World2D, id: Id) RigError!void {
+        /// What `id`'s rig's layer plays stopped from the next step, at once or fading out over what is under
+        /// it (`rig2d.RigSet.stop`): with every layer stopped it stands at rest, its overrides and swaps
+        /// kept. A layer from `rig2d.RigSet.max_layers` on is `error.RigLayerOutOfRange`, a fade not finite or
+        /// below 0 `error.PlayFadeInvalid`.
+        pub fn stopRig(self: *World2D, id: Id, options: rig2d.RigSet.StopOptions) (RigError || error{ RigLayerOutOfRange, PlayFadeInvalid })!void {
             const rig = try self.findRig(id);
-            self.rigs.stop(rig.played, .{}) catch unreachable;
+            self.rigs.stop(rig.played, options) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
+        /// How much `id`'s rig's `layer` counts from the next step, from 0 to 1, whatever it plays then or
+        /// later (`rig2d.RigSet.setLayerWeight`): a layer from `rig2d.RigSet.max_layers` on is
+        /// `error.RigLayerOutOfRange`, a weight outside 0 to 1 `error.RigLayerWeightInvalid`.
+        pub fn setRigLayerWeight(self: *World2D, id: Id, layer: u8, weight: f32) (RigError || error{ RigLayerOutOfRange, RigLayerWeightInvalid })!void {
+            const rig = try self.findRig(id);
+            self.rigs.setLayerWeight(rig.played, layer, weight) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
         }
 
         /// Where `bone` of `id`'s rig is in the world, as the last step posed it: its origin where the bone
