@@ -69,6 +69,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// Whether the program runs with no window system: none started, each canvas an offscreen
         /// target (`offscreens`), the clipboard the runtime's own. Always, on a platform with none.
         headless: bool,
+        /// Which frames the app draws: headless, as `EGG9_HEADLESS_DRAW` says; in windows, every one.
+        draw: headless_environ.Draw = .all,
         /// The app asked to end, or closed a window with `on_close = .quit`: the loop ends after this step.
         quit_requested: bool = false,
         shutdown: shutdown.State = .{},
@@ -165,6 +167,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
             runtime.frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer runtime.frame_arena.deinit();
+
+            if (runtime.headless) runtime.draw = headless_environ.findDraw(environ);
 
             if (comptime captures) runtime.capture = try Capture.init(allocator, io, environ);
             // Nothing is copied before the app's first frame, so there is no buffer yet.
@@ -291,11 +295,13 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// since the last and what the audio thread reported, every step the clock owes the app (`FixedStep`), uploads flushed — then the
         /// app drawn at the fraction of a step the frame is past the last, submitted and presented. The
         /// clock is advanced to `shown_at`, on the `awake` clock: when the frame is shown, where the
-        /// driver knows it, else when it starts.
+        /// driver knows it, else when it starts. `is_last`: the driver runs no frame after it — a
+        /// headless run's last of `EGG9_HEADLESS_FRAMES` — which a run drawing only its captures
+        /// (`EGG9_HEADLESS_DRAW=captures`) draws, as it draws one after which the program ends.
         /// Whether it showed: on a window, or headless on its canvases' targets, every frame the app
-        /// draws. A frame drawn to no window — none has one, every one is minimized — shows nothing,
-        /// and the driver paces by the steps instead.
-        pub fn runFrame(self: *Self, shown_at: std.Io.Timestamp) FrameError!bool {
+        /// draws. A frame drawn to no window — none has one, every one is minimized — or not drawn
+        /// shows nothing, and the driver paces by the steps instead.
+        pub fn runFrame(self: *Self, shown_at: std.Io.Timestamp, is_last: bool) FrameError!bool {
             _ = self.frame_arena.reset(.retain_capacity);
 
             // Headless, there are no events: input reaches the app only as it makes it.
@@ -329,10 +335,19 @@ pub fn Runtime(comptime desc: application.Desc) type {
             }
             var shown = false;
             if (comptime draws) {
-                try self.renderApplication();
-                try self.gpuBackend().submit();
-                if (comptime config.hasPresentation()) shown = try self.gpuBackend().present() or self.headless;
-                if (comptime captures) self.capture.finish(self.io, self.gpu.gpuContext(), shown);
+                // The run's last frame: its driver says so, or the program ends after it — the app
+                // asked, or a signal came.
+                const is_final = is_last or self.quit_requested or !self.isRunning();
+                const drawn = if (comptime captures) self.capture.isDrawn(self.draw, is_final) else self.draw == .all or is_final;
+                if (drawn) {
+                    try self.renderApplication();
+                    try self.gpuBackend().submit();
+                    if (comptime config.hasPresentation()) shown = try self.gpuBackend().present() or self.headless;
+                    if (comptime captures) self.capture.finish(self.io, self.gpu.gpuContext(), shown);
+                } else if (comptime captures) {
+                    // Counted as presented, so the capture run's files keep their numbers.
+                    self.capture.countUndrawn();
+                }
             }
 
             if (self.quit_requested) {

@@ -1,6 +1,9 @@
 //! The frames the runtime writes as PNGs: those its app asks for (`application.Request.capture`) and,
 //! when the program's environment says so, every Nth frame presented — a run captured with no code
-//! (`Run`). Each is the app's first canvas's target as the frame drew it — a window's surface as it
+//! (`Run`). A headless run counts every frame as presented, drawn or not: one drawing only its
+//! captures (`EGG9_HEADLESS_DRAW=captures`) draws the frames this says are due (`isDrawn`) and counts
+//! the rest (`countUndrawn`), so its files are the frames a run drawing every frame would write. Each
+//! is the app's first canvas's target as the frame drew it — a window's surface as it
 //! presented it, or the offscreen target of a run with no window: copied out after everything the app
 //! drew (`copy`), read back once the frame is submitted (`finish`).
 //!
@@ -11,6 +14,7 @@ const std = @import("std");
 const core = @import("core");
 const math = @import("math");
 const application = @import("application");
+const headless = @import("../platform/headless.zig");
 
 const Gpu = core.Gpu;
 const log = std.log.scoped(.runtime);
@@ -22,7 +26,8 @@ allocator: std.mem.Allocator,
 asked: application.capture.Captures,
 /// The run the program's environment asks for, if it asks for one.
 run: ?Run,
-/// Frames presented so far; the frame being drawn is not yet among them.
+/// Frames presented so far — headless, every frame, drawn or not; the frame being drawn is not yet
+/// among them.
 presented: u64 = 0,
 /// Where a frame's image is copied: made for the first capture, made again when the target's size
 /// changes, `readback_size` bytes.
@@ -100,6 +105,24 @@ pub fn isDue(self: *const Capture) bool {
     if (self.asked.isPending()) return true;
     const run = self.run orelse return false;
     return (self.presented + 1) % run.every == 0;
+}
+
+/// Whether a headless frame drawing as `draw` says is drawn: every frame for `.all`; for `.captures`,
+/// a frame due (`isDue`) or `is_final`, the run's last — its final state drawn though nothing captures
+/// it. A frame not drawn is counted with `countUndrawn`.
+pub fn isDrawn(self: *const Capture, draw: headless.Draw, is_final: bool) bool {
+    return switch (draw) {
+        .all => true,
+        .captures => is_final or self.isDue(),
+    };
+}
+
+/// A headless frame not drawn (`isDrawn`), counted as presented: a run's schedule counts every
+/// headless frame, so the run's Nth file is its N·`every`th frame whichever frames were drawn. Never a
+/// frame due, which is drawn.
+pub fn countUndrawn(self: *Capture) void {
+    std.debug.assert(!self.isDue());
+    self.presented += 1;
 }
 
 /// At the end of a frame's recording, after the app drew: when the frame is due, copy `target`'s image
@@ -213,6 +236,37 @@ test "no capture run without both variables or with a count that is no whole num
     try expectNoRun(&.{ .{ Run.directory_variable, "shots" }, .{ Run.every_variable, "0" } });
     try expectNoRun(&.{ .{ Run.directory_variable, "shots" }, .{ Run.every_variable, "-3" } });
     try expectNoRun(&.{ .{ Run.directory_variable, "shots" }, .{ Run.every_variable, "thirty" } });
+}
+
+// A run drawing only its captures draws the frames due and the last, and nothing between: with a run of
+// every third frame of eight, the third and the sixth, the seventh once the app asks after the sixth, and
+// the eighth as the last. Counted whether drawn or not, so the run's files keep their numbers.
+test "a run drawing its captures draws the frames due and the last, and counts the rest" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(root);
+    var environ = try testEnviron(&.{ .{ Run.directory_variable, root }, .{ Run.every_variable, "3" } });
+    defer environ.deinit();
+    var capture = try Capture.init(std.testing.allocator, std.testing.io, &environ);
+    defer capture.deinit(null);
+    const asked = try std.fs.path.join(std.testing.allocator, &.{ root, "asked.png" });
+    defer std.testing.allocator.free(asked);
+
+    var drawn: [8]bool = undefined;
+    for (&drawn, 1..) |*is_drawn, number| {
+        try std.testing.expect(capture.isDrawn(.all, false));
+        is_drawn.* = capture.isDrawn(.captures, number == drawn.len);
+        if (!is_drawn.*) {
+            capture.countUndrawn();
+            continue;
+        }
+        capture.presented += 1;
+        if (capture.asked.isPending()) capture.asked.write(capture.allocator, std.testing.io, &.{ 255, 0, 0, 255 }, .{ .width = 1, .height = 1 }, .b8g8r8a8_srgb);
+        if (number == 6) capture.ask(.{ .path = asked });
+    }
+    try std.testing.expectEqualSlices(bool, &.{ false, false, true, false, false, true, true, true }, &drawn);
+    try std.testing.expectEqual(@as(u64, 8), capture.presented);
 }
 
 // A run of every third frame is due on the third, sixth, … presented, and only then; a capture the app

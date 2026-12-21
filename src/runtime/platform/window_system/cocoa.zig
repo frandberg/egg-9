@@ -137,7 +137,8 @@ fn Driver(comptime Program: type) type {
             const program = self.program orelse return;
             self.in_frame = true;
             defer self.in_frame = false;
-            _ = program.runFrame(shown_at) catch |err| return self.fail(err);
+            // Never the last: the run loop counts no frames.
+            _ = program.runFrame(shown_at, false) catch |err| return self.fail(err);
             self.last_frame = std.Io.Timestamp.now(self.io, .awake);
             if (!program.isRunning()) self.stop();
         }

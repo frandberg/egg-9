@@ -158,3 +158,38 @@ test "a second frame or pass begun inside one is refused" {
     try std.testing.expectError(error.RenderPassAlreadyActive, cmd.beginRenderPass(pass));
     cmd.endRenderPass();
 }
+
+// A program may run thousands of frames that draw nothing — a headless run drawing only its captures —
+// while it makes, uploads and destroys resources: what it destroyed and the staging its uploads used
+// are freed once their uploads have run, with no frame begun or submitted. Waiting for a frame here
+// would keep every destroyed texture's element and every staging buffer until the next drawn frame.
+test "what is destroyed and staged between frames is freed without a frame" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+    try backend.waitIdle();
+    const frames_submitted = backend.render_ctx.frames_submitted;
+
+    const texels: [4 * 4 * 4]u8 = @splat(0x80);
+    for (0..2000) |_| {
+        const texture = try gpu.createTexture(.{ .size = .{ .width = 4, .height = 4 }, .format = .r8g8b8a8_unorm });
+        try gpu.uploadTextureSlice(texture, .{ .width = 4, .height = 4 }, &texels);
+        const buffer = try gpu.createStaticBuffer(.storage, texels.len);
+        try gpu.uploadBufferSlice(u8, buffer, 0, &texels);
+        try backend.flushUploads();
+        gpu.destroyTexture(texture);
+        gpu.destroyBuffer(buffer);
+    }
+    try std.testing.expectEqual(frames_submitted, backend.render_ctx.frames_submitted);
+
+    // Once the uploads have run, the next destroy frees everything before it, and the next write's
+    // staging every staging buffer before it — still with no frame.
+    try backend.transfer.waitIdle();
+    const last = try gpu.createTexture(.{ .size = .{ .width = 4, .height = 4 }, .format = .r8g8b8a8_unorm });
+    try gpu.uploadTextureSlice(last, .{ .width = 4, .height = 4 }, &texels);
+    try std.testing.expectEqual(@as(usize, 0), backend.transfer_ctx.in_flight.items.len);
+    try backend.flushUploads();
+    try backend.transfer.waitIdle();
+    gpu.destroyTexture(last);
+    try std.testing.expectEqual(@as(usize, 0), backend.resources.retired.entries.items.len);
+    try std.testing.expectEqual(frames_submitted, backend.render_ctx.frames_submitted);
+}

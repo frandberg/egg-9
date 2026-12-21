@@ -64,7 +64,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 - **Each frame runs the steps its time owes** (`pacing/FixedStep.zig`): the time since the last frame
   added to what was carried, a step's `onUpdate` for each whole step, the rest carried — so the app's
   time keeps the clock's pace whatever rate frames come at, a display's or the loop's. **Every frame
-  draws, at the fraction of a step it is past the last** (`FixedStep.fraction`, handed to `onRender`):
+  draws** — but a headless run's drawing only its captures (`### Headless`) — **at the fraction of a step it is past the last** (`FixedStep.fraction`, handed to `onRender`):
   a display faster than the step shows frames between steps, each the last step blended that far from
   the one before — up to a step behind the newest state, never a guess ahead of it, which a collision
   or a stop would make wrong. Uploads are flushed every frame.
@@ -116,7 +116,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     offscreen target, copied on a command buffer vended after the app's
     (`CommandBuffer.copySurfaceToBuffer`, `copyOffscreenTargetToBuffer`), read back after the frame's
     `present` — a stall of the device, which a capture is worth — and written in RGBA. **Every headless
-    frame the app draws is presented** to the capture's count: there is no window to show it or not. A frame with no drawable for the surface
+    frame is presented** to the capture's count, drawn or not (`EGG9_HEADLESS_DRAW`, below): there is no
+    window to show it or not. A frame with no drawable for the surface
     shows nothing, so the capture waits for the next one presented, and the run counts only frames
     presented. **So nothing is captured while the window is off screen** — minimized, or the screen
     locked — where Cocoa's display link stops and the timer's frames have no drawable. Not a drawable
@@ -270,7 +271,31 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     machine goes, and the same steps on every run, which is what makes a capture compared between runs
     mean anything. The clock is the driver's, not the runtime's: `FixedStep` is fed a time either way.
   - **`EGG9_HEADLESS_FRAMES` ends the run after that many frames**, counted by the loop, which then
-    stops the program as cleanly as an app's `.quit`. A signal still ends a run without it.
+    stops the program as cleanly as an app's `.quit`, and tells the last of them it is (`runFrame`'s
+    `is_last`; a window system's driver, knowing no count, never does). A signal still ends a run
+    without it.
+  - **`EGG9_HEADLESS_DRAW=captures` draws only the frames something captures, and the run's last**
+    (`headless.Draw`, `Capture.isDrawn`): a frame the capture run is due on, the one after the app
+    asked for a capture — asked by a step, so known before the frame draws — and a frame after which
+    the program ends — the loop's last, a quit asked, a signal seen by then — so its final state is
+    drawn. Any other frame runs everything else a frame does — events, loads finished, the mixer
+    pumped, every step owed, uploads flushed — and neither calls `onRender` nor begins, submits or
+    presents anything: the device sees no frame at all. What it is for: a run on the simulated clock
+    is the GPU's pace, the main thread waiting for a frame slot while the GPU draws the frames in
+    flight, so a scripted run that captures a few frames spends most of its time drawing ones nobody
+    sees. `all`, the default, draws every frame; another value is a warning and `all`, as the others.
+    - **Every headless frame counts, drawn or not** — toward `EGG9_HEADLESS_FRAMES` and toward the
+      capture run's schedule alike (`Capture.countUndrawn`), so the Nth file is the frame a run drawing
+      every frame writes there, and under `fast` the same image: an undrawn frame changes nothing the
+      steps see. A game whose `onRender` does more than draw sees it only on the frames drawn; draws for
+      one frame are made in `onRender`, as the engine's renderers ask, never piled up by a step.
+    - **Nothing of the device waits for a frame that is not drawn**: a resource destroyed is freed by
+      the next destroy once its submissions have run, and staging by the next write once its batch has
+      — neither needs a frame begun (`src/metal/tests/frames.zig`). A drawn frame waits for its slot
+      as every frame does.
+    - **Read by the runtime, not the loop**, as the scale is: whether a frame draws is the frame's
+      (`runFrame`), and the loop only counts frames. Not a `Run` field: the loop would carry a value
+      it never reads.
   - **A bad value is bad input**, a warning (root `CLAUDE.md`, the levels): another value of
     `EGG9_HEADLESS` and the program runs in its windows, as if unset; `EGG9_HEADLESS_FRAMES` set alone
     is ignored; a count that is no whole number from 1 leaves the run without a limit — as a capture
@@ -281,9 +306,11 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     (`Context.init`'s assertion, `library`'s `MissingClipboard`), and with no window system there is
     no system clipboard to own — nor one an automated run should write over. **No sound**: an app
     declaring audio plays through the silent output, never the device (above).
-  - **Its tests**: the environment's values and the simulated clock are unit tests
-    (`platform/headless.zig`, `platform/loop.zig`); the canvas and a frame captured from it on a real
-    device are `presentation/headless_test.zig`, rooted at `device_tests.zig` in `zig build test-gpu`.
+  - **Its tests**: the environment's values, the simulated clock and which frames a run drawing its
+    captures draws are unit tests (`platform/headless.zig`, `platform/loop.zig`,
+    `presentation/Capture.zig`); the canvas, a frame captured from it and a run drawing only its
+    captures on a real device are `presentation/headless_test.zig`, rooted at `device_tests.zig` in
+    `zig build test-gpu`.
     The `Runtime` itself has no test of its own — a per-app template — so the smoke test under the root
     `CLAUDE.md`'s `### Verifying changes`, run headless, is what drives it whole.
 
