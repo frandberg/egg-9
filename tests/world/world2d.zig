@@ -1360,9 +1360,9 @@ test "a rig is spawned, posed by its clip each step, its event reported, its fig
 }
 
 // The puppet's group holds both its slots: the world hands the renderer its silhouette from the rig file,
-// its lengths in the rig's pixels made world units, and with each pose which slot is which member and
-// where its fade's bone is — no game code asked.
-test "a rig's groups are drawn as silhouettes from its file, each pose naming its slots' members and their bones" {
+// its lengths in the rig's pixels made world units, and with each pose which slot is which member, where
+// its fade's bone is and its look and the group's light as the clip keys them — no game code asked.
+test "a rig's groups are drawn as silhouettes from its file, each pose naming its slots' members, their bones and their looks" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     var tmp = std.testing.tmpDir(.{});
@@ -1384,16 +1384,15 @@ test "a rig's groups are drawn as silhouettes from its file, each pose naming it
     const figure = fixture.renderer.rigs.entries.get(world.get(id).?.instance.rig.?.drawn).?;
     try std.testing.expectEqual(@as(usize, 1), figure.silhouettes.len);
     const silhouette = figure.silhouettes[0];
-    // Two of the rig's pixels at eight a unit; the light up, at 90°, in the figure's frame.
+    // Two of the rig's pixels at eight a unit; the light in the figure's frame.
     try std.testing.expectEqual(@as(f32, 0.25), silhouette.outline.?.width);
     try std.testing.expectEqual(@as(f32, 1), silhouette.outline.?.color.r);
     try std.testing.expectEqual(@as(f32, 0.125), silhouette.inner_edge.?.width);
-    try std.testing.expectApproxEqAbs(@as(f32, 1), silhouette.toward_light.y, 1e-6);
     try std.testing.expectEqual(Renderer2D.RigSilhouette.LightSpace.figure, silhouette.light_space);
-    try std.testing.expectEqual(@as(f32, 0.5), silhouette.members[0].tone);
-    // The item draws its inner edge, the body none.
-    try std.testing.expect(silhouette.members[0].edge and !silhouette.members[1].edge);
     try std.testing.expectEqual(@as(f32, 0.5), silhouette.members[0].edge_fade.?.far);
+    // The clip keys the light to 0° — +x, where the rig's is 90°.
+    try std.testing.expectApproxEqAbs(@as(f32, 1), figure.silhouette_poses[0].toward_light.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), figure.silhouette_poses[0].toward_light.y, 1e-6);
 
     // Drawn body first, then the item: the body is the group's second slot, the item its first, its
     // fade measured from the arm's origin in the figure's frame, a unit out.
@@ -1401,6 +1400,12 @@ test "a rig's groups are drawn as silhouettes from its file, each pose naming it
     try std.testing.expectEqual(@as(usize, 2), posed.len);
     try std.testing.expectEqual(@as(u8, 1), posed[0].membership.?.member);
     try std.testing.expectEqual(@as(u8, 0), posed[1].membership.?.member);
+    // The body as the rig says, toned whole and drawing no edge; the item as the clip keys it, toned a
+    // quarter where the rig says a half, its edge off.
+    try std.testing.expectEqual(@as(f32, 1), posed[0].membership.?.tone);
+    try std.testing.expect(!posed[0].membership.?.edge);
+    try std.testing.expectEqual(@as(f32, 0.25), posed[1].membership.?.tone);
+    try std.testing.expect(!posed[1].membership.?.edge and posed[1].membership.?.edge_fade);
     const arm_origin = posed[1].membership.?.edge_from;
     try std.testing.expectApproxEqAbs(@as(f32, 1), arm_origin.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 0), arm_origin.y, 1e-5);

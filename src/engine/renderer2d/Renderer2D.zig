@@ -82,6 +82,8 @@ pub const RigPartPose = PartSet.PartPose;
 /// shadowed as it says, and composited among the rig's other parts in their order (`addRig`); a posed
 /// part names its own as a `RigSilhouette.Membership`.
 pub const RigSilhouette = PartSet.Silhouette;
+/// What of a rig's silhouette each pose sets: its light (`poseRig`).
+pub const RigSilhouettePose = PartSet.Silhouette.Pose;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
 pub const Drawable = union(enum) {
@@ -345,9 +347,10 @@ pub fn addRigPart(self: *Renderer2D, rig: RigHandle, assets: *AssetSet, part: Ri
 /// The rig drawing `poses` from the next `render`, in their order at its depth, the first behind: what
 /// its rig system posed, each region part's matrix or mesh part's vertices in the rig's frame, which
 /// the rig's placement takes into the world (`setTransform`) — a mesh's triangles in its order — each
-/// silhouette's member at most one of them. The vertices are copied. Nothing for a removed rig.
-pub fn poseRig(self: *Renderer2D, rig: RigHandle, poses: []const RigPartPose) std.mem.Allocator.Error!void {
-    return self.rigs.pose(rig, poses);
+/// silhouette's member at most one of them, and each of its silhouettes as `silhouettes` says, one per
+/// silhouette it was added with. The vertices are copied. Nothing for a removed rig.
+pub fn poseRig(self: *Renderer2D, rig: RigHandle, poses: []const RigPartPose, silhouettes: []const RigSilhouettePose) std.mem.Allocator.Error!void {
+    return self.rigs.pose(rig, poses, silhouettes);
 }
 
 /// `drawable` moved, turned or scaled to `placement`, from the next `render`. Nothing for a removed

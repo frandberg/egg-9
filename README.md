@@ -36,8 +36,9 @@ there is to learn here.
   or worked out from the bones; clips of their own with eased keys, deform keys and events, fitted to
   your game's timings and faded into each other; weapons swapped or added in code, a blade's tip read
   where it is drawn; slots grouped into one silhouette — outlined round the whole, shaded away from the
-  light, edged where a limb lies over the body, each limb toned and casting its shadow — in the rig's
-  draw order, while a head or a weapon keeps the outline drawn into its art. Drawn batched with
+  light — in the world or the rig's own frame — edged where a limb lies over the body, each limb toned
+  and casting its shadow, a clip changing the light and each limb's look per pose — in the rig's draw
+  order, while a head or a weapon keeps the outline drawn into its art. Drawn batched with
   sprites.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.

@@ -484,6 +484,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   renderer names no rig: a posed part is a member of a silhouette or of none
   (`RigPartPose.silhouette`), and the points its fades are measured from are handed with each pose, in
   the figure's frame, as its vertices are.
+- **What a pose may change is handed with each pose, not kept with the silhouette**: a member's tone
+  and whether it draws its edge, fades it and casts its shadow (`Membership`), and the silhouette's
+  light (`RigSilhouette.Pose`, one per silhouette with every `poseRig`). The silhouette keeps what does
+  not change from pose to pose — its unit, its light's space, its lines, a member's fade distances and
+  shadow offset. One spelling each: a value set both in the silhouette and the pose would leave which
+  wins to a rule nobody reads.
 - **The order is the figure's, kept exactly.** A rig is drawn at one depth in its pose's order, so the
   only things that can come between a silhouette's members are the figure's own other parts, and the
   order is known every frame. Each pose's members fall into **runs** — members next to each other in
@@ -563,8 +569,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **The golden tests probe each rule by hand** (`tests/rendering/renderer2d.zig`): an outline's ring at
   its width in figure units at two zooms and in points, the draw order across two runs and a part
   between them — against `references/silhouettes.png` too — the shade, and no false shade where a
-  figure crosses the output's edge, a tone and its fade, an inner edge far from its point and not near
-  it, a shadow on the earlier member alone, and a mesh member drawn over frames on one renderer as the
+  figure crosses the output's edge, a tone and its fade, a member's soft edge over an earlier one mixed
+  as each would draw toned, a fringe too faint to be half its pixel leaving the edge and the shadow to
+  the member under it, an inner edge far from its point and not near it, a member drawing none, a
+  light in the figure's frame shading a mirrored figure on its mirrored side, a shadow on the earlier
+  member alone, and a mesh member drawn over frames on one renderer as the
   images grow for a taller pose and shrink back.
 
 ## renderer2d/BackgroundPass.zig
@@ -1621,6 +1630,12 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   (`Skeleton.GroupSlot`); `listDraws` names each part's slot, so whoever hands the figure its pose says
   which member each part is. The draw order stays the pose's: a clip reordering slots reorders the
   group's runs with them.
+  - **A group's look is posed** (`Pose.lights`, `Pose.looks`): its light and each slot's tone and
+    switches — edge, edge fade, shadow — start at the rig's and are laid over by clips (`Clip.GroupTracks`)
+    in place of it, mixed by alpha as a constraint's mixes are — the light the short way round, a tone
+    held to 0 or more where a curve overshoots, the switches from half a mix as attachments are — and
+    handed out with each draw (`RigSet.Draw.look`, `RigSet.groupLight`). What a pose cannot change — a
+    fade's distances, a shadow's offset, the outline — stays the rig's, read once.
 - **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
@@ -1709,7 +1724,8 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   file when the rig spawns — lengths in the rig's pixels taken to the figure's world units by its
   scale, points left as points, the light's degrees a direction — and each pose names every drawn
   part's member by its slot (`Skeleton.Slot.group`, `RigSet.Draw.slot`) with its fades' bones where
-  the pose put them (`RigSet.boneOrigin`): a game draws its groups with no code of its own. Nothing of
+  the pose put them (`RigSet.boneOrigin`), its look as posed (`RigSet.Draw.look`), and each group's light
+  as posed (`RigSet.groupLight`, a `RigSilhouettePose`): a game draws its groups with no code of its own. Nothing of
   a group is set by the game at run time yet — a team's outline color would be the first call, with
   generated group ids. Poses are a
   step's, not blended between steps: the figure's placement is blended as every drawable's is, the

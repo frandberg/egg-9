@@ -140,7 +140,9 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                     .deform_not_mesh => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}', which its rig '{s}' draws as a quad, not a mesh", .{ entry.name, path, mismatch.name, rig_entry.name }),
                     .deform_miscounted => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}' by offsets that are not one per vertex of its mesh in its rig '{s}'", .{ entry.name, path, mismatch.name, rig_entry.name }),
                     .constraint_key_mismatched => return fail("rig clip '{s}' ({s}) keys the constraint '{s}' with a value its kind in its rig '{s}' lacks: a transform constraint's are rotate, translate, scale and shear, an ik constraint's mix and bend", .{ entry.name, path, mismatch.name, rig_entry.name }),
-                    .bone, .slot, .attachment, .constraint => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
+                    .group_slot => return fail("rig clip '{s}' ({s}) keys the slot '{s}' under a group of its rig '{s}' that does not hold it", .{ entry.name, path, mismatch.name, rig_entry.name }),
+                    .group_effect_missing => return fail("rig clip '{s}' ({s}) switches an effect of the slot '{s}' that its group in its rig '{s}' does not draw: an edge needs the group's inner_edge, an edge fade the slot's edge_fade, a shadow the slot's shadow", .{ entry.name, path, mismatch.name, rig_entry.name }),
+                    .bone, .slot, .attachment, .constraint, .group => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
                 };
                 try renderRigEvents(ctx.allocator, writer, entry.name, entry.uuid.as(asset.RigClipHandle), clip);
             },

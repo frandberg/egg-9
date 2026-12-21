@@ -1,9 +1,13 @@
 {
-  "format": "egg9.rig_clip", "version": 1,
+  "format": "egg9.rig_clip", "version": 4,
   "rig": "7e0b1f52-3c4d-4a5e-9f60-718293a4b5c6",
   "duration": 1,
   "bones": [
     { "bone": "arm", "rotate": [{ "time": 0, "angle": 0 }, { "time": 1, "angle": 90 }] }
+  ],
+  "groups": [
+    { "group": "figure", "light": [{ "time": 0, "angle": 0 }],
+      "slots": [{ "slot": "item", "tone": [{ "time": 0, "tone": 0.25 }], "edge": [{ "time": 0, "on": false }] }] }
   ],
   "events": [{ "time": 0.5, "name": "hit" }]
 }

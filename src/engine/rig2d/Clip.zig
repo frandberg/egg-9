@@ -1,4 +1,4 @@
-//! A rig clip as it plays on one skeleton: its tracks by bone, slot and constraint index, its draw
+//! A rig clip as it plays on one skeleton: its tracks by bone, slot, constraint and group index, its draw
 //! orders as slot indices and its events as ids — resolved once from the clip file (`asset.RigClip`), a copy of which
 //! it owns, as a skeleton owns its rig's.
 //!
@@ -77,6 +77,24 @@ pub const BendKey = struct {
     bend: asset.Rig.Constraint.Bend,
 };
 
+/// A group's look over time: its light, and its slots'.
+pub const GroupTracks = struct {
+    /// An index into the rig's groups.
+    group: u8,
+    light: []const RigClip.LightKey,
+    slots: []GroupSlotTracks,
+};
+
+/// A group slot's look over time.
+pub const GroupSlotTracks = struct {
+    /// An index into the skeleton's slots.
+    slot: u16,
+    tone: []const RigClip.ToneKey,
+    edge: []const RigClip.SwitchKey,
+    edge_fade: []const RigClip.SwitchKey,
+    shadow: []const RigClip.SwitchKey,
+};
+
 pub const DrawOrder = struct {
     time: f32,
     /// Slot indices, first behind.
@@ -96,25 +114,29 @@ duration: f32,
 bones: []BoneTracks,
 slots: []SlotTracks,
 constraints: []ConstraintTracks,
+groups: []GroupTracks,
 draw_orders: []DrawOrder,
 events: []Event,
 
 /// What `init` fails with: what the clip names that the skeleton's rig lacks, a deform its rig's part
-/// cannot take and a constraint keyed with the other kind's values — logged by the caller, who knows the
-/// clip's name — and out of memory.
-pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigClipDeformMismatched, RigClipConstraintKeyMismatched };
+/// cannot take, a constraint keyed with the other kind's values and a group slot's effect switched where
+/// it has none — logged by the caller, who knows the clip's name — and out of memory.
+pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigClipDeformMismatched, RigClipConstraintKeyMismatched, RigClipGroupEffectMissing };
 
 /// `file` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot, an
-/// attachment or a constraint the skeleton's rig lacks, or a draw order not of its slots;
-/// `error.RigClipDeformMismatched` when it deforms a part that is no mesh, or by offsets not one per
-/// vertex of its mesh; `error.RigClipConstraintKeyMismatched` when it keys a transform constraint with
-/// `mix` or `bend`, or an ik constraint with a transform's mixes (`RigClip.checkAgainst` says which).
+/// attachment, a constraint or a group the skeleton's rig lacks, a slot under a group not holding it, or
+/// a draw order not of its slots; `error.RigClipDeformMismatched` when it deforms a part that is no mesh,
+/// or by offsets not one per vertex of its mesh; `error.RigClipConstraintKeyMismatched` when it keys a
+/// transform constraint with `mix` or `bend`, or an ik constraint with a transform's mixes;
+/// `error.RigClipGroupEffectMissing` when it switches a group slot's edge, edge fade or shadow where the
+/// rig gives it none (`RigClip.checkAgainst` says which).
 pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *const RigClip) InitError!Clip {
     const rig = &skeleton.rig;
     if (file.checkAgainst(rig.*)) |mismatch| return switch (mismatch.what) {
-        .bone, .slot, .attachment, .draw_order, .constraint => error.RigClipNameMissing,
+        .bone, .slot, .attachment, .draw_order, .constraint, .group, .group_slot => error.RigClipNameMissing,
         .deform_not_mesh, .deform_miscounted => error.RigClipDeformMismatched,
         .constraint_key_mismatched => error.RigClipConstraintKeyMismatched,
+        .group_effect_missing => error.RigClipGroupEffectMissing,
     };
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
@@ -161,6 +183,19 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *cons
         };
     }
 
+    const groups = try arena.alloc(GroupTracks, clip.groups.len);
+    for (clip.groups, groups) |track, *made| {
+        const group_slots = try arena.alloc(GroupSlotTracks, track.slots.len);
+        for (track.slots, group_slots) |keyed, *slot| slot.* = .{
+            .slot = @intCast(rig.findSlot(keyed.slot).?),
+            .tone = keyed.tone,
+            .edge = keyed.edge,
+            .edge_fade = keyed.edge_fade,
+            .shadow = keyed.shadow,
+        };
+        made.* = .{ .group = @intCast(rig.findGroup(track.group).?), .light = track.light, .slots = group_slots };
+    }
+
     const draw_orders = try arena.alloc(DrawOrder, clip.draw_order.len);
     for (clip.draw_order, draw_orders) |key, *made| {
         const order = try arena.alloc(u16, key.order.len);
@@ -176,7 +211,7 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *cons
         } else unreachable; // every event's name is listed
         made.* = .{ .time = key.time, .id = @intCast(id) };
     }
-    return .{ .arena = arena_state, .duration = clip.duration, .bones = bones, .slots = slots, .constraints = constraints, .draw_orders = draw_orders, .events = events };
+    return .{ .arena = arena_state, .duration = clip.duration, .bones = bones, .slots = slots, .constraints = constraints, .groups = groups, .draw_orders = draw_orders, .events = events };
 }
 
 pub fn deinit(self: *Clip) void {
@@ -263,6 +298,32 @@ pub fn sampleBend(keys: []const BendKey, time: f32) ?asset.Rig.Constraint.Bend {
     return keys[span.index].bend;
 }
 
+/// A group's light at `time`, in degrees: the way from one key to the next the short way round, as a
+/// rotation's. `null` before its first key, or with none.
+pub fn sampleLight(keys: []const RigClip.LightKey, time: f32) ?f32 {
+    const span = findSpan(RigClip.LightKey, keys, time) orelse return null;
+    const from = keys[span.index];
+    if (span.fraction == 0) return from.angle;
+    var delta = keys[span.index + 1].angle - from.angle;
+    delta -= 360 * @round(delta / 360);
+    return from.angle + delta * ease(from, span.fraction);
+}
+
+/// A group slot's tone at `time`, held to 0 or more where a curve that overshoots would carry it below;
+/// `null` before its first key, or with none.
+pub fn sampleTone(keys: []const RigClip.ToneKey, time: f32) ?f32 {
+    const span = findSpan(RigClip.ToneKey, keys, time) orelse return null;
+    const from = keys[span.index];
+    if (span.fraction == 0) return from.tone;
+    return @max(from.tone + (keys[span.index + 1].tone - from.tone) * ease(from, span.fraction), 0);
+}
+
+/// Whether a group slot's effect is on at `time`, which steps; `null` before its first key, or with none.
+pub fn sampleSwitch(keys: []const RigClip.SwitchKey, time: f32) ?bool {
+    const span = findSpan(RigClip.SwitchKey, keys, time) orelse return null;
+    return keys[span.index].on;
+}
+
 /// A deform's offsets at `time`; `null` before its first key, or with none.
 pub fn sampleDeform(keys: []const RigClip.DeformKey, time: f32) ?DeformSample {
     const span = findSpan(RigClip.DeformKey, keys, time) orelse return null;
@@ -305,6 +366,16 @@ pub const testing = struct {
         \\{"format": "egg9.rig_clip", "version": 3, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
         \\ "constraints": [{"constraint": "follow", "keys": [{"time": 0.5, "rotate": 0.8}]},
         \\                 {"constraint": "reach", "keys": [{"time": 0, "mix": 0, "ease": "in_quad"}, {"time": 0.5, "bend": "negative"}, {"time": 1, "mix": 1}]}]}
+    ;
+
+    /// A clip of `Skeleton.testing.group_rig_json` keying its group: the light from 170° to −170° over the
+    /// second, `limb`'s tone from 1 to 0, its edge on from half way, its edge's fade off from the start
+    /// and its shadow off from half way.
+    pub const group_clip_json =
+        \\{"format": "egg9.rig_clip", "version": 4, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "groups": [{"group": "figure", "light": [{"time": 0, "angle": 170}, {"time": 1, "angle": -170}],
+        \\             "slots": [{"slot": "limb", "tone": [{"time": 0, "tone": 1}, {"time": 1, "tone": 0}], "edge": [{"time": 0.5, "on": true}],
+        \\                        "edge_fade": [{"time": 0, "on": false}], "shadow": [{"time": 0.5, "on": false}]}]}]}
     ;
 
     const clip_json =
@@ -529,4 +600,45 @@ test "a mix eased by a curve that overshoots is held to 0 to 1" {
     var lowest: f32 = 1;
     for (0..101) |step| lowest = @min(lowest, sampleMix(&falling, @as(f32, @floatFromInt(step)) / 100).?);
     try std.testing.expectEqual(@as(f32, 0), lowest);
+}
+
+test "a group track resolves to its group's and its slots' indices, its light turned the short way round, its tone eased and its switches stepping" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.group_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    const file = try RigClip.parse(arena.allocator(), testing.group_clip_json);
+    var clip = try init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit();
+    try std.testing.expectEqual(@as(u8, 0), clip.groups[0].group);
+    const limb = clip.groups[0].slots[0];
+    // `limb` is the rig's third slot.
+    try std.testing.expectEqual(@as(u16, 2), limb.slot);
+    // From 170° to −170° through 180°, not back through 0°.
+    try std.testing.expectApproxEqAbs(@as(f32, 180), sampleLight(clip.groups[0].light, 0.5).?, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), sampleTone(limb.tone, 0.25).?, 1e-6);
+    try std.testing.expectEqual(@as(?bool, null), sampleSwitch(limb.edge, 0.4));
+    try std.testing.expectEqual(@as(?bool, true), sampleSwitch(limb.edge, 0.5));
+    try std.testing.expectEqual(@as(?bool, false), sampleSwitch(limb.edge_fade, 0));
+    // A tone a curve carries below 0 is held there: in-back pulls back past its start before going.
+    const overshooting = [_]RigClip.ToneKey{ .{ .time = 0, .tone = 0, .ease = .in_back }, .{ .time = 1, .tone = 1 } };
+    try std.testing.expectEqual(@as(?f32, 0), sampleTone(&overshooting, 0.25));
+}
+
+test "a clip keying a group its rig lacks, or switching what a group slot does not draw, is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.group_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 4, \"rig\": \"00000000-0000-4000-8000-0000000000a1\", \"duration\": 1, \"groups\": ";
+    const missing = try RigClip.parse(arena.allocator(), head ++ "[{\"group\": \"cape\"}]}");
+    try std.testing.expectError(error.RigClipNameMissing, init(std.testing.allocator, &skeleton, &missing));
+    // `head` is in no group.
+    const outside = try RigClip.parse(arena.allocator(), head ++ "[{\"group\": \"figure\", \"slots\": [{\"slot\": \"head\"}]}]}");
+    try std.testing.expectError(error.RigClipNameMissing, init(std.testing.allocator, &skeleton, &outside));
+    // `body` casts no shadow.
+    const shadowless = try RigClip.parse(arena.allocator(), head ++ "[{\"group\": \"figure\", \"slots\": [{\"slot\": \"body\", \"shadow\": [{\"time\": 0, \"on\": true}]}]}]}");
+    try std.testing.expectError(error.RigClipGroupEffectMissing, init(std.testing.allocator, &skeleton, &shadowless));
 }

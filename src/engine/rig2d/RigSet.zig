@@ -44,6 +44,9 @@ pub const Draw = struct {
     /// (`addAttachment`).
     attachment: u16,
     color: math.Color,
+    /// Its look in its group, as posed — the rig's, unless a clip keys it; the defaults for a slot in no
+    /// group, unread.
+    look: Pose.SlotLook,
     shape: Shape,
 
     pub const Shape = union(enum) {
@@ -429,6 +432,13 @@ pub fn boneOrigin(self: *const RigSet, handle: Handle, bone: u16) HandleError!ma
     return .{ .x = matrix[3][0], .y = matrix[3][1] };
 }
 
+/// The light of the rig's group at `group`, in degrees counterclockwise from +x in the group's
+/// `light_space`, as the last update posed it: the rig's, unless a clip keys it.
+pub fn groupLight(self: *const RigSet, handle: Handle, group: u8) HandleError!f32 {
+    const instance = try self.rigs.validate(handle);
+    return instance.pose.lights[group];
+}
+
 /// The point named `name` on the part `slot` shows, in the world — a blade's tip — or `null` when the
 /// slot shows nothing or its part has no such point. A mesh's point is placed as a quad's, by its frame
 /// and not by how its vertices bend: by the slot's bone and the part's placement, or a weighted mesh's
@@ -460,7 +470,7 @@ pub fn listDraws(self: *const RigSet, handle: Handle, allocator: std.mem.Allocat
             const range = instance.slot_vertices[slot];
             break :shape .{ .vertices = instance.vertices.items[range.start..][0..range.len] };
         } else .{ .matrix = math.Matrix.mulMat(to_frame, math.Matrix.mulMat(instance.worlds[instance.skeleton.slots[slot].bone], part.placement.mat4())) };
-        draws.appendAssumeCapacity(.{ .slot = slot, .attachment = shown, .color = instance.pose.colors[slot], .shape = shape });
+        draws.appendAssumeCapacity(.{ .slot = slot, .attachment = shown, .color = instance.pose.colors[slot], .look = instance.pose.looks[slot], .shape = shape });
     }
 }
 
@@ -867,4 +877,24 @@ test "a rig of constraints runs out of memory at every allocation, leaving nothi
         try expectOrigin(.{ 0, 1.5 }, try set.boneTransform(rig, ConstraintFixture.hand));
         if (!failing.has_induced_failure) break;
     }
+}
+
+test "a group's light is the rig's until a clip keys it, as the last update posed it" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const asset = @import("asset");
+    const rig_file = try asset.Rig.parse(arena.allocator(), Skeleton.testing.group_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig_file, &.{}, null);
+    defer skeleton.deinit();
+    const file = try asset.RigClip.parse(arena.allocator(), Clip.testing.group_clip_json);
+    var clip = try Clip.init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit();
+    var set: RigSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const rig = try set.add(&skeleton);
+    try std.testing.expectEqual(@as(f32, 90), try set.groupLight(rig, 0));
+    // Half a second in, the clip's light half way from 170° to −170°, through 180°.
+    try set.play(rig, &clip, .{ .start = 0.5, .speed = 0 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 180), try set.groupLight(rig, 0), 1e-4);
 }

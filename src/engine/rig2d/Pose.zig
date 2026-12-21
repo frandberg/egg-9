@@ -1,6 +1,6 @@
 //! Where a rig's bones are and what its slots show at one moment: each bone's transform relative to
 //! its parent, each slot's attachment and color, the draw order, each mesh part's vertices' offsets,
-//! and how much of each constraint is applied. Its rest pose is the rig's own (`reset`); clips are
+//! how much of each constraint is applied, and how each group is lit and each of its slots looks. Its rest pose is the rig's own (`reset`); clips are
 //! applied over it (`apply`), each mixed in by how much it counts, its constraints applied after
 //! (`constraints.apply`), and the bones' matrices are made from it (`Skeleton.computeWorlds`).
 
@@ -22,6 +22,22 @@ order: []u16,
 deforms: []math.Vec2f,
 /// Each constraint's mixes, in the skeleton's order (`Skeleton.constraints`).
 mixes: []Skeleton.Mixes,
+/// Each slot's look in its group (`asset.Rig.GroupSlot`): the rig's own for a slot in none, unread.
+looks: []SlotLook,
+/// Each group's light, in degrees counterclockwise from +x in its `light_space` (`asset.Rig.Group.light`).
+lights: []f32,
+
+/// What of a group slot's look a pose sets, the rest of it the rig's.
+pub const SlotLook = struct {
+    /// Its color multiplied by this.
+    tone: f32 = 1,
+    /// Whether it draws the group's inner edge on the earlier slots it lies over.
+    edge: bool = true,
+    /// Whether its inner edge fades near its bone, where it has a fade.
+    edge_fade: bool = true,
+    /// Whether it casts its shadow, where it has one.
+    shadow: bool = true,
+};
 
 /// A pose for `skeleton`, at its rest.
 pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton) std.mem.Allocator.Error!Pose {
@@ -36,7 +52,11 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton) std.mem.All
     const deforms = try allocator.alloc(math.Vec2f, skeleton.deform_count);
     errdefer allocator.free(deforms);
     const mixes = try allocator.alloc(Skeleton.Mixes, skeleton.constraints.len);
-    var pose: Pose = .{ .locals = locals, .attachments = attachments, .colors = colors, .order = order, .deforms = deforms, .mixes = mixes };
+    errdefer allocator.free(mixes);
+    const looks = try allocator.alloc(SlotLook, skeleton.slots.len);
+    errdefer allocator.free(looks);
+    const lights = try allocator.alloc(f32, skeleton.rig.groups.len);
+    var pose: Pose = .{ .locals = locals, .attachments = attachments, .colors = colors, .order = order, .deforms = deforms, .mixes = mixes, .looks = looks, .lights = lights };
     pose.reset(skeleton);
     return pose;
 }
@@ -48,6 +68,8 @@ pub fn deinit(self: *Pose, allocator: std.mem.Allocator) void {
     allocator.free(self.order);
     allocator.free(self.deforms);
     allocator.free(self.mixes);
+    allocator.free(self.looks);
+    allocator.free(self.lights);
 }
 
 /// The offsets of the vertices of the skeleton's attachment at `attachment`: none for a quad, or for an
@@ -60,7 +82,8 @@ pub fn findDeform(self: Pose, skeleton: *const Skeleton, attachment: u16) []math
 }
 
 /// Back to the rig's rest: its bones as the file places them, its slots showing and tinted as it
-/// says, drawn in its order, its meshes undeformed, its constraints at the file's mixes.
+/// says, drawn in its order, its meshes undeformed, its constraints at the file's mixes, its groups lit
+/// and their slots looking as it says.
 pub fn reset(self: *Pose, skeleton: *const Skeleton) void {
     for (self.locals, skeleton.bones) |*local, bone| local.* = bone.rest;
     for (self.attachments, self.colors, skeleton.slots) |*attachment, *color, slot| {
@@ -70,14 +93,24 @@ pub fn reset(self: *Pose, skeleton: *const Skeleton) void {
     for (self.order, 0..) |*slot, index| slot.* = @intCast(index);
     @memset(self.deforms, .{ .x = 0, .y = 0 });
     for (self.mixes, skeleton.constraints) |*mixes, constraint| mixes.* = constraint.mixes;
+    for (self.looks, skeleton.slots) |*look, slot| {
+        const grouped = slot.group orelse {
+            look.* = .{};
+            continue;
+        };
+        const member = skeleton.rig.groups[grouped.group].slots[grouped.member];
+        look.* = .{ .tone = member.tone, .edge = member.edge };
+    }
+    for (self.lights, skeleton.rig.groups) |*light, group| light.* = group.light;
 }
 
 /// `clip` at `time` seconds laid over this pose, counting for `alpha` from 0 (nothing) to 1 (all of
 /// it): each bone the clip moves eased from where it is toward the rig's rest plus the clip's values —
 /// a turn the short way round — each color and each deformed mesh's offsets likewise, and from half
 /// way, the attachments and draw order the clip shows. A constraint's mixes are eased toward the
-/// clip's — its values, not relative to the rig's — and an ik chain's bend taken from half way. What
-/// the clip leaves out stays as it is.
+/// clip's — its values, not relative to the rig's — and an ik chain's bend taken from half way; a
+/// group's light and its slots' tones likewise — the light the short way round — and from half way
+/// their switches. What the clip leaves out stays as it is.
 pub fn apply(self: *Pose, skeleton: *const Skeleton, clip: *const Clip, time: f32, alpha: f32) void {
     for (clip.bones) |bone| {
         const rest = skeleton.bones[bone.bone].rest;
@@ -126,6 +159,21 @@ pub fn apply(self: *Pose, skeleton: *const Skeleton, clip: *const Clip, time: f3
         if (alpha >= 0.5) if (Clip.sampleBend(tracks.bend, time)) |bend| {
             mixes.bend = bend;
         };
+    }
+    for (clip.groups) |tracks| {
+        if (Clip.sampleLight(tracks.light, time)) |angle| {
+            const light = &self.lights[tracks.group];
+            var delta = angle - light.*;
+            delta -= 360 * @round(delta / 360);
+            light.* += delta * alpha;
+        }
+        for (tracks.slots) |slot| {
+            const look = &self.looks[slot.slot];
+            if (Clip.sampleTone(slot.tone, time)) |tone| look.tone = mix(look.tone, tone, alpha);
+            if (alpha >= 0.5) inline for (.{ "edge", "edge_fade", "shadow" }) |name| {
+                if (Clip.sampleSwitch(@field(slot, name), time)) |on| @field(look, name) = on;
+            };
+        }
     }
 }
 
@@ -272,10 +320,54 @@ test "a clip eases a constraint's mixes toward its values by how much it counts,
     try std.testing.expectEqual(skeleton.constraints[0].mixes, pose.mixes[0]);
 }
 
-test "a pose of constraints runs out of memory at every allocation, leaving nothing" {
+test "a clip sets a group's light and its slots' looks in place of the rig's, mixed by how much it counts, their switches from half way" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const rig = try @import("asset").Rig.parse(arena.allocator(), Skeleton.testing.constraint_rig_json);
+    const asset = @import("asset");
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.group_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
+    defer skeleton.deinit();
+    const file = try asset.RigClip.parse(arena.allocator(), Clip.testing.group_clip_json);
+    var clip = try Clip.init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit();
+    var pose = try init(std.testing.allocator, &skeleton);
+    defer pose.deinit(std.testing.allocator);
+    // At rest, the rig's: the light at 90°, `limb` toned 0.5 drawing no edge, `body` and `head` — in no
+    // group — the defaults.
+    try std.testing.expectEqual(@as(f32, 90), pose.lights[0]);
+    try std.testing.expectEqual(SlotLook{ .tone = 0.5, .edge = false }, pose.looks[2]);
+    try std.testing.expectEqual(SlotLook{}, pose.looks[1]);
+    try std.testing.expectEqual(SlotLook{}, pose.looks[0]);
+
+    // At three quarters, all of it: the light 5° past 180°, at −175°; the tone three quarters of the way
+    // down from 1; the edge on, its fade and the shadow off.
+    pose.apply(&skeleton, &clip, 0.75, 1);
+    try std.testing.expectApproxEqAbs(@as(f32, -175), pose.lights[0] - 360 * @round(pose.lights[0] / 360), 1e-4);
+    try std.testing.expectEqual(SlotLook{ .tone = 0.25, .edge = true, .edge_fade = false, .shadow = false }, pose.looks[2]);
+    // At a quarter, a quarter of it over the rest: the light from 90° a quarter of the way to 175°, the
+    // tone from 0.5 a quarter of the way to 0.75; short of half, no switch taken.
+    pose.reset(&skeleton);
+    pose.apply(&skeleton, &clip, 0.25, 0.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 111.25), pose.lights[0], 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5625), pose.looks[2].tone, 1e-6);
+    try std.testing.expect(!pose.looks[2].edge and pose.looks[2].edge_fade);
+    // From half of it, the switches keyed by then: the fade off, the edge not yet keyed.
+    pose.reset(&skeleton);
+    pose.apply(&skeleton, &clip, 0.25, 0.5);
+    try std.testing.expect(!pose.looks[2].edge and !pose.looks[2].edge_fade and pose.looks[2].shadow);
+    // And reset, the rig's again.
+    pose.reset(&skeleton);
+    try std.testing.expectEqual(SlotLook{ .tone = 0.5, .edge = false }, pose.looks[2]);
+    try std.testing.expectEqual(@as(f32, 90), pose.lights[0]);
+}
+
+test "a pose of constraints or groups runs out of memory at every allocation, leaving nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][]const u8{ Skeleton.testing.constraint_rig_json, Skeleton.testing.group_rig_json }) |json| try expectPoseOutOfMemory(try @import("asset").Rig.parse(arena.allocator(), json));
+}
+
+fn expectPoseOutOfMemory(rig: @import("asset").Rig) !void {
     var skeleton = try Skeleton.init(std.testing.allocator, &rig, &.{}, null);
     defer skeleton.deinit();
     var index: usize = 0;

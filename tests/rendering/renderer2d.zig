@@ -1562,25 +1562,32 @@ fn rigTexel(x: usize, y: usize) [4]u8 {
 }
 
 /// A rig's part, posed: its sprite's square — a pixel a unit — centered on (`x`, `y`) and stretched by
-/// `scale`, in silhouette 0 as `member`, or in none.
+/// `scale`, in silhouette 0 as `member`, toned and edged as it says, or in none.
 const RigPiece = struct {
     sprite: []const u8,
     x: f32,
     y: f32 = 0,
     scale: [2]f32 = .{ 1, 1 },
     member: ?u8 = null,
+    tone: f32 = 1,
+    edge: bool = true,
     tone_from: math.Vec2f = .{ .x = 0, .y = 0 },
     edge_from: math.Vec2f = .{ .x = 0, .y = 0 },
 };
 
 /// `pieces` drawn as a rig with `silhouette`, in their order, through `camera`, onto a `rig_size` output
-/// cleared to `clear`, read back into `pixels`.
+/// cleared to `clear`, read back into `pixels`, the silhouette lit up and to the left.
 fn renderRig(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, pieces: []const RigPiece, clear: math.Color, pixels: []u8) !void {
-    return renderRigPlaced(backend, camera, silhouette, pieces, .{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }, clear, pixels);
+    return renderRigLit(backend, camera, silhouette, .{}, pieces, clear, pixels);
 }
 
-/// `renderRig` with the rig placed at `placement`.
-fn renderRigPlaced(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, pieces: []const RigPiece, placement: math.Transform2D, clear: math.Color, pixels: []u8) !void {
+/// `renderRig` with the silhouette posed as `pose` says — its light.
+fn renderRigLit(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, pose: engine.renderer2d.Renderer2D.RigSilhouettePose, pieces: []const RigPiece, clear: math.Color, pixels: []u8) !void {
+    return renderRigPlaced(backend, camera, silhouette, pose, pieces, .{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }, clear, pixels);
+}
+
+/// `renderRigLit` with the rig placed at `placement`.
+fn renderRigPlaced(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, silhouette_pose: engine.renderer2d.Renderer2D.RigSilhouettePose, pieces: []const RigPiece, placement: math.Transform2D, clear: math.Color, pixels: []u8) !void {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     const page = try Fixtures.texture(gpu, 32, 16, rigTexel);
@@ -1603,11 +1610,11 @@ fn renderRigPlaced(backend: anytype, camera: engine.camera.Camera, silhouette: e
         pose.* = .{
             .part = @intCast(index),
             .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = piece.x, .y = piece.y, .z = 0 }, .scale = .{ .x = piece.scale[0], .y = piece.scale[1] }, .rotation = 0 }).mat4() },
-            .silhouette = if (piece.member) |member| .{ .silhouette = 0, .member = member, .tone_from = piece.tone_from, .edge_from = piece.edge_from } else null,
+            .silhouette = if (piece.member) |member| .{ .silhouette = 0, .member = member, .tone = piece.tone, .edge = piece.edge, .tone_from = piece.tone_from, .edge_from = piece.edge_from } else null,
         };
     }
     const rig = try renderer.addRig(group, &assets, parts[0..pieces.len], &.{silhouette}, placement.mat4());
-    try renderer.poseRig(rig, poses[0..pieces.len]);
+    try renderer.poseRig(rig, poses[0..pieces.len], &.{silhouette_pose});
     try renderSized(backend, &renderer, group, camera, rig_size, .r8g8b8a8_srgb, pixels);
 }
 
@@ -1691,7 +1698,7 @@ test "a silhouette is shaded on the side away from its light, and each slot tone
     // The light toward +x, the shade two pixels at half darkness: a pixel is shaded where the pixel two
     // to its left is outside — columns 28 and 29 of the square on 28..35 — red 1 × 0.5 = 0.5, encoded
     // 188. Column 30 and the right edge are red whole.
-    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &.{.{ .sprite = "red", .x = 0, .member = 0 }}, .black, &pixels);
+    try renderRigLit(backend, pixel_camera, .{ .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, .{ .toward_light = .{ .x = 1, .y = 0 } }, &.{.{ .sprite = "red", .x = 0, .member = 0 }}, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 28, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "shaded, the rim away from the light" },
         .{ .column = 29, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "shaded, two pixels in" },
@@ -1703,9 +1710,9 @@ test "a silhouette is shaded on the side away from its light, and each slot tone
     // 8 (36..43) toned 0.5 faded in over 4 units from (4, 0.5), its left edge on row 15's center. Column
     // 36's center is 0.5 from it: 1 − 0.5 × 0.125 = 0.9375, encoded 248. Column 41's is 6.5 away, past 4:
     // 188.
-    try renderRig(backend, pixel_camera, .{ .members = &.{ .{ .tone = 0.5 }, .{ .tone = 0.5, .tone_distance = 4 } } }, &.{
-        .{ .sprite = "red", .x = -8, .member = 0 },
-        .{ .sprite = "red", .x = 8, .member = 1, .tone_from = .{ .x = 4, .y = 0.5 } },
+    try renderRig(backend, pixel_camera, .{ .members = &.{ .{}, .{ .tone_distance = 4 } } }, &.{
+        .{ .sprite = "red", .x = -8, .member = 0, .tone = 0.5 },
+        .{ .sprite = "red", .x = 8, .member = 1, .tone = 0.5, .tone_from = .{ .x = 4, .y = 0.5 } },
     }, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 24, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "toned whole" },
@@ -1720,18 +1727,18 @@ test "a slot's soft edge over an earlier slot mixes the two as they would be dra
     // Red first on columns 28..35, blue at half coverage after it on 32..39: column 33 is blue at
     // a = 128/255 over red, each pixel `(1 − a) × red + a × blue` drawn as two sprites. Untoned: red
     // 0.498, blue 0.502 — encoded 187 and 188.
-    const pieces = [_]RigPiece{ .{ .sprite = "red", .x = 0, .member = 0 }, .{ .sprite = "half_blue", .x = 4, .member = 1 } };
-    try renderRig(backend, pixel_camera, .{ .members = &.{ .{}, .{} } }, &pieces, .black, &pixels);
+    const two: engine.renderer2d.Renderer2D.RigSilhouette = .{ .members = &.{ .{}, .{} } };
+    try renderRig(backend, pixel_camera, two, &.{ .{ .sprite = "red", .x = 0, .member = 0 }, .{ .sprite = "half_blue", .x = 4, .member = 1 } }, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 33, .row = 15, .rgba = .{ 187, 0, 188, 255 }, .what = "the plain mix, untoned" }});
     // The later slot toned 0.5: its blue a × 0.5 = 0.251, encoded 137, over red untouched — 187. Toning
     // the pixel by its topmost slot would darken red's half too, to 137.
-    try renderRig(backend, pixel_camera, .{ .members = &.{ .{}, .{ .tone = 0.5 } } }, &pieces, .black, &pixels);
+    try renderRig(backend, pixel_camera, two, &.{ .{ .sprite = "red", .x = 0, .member = 0 }, .{ .sprite = "half_blue", .x = 4, .member = 1, .tone = 0.5 } }, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 33, .row = 15, .rgba = .{ 187, 0, 137, 255 }, .what = "the later slot toned, the earlier one under it not" },
         .{ .column = 37, .row = 15, .rgba = .{ 0, 0, 137, 255 }, .what = "the later slot toned over the clear" },
     });
     // The earlier slot toned 0.5 under it: red 0.5 × (1 − a) = 0.249, encoded 137, blue untouched.
-    try renderRig(backend, pixel_camera, .{ .members = &.{ .{ .tone = 0.5 }, .{} } }, &pieces, .black, &pixels);
+    try renderRig(backend, pixel_camera, two, &.{ .{ .sprite = "red", .x = 0, .member = 0, .tone = 0.5 }, .{ .sprite = "half_blue", .x = 4, .member = 1 } }, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 33, .row = 15, .rgba = .{ 137, 0, 188, 255 }, .what = "the earlier slot toned under the later one" }});
 }
 
@@ -1776,7 +1783,7 @@ test "a slot's soft edge too faint to be half its pixel leaves the earlier slot'
     // Its shadow too, from what shows: blue casting two pixels from the light at +x, half dark. Column 30
     // reads column 32 — red's now — so takes none: red. Column 31 reads column 33, blue's: 0.5 red,
     // encoded 188. Taking the faintest blue for blue's would shadow column 30 too.
-    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .members = &.{ .{}, .{ .shadow = .{ .offset = 2, .darkness = 0.5 } } } }, &.{
+    try renderRigLit(backend, pixel_camera, .{ .members = &.{ .{}, .{ .shadow = .{ .offset = 2, .darkness = 0.5 } } } }, .{ .toward_light = .{ .x = 1, .y = 0 } }, &.{
         .{ .sprite = "red", .x = 0, .member = 0 },
         .{ .sprite = "soft_blue", .x = 4, .member = 1 },
     }, .black, &pixels);
@@ -1791,9 +1798,9 @@ test "a slot that draws no inner edge leaves the earlier slot under it unedged" 
     var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
     // The inner edge's scene, blue drawing none: red's column 31, a pixel from blue, is red. Blue's
     // edge drawn would make it black.
-    try renderRig(backend, pixel_camera, .{ .inner_edge = .{ .width = 1, .color = .black }, .members = &.{ .{}, .{ .edge = false } } }, &.{
+    try renderRig(backend, pixel_camera, .{ .inner_edge = .{ .width = 1, .color = .black }, .members = &.{ .{}, .{} } }, &.{
         .{ .sprite = "red", .x = 0, .member = 0 },
-        .{ .sprite = "blue", .x = 4, .member = 1 },
+        .{ .sprite = "blue", .x = 4, .member = 1, .edge = false },
     }, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 31, .row = 15, .rgba = Fixtures.red, .what = "no edge from a slot that draws none" },
@@ -1809,14 +1816,14 @@ test "a light in the figure's frame turns with it, so a mirrored figure is shade
     // stays at +x: columns 28 and 29 shaded, 188, the right edge red.
     const mirrored: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = -1, .y = 1 }, .rotation = 0 };
     const square = [_]RigPiece{.{ .sprite = "red", .x = 0, .member = 0 }};
-    try renderRigPlaced(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &square, mirrored, .black, &pixels);
+    try renderRigPlaced(backend, pixel_camera, .{ .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, .{ .toward_light = .{ .x = 1, .y = 0 } }, &square, mirrored, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 28, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "world light: shaded on the world's left" },
         .{ .column = 35, .row = 15, .rgba = Fixtures.red, .what = "world light: lit on the world's right" },
     });
     // In the figure's frame, +x is the world's −x once mirrored: the light from the left, the shade on
     // columns 34 and 35, and 28 red.
-    try renderRigPlaced(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .light_space = .figure, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &square, mirrored, .black, &pixels);
+    try renderRigPlaced(backend, pixel_camera, .{ .light_space = .figure, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, .{ .toward_light = .{ .x = 1, .y = 0 } }, &square, mirrored, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 35, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "figure light: shaded on the mirrored side" },
         .{ .column = 34, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "figure light: shaded two pixels in" },
@@ -1832,7 +1839,7 @@ test "a slot's shadow falls away from the light onto the group's earlier slots a
     // right is blue: red's columns 34 and 35, 1 × 0.5 = 0.5, encoded 188; 33 is not. Row 9 has no red, so
     // the clear on column 34 there — 0.25, 137 — is no slot and takes no shadow; blue takes none of its
     // own.
-    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .members = &.{ .{}, .{ .shadow = .{ .offset = 2, .darkness = 0.5 } } } }, &.{
+    try renderRigLit(backend, pixel_camera, .{ .members = &.{ .{}, .{ .shadow = .{ .offset = 2, .darkness = 0.5 } } } }, .{ .toward_light = .{ .x = 1, .y = 0 } }, &.{
         .{ .sprite = "red", .x = 0, .member = 0 },
         .{ .sprite = "blue", .x = 8, .scale = .{ 1, 2 }, .member = 1 },
     }, .{ .r = 0.25, .g = 0.25, .b = 0.25, .a = 1 }, &pixels);
@@ -1852,7 +1859,7 @@ test "a silhouette crossing the output's edge reads what lies past it, so its sh
     // two pixels: a pixel is shaded where the one two to its left is outside, which on the output is
     // none — column 0 reads column −2, red. A region cut a pixel past the edge would read −2 as
     // outside, and shade columns 0 and 1 to 188.
-    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &.{.{ .sprite = "red", .x = -32, .member = 0 }}, .black, &pixels);
+    try renderRigLit(backend, pixel_camera, .{ .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, .{ .toward_light = .{ .x = 1, .y = 0 } }, &.{.{ .sprite = "red", .x = -32, .member = 0 }}, .black, &pixels);
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 0, .row = 15, .rgba = Fixtures.red, .what = "the output's edge, its left past it red" },
         .{ .column = 1, .row = 15, .rgba = Fixtures.red, .what = "a pixel in from the edge" },
@@ -1906,14 +1913,14 @@ test "a mesh member is drawn frame after frame on one renderer, the images growi
         .{ .column = 30, .row = 58, .rgba = Fixtures.black, .what = "past it" },
         .{ .column = 44, .row = 63, .rgba = Fixtures.magenta, .what = "the outline right of the quad" },
     };
-    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &square }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue });
+    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &square }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue }, &.{.{}});
     try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
     try expectProbeSet(&pixels, tall_size.width, &square_probes);
     try std.testing.expectEqual(@as(u32, 64), renderer.silhouette_pass.images.?.size.height);
 
     // The mesh stretched to rows 14..113: a region of 104 rows, past the images' 64 — they grow to 128,
     // packed again from their top, and both frames draw where they should.
-    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &stretched }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue });
+    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &stretched }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue }, &.{.{}});
     try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
     try expectProbeSet(&pixels, tall_size.width, &.{
         .{ .column = 30, .row = 20, .rgba = Fixtures.red, .what = "the stretched mesh, near its top" },
@@ -1928,7 +1935,7 @@ test "a mesh member is drawn frame after frame on one renderer, the images growi
 
     // Square again: the images hold more than twice its need, kept for 119 frames and made again at 64
     // on the 120th — still drawn as it should be.
-    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &square }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue });
+    try renderer.poseRig(rig, &.{ .{ .part = 0, .shape = .{ .vertices = &square }, .silhouette = .{ .silhouette = 0, .member = 0 } }, blue }, &.{.{}});
     for (1..@TypeOf(renderer.silhouette_pass).shrink_after_frames) |_| {
         try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
         try std.testing.expectEqual(@as(u32, 128), renderer.silhouette_pass.images.?.size.height);

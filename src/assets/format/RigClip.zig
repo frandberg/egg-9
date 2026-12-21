@@ -1,11 +1,11 @@
 //! The rig clip format: one animation of a rig — its bones moved, turned, scaled and sheared over
-//! time, its slots' parts swapped and tinted, its draw order changed, its constraints' mixes eased,
-//! and named events — an asset of
-//! its own that names its rig, so a rig gains moves without its file changing (`Rig.zig`).
+//! time, its slots' parts swapped and tinted, its draw order changed, its constraints' mixes eased, its
+//! groups' light turned and their slots' looks changed, and named events — an asset of its own that
+//! names its rig, so a rig gains moves without its file changing (`Rig.zig`).
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig_clip", "version": 3,
+//!   "format": "egg9.rig_clip", "version": 4,
 //!   "rig": "<rig uuid>",
 //!   "duration": 0.6,
 //!   "bones": [
@@ -23,6 +23,11 @@
 //!   "draw_order": [{ "time": 0.15, "order": ["arm_l", "body", "hand_r_item"] }],
 //!   "constraints": [
 //!     { "constraint": "reach_r", "keys": [{ "time": 0, "mix": 0 }, { "time": 0.2, "mix": 1, "bend": "positive" }] }
+//!   ],
+//!   "groups": [
+//!     { "group": "figure", "light": [{ "time": 0, "angle": 135 }, { "time": 0.3, "angle": 45, "ease": "out_quad" }],
+//!       "slots": [{ "slot": "hand_r_item", "tone": [{ "time": 0, "tone": 1 }, { "time": 0.3, "tone": 0.7 }],
+//!                   "edge": [{ "time": 0.3, "on": false }], "shadow": [{ "time": 0.1, "on": false }] }] }
 //!   ],
 //!   "events": [{ "time": 0.18, "name": "hit" }]
 //! }
@@ -49,11 +54,19 @@
 //! the key before that names it to the one after, and a value no key names stays the constraint's own. A transform constraint's keys name
 //! `rotate`, `translate`, `scale` and `shear`; an ik constraint's `mix` and `bend`.
 //!
-//! **Versions.** A version-1 file is read as a version-2 file without deforms, and either as a
-//! version-3 file without constraint tracks (`Rig.zig`'s versions).
+//! **A group track sets its group's look over time** (`GroupTracks`): its light's direction, in degrees
+//! in the group's own `light_space`, eased the short way round — a rig drawn in views lit for each — and
+//! per slot of the group its tone, eased, and whether it draws its inner edge, fades it near its bone and
+//! casts its shadow (`edge`, `edge_fade`, `shadow`), which step. Each key's value is in place of the
+//! rig's, as a constraint key's is: a look is not a pose to move from.
 //!
-//! What is named — the rig's bones, slots, attachments and constraints, and a deform's vertices — is
-//! checked against the rig where both are read (`checkAgainst`): the build, and whatever plays the clip.
+//! **Versions.** A version-1 file is read as a version-2 file without deforms, either as a version-3
+//! file without constraint tracks, and any as a version-4 file without group tracks (`Rig.zig`'s
+//! versions).
+//!
+//! What is named — the rig's bones, slots, attachments, constraints and groups, a group's slots and what
+//! they have to switch, and a deform's vertices — is checked against the rig where both are read
+//! (`checkAgainst`): the build, and whatever plays the clip.
 
 const std = @import("std");
 const envelope = @import("envelope.zig");
@@ -66,7 +79,7 @@ const RigClip = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig_clip";
-pub const format_version = 3;
+pub const format_version = 4;
 /// The oldest version read, as a file of this version without what later ones added.
 pub const oldest_format_version = 1;
 
@@ -197,6 +210,51 @@ pub const ConstraintTrack = struct {
     keys: []const ConstraintKey,
 };
 
+/// A group's light from this key's time: degrees counterclockwise from +x in the group's `light_space`,
+/// in place of the group's own, eased toward the next the short way round.
+pub const LightKey = struct {
+    time: f32,
+    angle: f32,
+    ease: Ease = .linear,
+    curve: Curve = default_curve,
+};
+
+/// A group slot's tone from this key's time, in place of the slot's own: 0 or more.
+pub const ToneKey = struct {
+    time: f32,
+    tone: f32,
+    ease: Ease = .linear,
+    curve: Curve = default_curve,
+};
+
+/// Whether a group slot's effect is drawn from this key's time to the next, which it steps to.
+pub const SwitchKey = struct {
+    time: f32,
+    on: bool,
+};
+
+/// A slot of a group's look over time.
+pub const GroupSlotTracks = struct {
+    /// A slot of the group.
+    slot: []const u8,
+    tone: []const ToneKey = &.{},
+    /// Whether it draws the group's inner edge on the earlier slots it lies over: the group's must have
+    /// one.
+    edge: []const SwitchKey = &.{},
+    /// Whether its inner edge fades near its bone: the slot must have an `edge_fade`.
+    edge_fade: []const SwitchKey = &.{},
+    /// Whether it casts its shadow: the slot must have a `shadow`.
+    shadow: []const SwitchKey = &.{},
+};
+
+/// A group of the rig's look over time.
+pub const GroupTracks = struct {
+    /// A group of the rig.
+    group: []const u8,
+    light: []const LightKey = &.{},
+    slots: []const GroupSlotTracks = &.{},
+};
+
 pub const EventKey = struct {
     time: f32,
     name: []const u8,
@@ -210,6 +268,7 @@ bones: []const BoneTracks = &.{},
 slots: []const SlotTracks = &.{},
 draw_order: []const DrawOrderKey = &.{},
 constraints: []const ConstraintTrack = &.{},
+groups: []const GroupTracks = &.{},
 events: []const EventKey = &.{},
 
 pub const ValidateError = error{
@@ -229,6 +288,12 @@ pub const ValidateError = error{
     RigClipConstraintRepeated,
     /// A constraint key's mix not from 0 to 1.
     RigClipConstraintMixInvalid,
+    /// Two tracks of one group.
+    RigClipGroupRepeated,
+    /// Two tracks of one slot in a group's.
+    RigClipGroupSlotRepeated,
+    /// A tone key's tone below 0.
+    RigClipToneInvalid,
     RigNameEmpty,
     RigNameNotUtf8,
 };
@@ -255,8 +320,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!RigClip
 /// positive and finite, a key outside 0 to the duration or before the one ahead of it in its track, a
 /// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, deforms naming
 /// one attachment twice in the clip, a deform's keys of different lengths, a constraint given tracks
-/// twice, a constraint key's mix not from 0 to 1, and a name empty or not UTF-8. That what it names is
-/// its rig's is `checkAgainst`'s.
+/// twice, a constraint key's mix not from 0 to 1, a group given tracks twice or a slot twice in one, a
+/// tone below 0, and a name empty or not UTF-8. That what it names is its rig's is `checkAgainst`'s.
 pub fn validate(self: RigClip) ValidateError!void {
     if (!isUuidText(self.rig)) return error.RigClipRigNotUuid;
     if (!std.math.isFinite(self.duration) or self.duration <= 0) return error.RigClipDurationInvalid;
@@ -304,6 +369,22 @@ pub fn validate(self: RigClip) ValidateError!void {
             if (value) |mix| if (!(mix >= 0 and mix <= 1)) return error.RigClipConstraintMixInvalid;
         };
     }
+    for (self.groups, 0..) |track, index| {
+        try Rig.checkName(track.group);
+        for (self.groups[0..index]) |earlier| if (std.mem.eql(u8, earlier.group, track.group)) return error.RigClipGroupRepeated;
+        try self.checkKeys(LightKey, track.light);
+        for (track.light) |key| try checkFinite(&.{key.angle});
+        for (track.slots, 0..) |slot, slot_index| {
+            try Rig.checkName(slot.slot);
+            for (track.slots[0..slot_index]) |earlier| if (std.mem.eql(u8, earlier.slot, slot.slot)) return error.RigClipGroupSlotRepeated;
+            try self.checkKeys(ToneKey, slot.tone);
+            for (slot.tone) |key| {
+                try checkFinite(&.{key.tone});
+                if (key.tone < 0) return error.RigClipToneInvalid;
+            }
+            inline for (.{ "edge", "edge_fade", "shadow" }) |name| try self.checkKeys(SwitchKey, @field(slot, name));
+        }
+    }
     try self.checkKeys(EventKey, self.events);
     for (self.events) |key| try Rig.checkName(key.name);
 }
@@ -346,14 +427,23 @@ pub const Mismatch = struct {
         /// A key naming a value its constraint's kind lacks — a transform constraint keyed with `mix` or
         /// `bend`, an ik constraint with `rotate`, `translate`, `scale` or `shear`; `name` the constraint.
         constraint_key_mismatched,
+        /// A group the rig lacks; `name` the group.
+        group,
+        /// A slot keyed under a group it is not in; `name` the slot.
+        group_slot,
+        /// A group slot's effect switched where it has none to switch — its edge where its group draws no
+        /// inner edge, its edge's fade where it has no `edge_fade`, its shadow where it has no `shadow`;
+        /// `name` the slot.
+        group_effect_missing,
     };
 };
 
-/// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment, a constraint — a
-/// draw order that does not name each of its slots once (`what` = `draw_order`, `name` the slot left
-/// out or named twice, or not the rig's), a deform of an attachment that is no mesh or of another
-/// number of vertices, or a constraint keyed with a value its kind lacks. A value, not an error, so a
-/// caller names the clip and the name.
+/// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment, a constraint, a
+/// group, a slot of a group — a draw order that does not name each of its slots once (`what` =
+/// `draw_order`, `name` the slot left out or named twice, or not the rig's), a deform of an attachment
+/// that is no mesh or of another number of vertices, a constraint keyed with a value its kind lacks, or a
+/// group slot's effect switched where it has none. A value, not an error, so a caller names the clip and
+/// the name.
 pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
     for (self.bones) |tracks| if (rig.findBone(tracks.bone) == null) return .{ .what = .bone, .name = tracks.bone };
     for (self.slots) |tracks| {
@@ -387,6 +477,18 @@ pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
                 .ik => key.hasTransformValue(),
             };
             if (mismatched) return .{ .what = .constraint_key_mismatched, .name = track.constraint };
+        }
+    }
+    for (self.groups) |track| {
+        const group = rig.groups[rig.findGroup(track.group) orelse return .{ .what = .group, .name = track.group }];
+        for (track.slots) |keyed| {
+            const slot = for (group.slots) |member| {
+                if (std.mem.eql(u8, member.slot, keyed.slot)) break member;
+            } else return .{ .what = .group_slot, .name = keyed.slot };
+            const missing = (keyed.edge.len > 0 and group.inner_edge == null) or
+                (keyed.edge_fade.len > 0 and slot.edge_fade == null) or
+                (keyed.shadow.len > 0 and slot.shadow == null);
+            if (missing) return .{ .what = .group_effect_missing, .name = keyed.slot };
         }
     }
     return null;
@@ -435,7 +537,7 @@ test "a clip that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigClipFileUnrecognized, .json = "{\"format\": \"egg9.rig\", \"version\": 1}" },
-        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 4}" },
+        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 5}" },
         .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}, {\"attachment\": \"m\", \"keys\": []}]}]}" },
         // Deformed from two slots' tracks: a deform is its attachment's, whichever slot shows it.
         .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}, {\"slot\": \"b\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}]}" },
@@ -593,6 +695,109 @@ test "a clip's constraint tracks are checked against its rig: each constraint it
         .{ .what = .constraint_key_mismatched, .name = "reach", .tracks = "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"translate\": 1}]}]" },
         .{ .what = .constraint_key_mismatched, .name = "reach", .tracks = "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"scale\": 1}]}]" },
         .{ .what = .constraint_key_mismatched, .name = "reach", .tracks = "[{\"constraint\": \"reach\", \"keys\": [{\"time\": 0, \"shear\": 1}]}]" },
+    };
+    for (cases) |case| {
+        const json = try std.mem.concat(allocator, u8, &.{ head, case.tracks, "}" });
+        const mismatch = (try parse(allocator, json)).checkAgainst(rig).?;
+        try std.testing.expectEqual(case.what, mismatch.what);
+        try std.testing.expectEqualStrings(case.name, mismatch.name);
+    }
+}
+
+test "a clip's group tracks are read with their keys' defaults, a clip before version 4 with none" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    for ([_][]const u8{ "1", "2", "3" }) |version| {
+        const old = try parse(allocator, try std.mem.concat(allocator, u8, &.{ "{\"format\": \"egg9.rig_clip\", \"version\": ", version, ", \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1}" }));
+        try std.testing.expectEqual(@as(usize, 0), old.groups.len);
+    }
+    const clip = try parse(allocator,
+        \\{"format": "egg9.rig_clip", "version": 4, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "groups": [{"group": "body", "light": [{"time": 0, "angle": 90, "ease": "out_quad"}, {"time": 1, "angle": -90}],
+        \\             "slots": [{"slot": "arm", "tone": [{"time": 0.5, "tone": 0.25}], "edge": [{"time": 0, "on": false}],
+        \\                        "edge_fade": [{"time": 0.25, "on": true}], "shadow": [{"time": 1, "on": false}]},
+        \\                       {"slot": "leg"}]},
+        \\            {"group": "cape"}]}
+    );
+    const body = clip.groups[0];
+    try std.testing.expectEqualStrings("body", body.group);
+    try std.testing.expectEqual(@as(f32, 90), body.light[0].angle);
+    try std.testing.expectEqual(Ease.out_quad, body.light[0].ease);
+    try std.testing.expectEqual(Ease.linear, body.light[1].ease);
+    const arm = body.slots[0];
+    try std.testing.expectEqual(@as(f32, 0.25), arm.tone[0].tone);
+    try std.testing.expectEqual(default_curve, arm.tone[0].curve);
+    try std.testing.expect(!arm.edge[0].on);
+    try std.testing.expect(arm.edge_fade[0].on);
+    try std.testing.expectEqual(@as(f32, 1), arm.shadow[0].time);
+    try std.testing.expectEqual(@as(usize, 0), body.slots[1].tone.len);
+    try std.testing.expectEqual(@as(usize, 0), clip.groups[1].light.len);
+    try std.testing.expectEqual(@as(usize, 0), clip.groups[1].slots.len);
+}
+
+test "a group track that is not whole is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 4, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1, \"groups\": ";
+    const Case = struct { error_name: anyerror, tracks: []const u8 };
+    const cases = [_]Case{
+        .{ .error_name = error.RigClipGroupRepeated, .tracks = "[{\"group\": \"g\"}, {\"group\": \"g\"}]" },
+        .{ .error_name = error.RigClipGroupSlotRepeated, .tracks = "[{\"group\": \"g\", \"slots\": [{\"slot\": \"s\"}, {\"slot\": \"s\"}]}]" },
+        .{ .error_name = error.RigNameEmpty, .tracks = "[{\"group\": \"\"}]" },
+        .{ .error_name = error.RigNameEmpty, .tracks = "[{\"group\": \"g\", \"slots\": [{\"slot\": \"\"}]}]" },
+        .{ .error_name = error.RigClipToneInvalid, .tracks = "[{\"group\": \"g\", \"slots\": [{\"slot\": \"s\", \"tone\": [{\"time\": 0, \"tone\": -0.5}]}]}]" },
+        .{ .error_name = error.RigClipKeysUnordered, .tracks = "[{\"group\": \"g\", \"light\": [{\"time\": 0.5, \"angle\": 0}, {\"time\": 0.25, \"angle\": 0}]}]" },
+        .{ .error_name = error.RigClipKeysUnordered, .tracks = "[{\"group\": \"g\", \"slots\": [{\"slot\": \"s\", \"shadow\": [{\"time\": 0.5, \"on\": true}, {\"time\": 0, \"on\": false}]}]}]" },
+        .{ .error_name = error.RigClipKeyTimeInvalid, .tracks = "[{\"group\": \"g\", \"slots\": [{\"slot\": \"s\", \"edge\": [{\"time\": 2, \"on\": true}]}]}]" },
+        .{ .error_name = error.RigClipCurveInvalid, .tracks = "[{\"group\": \"g\", \"slots\": [{\"slot\": \"s\", \"tone\": [{\"time\": 0, \"tone\": 1, \"ease\": \"bezier\", \"curve\": [2, 0, 0, 1]}]}]}]" },
+        .{ .error_name = error.UnknownField, .tracks = "[{\"group\": \"g\", \"slots\": [{\"slot\": \"s\", \"outline\": []}]}]" },
+    };
+    for (cases) |case| {
+        const json = try std.mem.concat(allocator, u8, &.{ head, case.tracks, "}" });
+        try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, json));
+    }
+    // A light and a tone no JSON number spells.
+    const lights = [_]LightKey{.{ .time = 0, .angle = std.math.inf(f32) }};
+    const lit = [_]GroupTracks{.{ .group = "g", .light = &lights }};
+    try std.testing.expectError(error.RigClipValueNotFinite, (RigClip{ .rig = test_rig_uuid, .duration = 1, .groups = &lit }).validate());
+    const tones = [_]ToneKey{.{ .time = 0, .tone = std.math.nan(f32) }};
+    const slots = [_]GroupSlotTracks{.{ .slot = "s", .tone = &tones }};
+    const toned = [_]GroupTracks{.{ .group = "g", .slots = &slots }};
+    try std.testing.expectError(error.RigClipValueNotFinite, (RigClip{ .rig = test_rig_uuid, .duration = 1, .groups = &toned }).validate());
+}
+
+test "a clip's group tracks are checked against its rig: each group its rig's, each slot its group's, each switch an effect the slot has" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    // `body` edges and holds `arm`, fading its edge and casting a shadow, and `leg`, neither; `plain`
+    // draws no inner edge and holds `hat`; `tail` is in no group.
+    const rig = try Rig.parse(allocator,
+        \\{"format": "egg9.rig", "version": 5, "bones": [{"name": "root"}],
+        \\ "slots": [{"name": "arm", "bone": "root"}, {"name": "leg", "bone": "root"}, {"name": "hat", "bone": "root"}, {"name": "tail", "bone": "root"}],
+        \\ "groups": [{"name": "body", "inner_edge": {"width": 1},
+        \\             "slots": [{"slot": "arm", "edge_fade": {"bone": "root", "far": 2}, "shadow": {"offset": 1}}, {"slot": "leg"}]},
+        \\            {"name": "plain", "slots": [{"slot": "hat"}]}]}
+    );
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 4, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1, \"groups\": ";
+    const whole = try parse(allocator, head ++ "[{\"group\": \"body\", \"light\": [{\"time\": 0, \"angle\": 10}], \"slots\": [" ++
+        "{\"slot\": \"arm\", \"tone\": [{\"time\": 0, \"tone\": 2}], \"edge\": [{\"time\": 0, \"on\": false}], \"edge_fade\": [{\"time\": 0, \"on\": false}], \"shadow\": [{\"time\": 0, \"on\": false}]}, " ++
+        "{\"slot\": \"leg\", \"tone\": [{\"time\": 0, \"tone\": 0.5}], \"edge\": [{\"time\": 0, \"on\": false}]}]}, " ++
+        "{\"group\": \"plain\", \"slots\": [{\"slot\": \"hat\", \"tone\": [{\"time\": 0, \"tone\": 0}]}]}]}");
+    try std.testing.expectEqual(@as(?Mismatch, null), whole.checkAgainst(rig));
+
+    const Case = struct { what: Mismatch.What, name: []const u8, tracks: []const u8 };
+    const cases = [_]Case{
+        .{ .what = .group, .name = "cape", .tracks = "[{\"group\": \"cape\"}]" },
+        // A slot of another group, a slot in none and one the rig lacks.
+        .{ .what = .group_slot, .name = "hat", .tracks = "[{\"group\": \"body\", \"slots\": [{\"slot\": \"hat\"}]}]" },
+        .{ .what = .group_slot, .name = "tail", .tracks = "[{\"group\": \"body\", \"slots\": [{\"slot\": \"tail\"}]}]" },
+        .{ .what = .group_slot, .name = "fin", .tracks = "[{\"group\": \"plain\", \"slots\": [{\"slot\": \"fin\"}]}]" },
+        .{ .what = .group_effect_missing, .name = "hat", .tracks = "[{\"group\": \"plain\", \"slots\": [{\"slot\": \"hat\", \"edge\": [{\"time\": 0, \"on\": true}]}]}]" },
+        .{ .what = .group_effect_missing, .name = "leg", .tracks = "[{\"group\": \"body\", \"slots\": [{\"slot\": \"leg\", \"edge_fade\": [{\"time\": 0, \"on\": true}]}]}]" },
+        .{ .what = .group_effect_missing, .name = "leg", .tracks = "[{\"group\": \"body\", \"slots\": [{\"slot\": \"leg\", \"shadow\": [{\"time\": 0, \"on\": true}]}]}]" },
     };
     for (cases) |case| {
         const json = try std.mem.concat(allocator, u8, &.{ head, case.tracks, "}" });
