@@ -257,12 +257,14 @@ At the root:
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
     followed no sooner than nine tenths of the display's period, one no window showed once a step is owed,
-    and on the simulated clock n frames running exactly n steps with no wait and stopping after them; a
+    and on the simulated clock n frames running exactly n steps with no wait, the last told it is, and stopping after them; a
     headless run read from the environment — `1` and `fast` with their frame count, any other value or a
-    count alone none and a warning, a count that is no whole number from 1 no limit; the memory
+    count alone none and a warning, a count that is no whole number from 1 no limit; every frame drawn
+    or only the captured with `EGG9_HEADLESS_DRAW`, any other value every frame and a warning; the memory
     clipboard holding its own copy and, out of memory, what it held; and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
     its directory made, none and a warning for one alone or a count that is no whole number from 1, a
-    frame due every Nth presented or when the app asked, written to each, its files numbered from 1;
+    frame due every Nth presented or when the app asked, written to each, its files numbered from 1; a
+    run drawing only its captures drawing the frames due and the last and counting the rest;
     and the silent output rendering a real mixer by the time passed — a one-shot ending and its slot
     coming back, exactly a step's frames a frame on a clock a step a frame, fractions of a frame added
     up, a time before the latest rendering nothing and a gap past a second rendering a second;
@@ -426,7 +428,9 @@ At the root:
   its window's size at a content scale — its points times the scale in pixels, the scale answered —
   its offscreen target in a window's format, drawn into, and a capture run
   writing the frame it is due on as the PNG of what was drawn, every headless frame counted as
-  presented. Always run, never cached: the device and its driver are inputs the
+  presented — a run drawing only its captures drawing the frames due, the one after an ask and the
+  last and nothing between, its files numbered as a run drawing every frame numbers them — and on the
+  backend, what is destroyed and staged between frames freed with no frame begun. Always run, never cached: the device and its driver are inputs the
   cache cannot see. Never part of `test`. See `### Testing`
   below.
 - `zig build test-audio` — the audio output (`coreaudio_api`) on this Mac's **real default output**,
@@ -1437,8 +1441,8 @@ live`).
   or to write its next frame as a PNG (`Request.capture`); the runtime also captures every Nth frame
   when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`), and runs any program
   headless when it says that — no window system, each canvas an offscreen target, at the app's pace or
-  one step a frame on a simulated clock, for a count of frames (`EGG9_HEADLESS`,
-  `EGG9_HEADLESS_FRAMES`). The runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
+  one step a frame on a simulated clock, for a count of frames, drawing every frame or only those it
+  captures and its last (`EGG9_HEADLESS`, `EGG9_HEADLESS_FRAMES`, `EGG9_HEADLESS_DRAW`). The runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
   the game's font and sliced art — windows anchored to the canvas, labels kept at points of the world,
   text wrapped at its words and colored as asked, buttons, icons, progress bars, item slots — square, round or hexagonal, in grids or a honeycomb — tooltips holding any widgets, any element eased toward a pose — a slot's pop under the pointer, a window sliding in and away, a follower in hand — scroll areas

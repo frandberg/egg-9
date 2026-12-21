@@ -112,3 +112,86 @@ test "a headless canvas at a content scale is its window's points times it in pi
     defer between.deinit();
     try std.testing.expectEqual(math.Size2Du{ .width = 8, .height = 5 }, try between.canvas().framebufferSize());
 }
+
+/// The PNG of a `size` image every pixel of which is `color`, in RGBA order.
+fn expectPngOf(path: []const u8, size: math.Size2Du, color: [4]u8) !void {
+    const rgba = try std.testing.allocator.alloc(u8, size.width * size.height * 4);
+    defer std.testing.allocator.free(rgba);
+    for (0..size.width * size.height) |pixel| rgba[pixel * 4 ..][0..4].* = color;
+    var expected: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer expected.deinit();
+    try utils.png.writeRgba8(std.testing.allocator, &expected.writer, size.width, size.height, rgba);
+    const written = try readTestFile(path);
+    defer std.testing.allocator.free(written);
+    try std.testing.expectEqualSlices(u8, expected.written(), written);
+}
+
+// A run drawing only its captures (`EGG9_HEADLESS_DRAW=captures`) of ten frames, capturing every third,
+// the app asking for a capture in the fourth frame's update: it draws the third, the fourth (asked
+// before it draws), the sixth, the ninth and the tenth (the last), each a color of its own, and renders
+// nothing between. The run's files keep the numbers a run drawing every frame gives them — the first
+// the third frame's, the third the ninth's — and the ask's file is the fourth frame's.
+test "a headless run drawing its captures draws the frames captured and the last, and their files keep their numbers" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(3));
+    const gpu = backend.gpuContext();
+    const size: math.Size2Du = .{ .width = 2, .height = 2 };
+    var offscreen = try CanvasOffscreen.init(gpu, size, 1);
+    defer offscreen.deinit();
+    const canvas = offscreen.canvas();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(root);
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    try environ.put(Capture.Run.directory_variable, root);
+    try environ.put(Capture.Run.every_variable, "3");
+    var capture = try Capture.init(std.testing.allocator, std.testing.io, &environ);
+    defer capture.deinit(gpu);
+    const asked = try std.fs.path.join(std.testing.allocator, &.{ root, "asked.png" });
+    defer std.testing.allocator.free(asked);
+
+    const frames = 10;
+    var rendered: [frames]bool = @splat(false);
+    for (1..frames + 1) |number| {
+        // The fourth frame's update asks for the next frame presented: the fourth, drawn after it.
+        if (number == 4) capture.ask(.{ .path = asked });
+        if (!capture.isDrawn(.captures, number == frames)) {
+            capture.countUndrawn();
+            continue;
+        }
+        rendered[number - 1] = true;
+        const frame = try backend.beginRendering();
+        errdefer gpu_backend.testing.abandonFrame(backend);
+        const cmd = try frame.commandBuffer();
+        try cmd.beginRenderPass(.{
+            .color_attachments = &.{.{ .target = try canvas.target(), .clear_value = .{ .float = linearClear(frameColor(number)) } }},
+            .depth_stencil_attachment = null,
+            .size = size,
+        });
+        cmd.endRenderPass();
+        capture.copy(gpu, frame, try canvas.target());
+        try backend.endRendering();
+        try backend.submit();
+        capture.finish(std.testing.io, gpu, true);
+    }
+    try std.testing.expectEqualSlices(bool, &.{ false, false, true, true, false, true, false, false, true, true }, &rendered);
+    try std.testing.expectEqual(@as(u64, frames), capture.presented);
+
+    for ([_]struct { []const u8, usize }{ .{ "frame-000001.png", 3 }, .{ "frame-000002.png", 6 }, .{ "frame-000003.png", 9 }, .{ "asked.png", 4 } }) |entry| {
+        const path = try std.fs.path.join(std.testing.allocator, &.{ root, entry[0] });
+        defer std.testing.allocator.free(path);
+        try expectPngOf(path, size, frameColor(entry[1]));
+    }
+    // The tenth frame is drawn as the last, and no capture is due on it.
+    const fourth = try std.fs.path.join(std.testing.allocator, &.{ root, "frame-000004.png" });
+    defer std.testing.allocator.free(fourth);
+    try std.testing.expectError(error.FileNotFound, readTestFile(fourth));
+}
+
+/// A color of the `number`th frame's own, RGBA: four distinct channels, none another frame's.
+fn frameColor(number: usize) [4]u8 {
+    const n: u8 = @intCast(number);
+    return .{ 20 * n, 255 - 20 * n, 7 * n, 255 };
+}

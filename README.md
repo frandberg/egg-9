@@ -194,7 +194,11 @@ frame on a simulated clock, so two runs step alike whatever the machine. With no
 `EGG9_HEADLESS_FRAMES` the game runs until it quits or is interrupted. Headless, the game gets no
 input but what it makes itself, and a clipboard of its own. `EGG9_HEADLESS_SCALE=2` draws it as a window
 on a Retina display shows it — twice the pixels, the same world in view, the UI at the same size —
-where the default, 1, is a window on a display of scale 1.
+where the default, 1, is a window on a display of scale 1. `EGG9_HEADLESS_DRAW=captures` draws only
+the frames the captures write, and the last, so the final state is drawn: every other frame still
+runs its steps — the game plays exactly as it does drawing every frame, and its captures are the same
+images under the same numbers — but neither draws nor waits for the GPU, which is most of a run's time
+when the game's frames are heavy to draw. `all`, the default, draws every frame.
 
 ## The examples
 

@@ -31,8 +31,8 @@ pub const Run = struct {
 
 /// Runs `Program` from start to end on this thread: a `Runtime`, or any type declaring what this calls
 /// of one — `InitError`, `FrameError` and `time_step`, `init` taking `run.headless` and returning a
-/// `*Program`, `deinit`, `isRunning`, `runFrame` taking when its frame is shown and returning whether
-/// it showed, and `nextStepTime`.
+/// `*Program`, `deinit`, `isRunning`, `runFrame` taking when its frame is shown and whether it is the
+/// last of `run.frames`, returning whether it showed, and `nextStepTime`.
 ///
 /// On the real clock, after a frame shown it waits until the display period `findDisplayPeriod`
 /// returns, less a tenth, has passed since the frame started: presenting waits for the display only
@@ -56,15 +56,16 @@ pub fn run(
     var frames: u64 = 0;
     while (program.isRunning()) : (frames += 1) {
         if (how.frames) |limit| if (frames == limit) break;
+        const is_last = if (how.frames) |limit| frames + 1 == limit else false;
         switch (how.clock) {
             .simulated => {
                 const step: i96 = Program.time_step.toNanoseconds();
-                _ = try program.runFrame(.fromNanoseconds(@as(i96, frames) * step));
+                _ = try program.runFrame(.fromNanoseconds(@as(i96, frames) * step), is_last);
             },
             .real => {
                 const start = std.Io.Timestamp.now(io, .awake);
                 // Advanced to its start: a window system polled has no time its frame is shown.
-                const shown = try program.runFrame(start);
+                const shown = try program.runFrame(start, is_last);
                 const display_period = if (findDisplayPeriod) |find| (if (shown) find(program) else null) else null;
                 if (display_period) |period| {
                     const shortest: Duration = .fromNanoseconds(period.nanoseconds - @divTrunc(period.nanoseconds, 10));
@@ -108,7 +109,7 @@ fn TestProgram(comptime shown: bool) type {
             return self.frames < starts.len;
         }
 
-        pub fn runFrame(self: *Self, start: std.Io.Timestamp) FrameError!bool {
+        pub fn runFrame(self: *Self, start: std.Io.Timestamp, _: bool) FrameError!bool {
             starts[self.frames] = start;
             self.frames += 1;
             return shown;
@@ -174,6 +175,7 @@ const SimulatedProgram = struct {
     fixed_step: FixedStep = .init(time_step),
     owed: [8]u32 = undefined,
     fractions: [8]f32 = undefined,
+    last_frames: [8]bool = undefined,
     frames: usize = 0,
     waits: usize = 0,
 
@@ -200,7 +202,8 @@ const SimulatedProgram = struct {
         return true;
     }
 
-    pub fn runFrame(self: *SimulatedProgram, shown_at: std.Io.Timestamp) FrameError!bool {
+    pub fn runFrame(self: *SimulatedProgram, shown_at: std.Io.Timestamp, is_last: bool) FrameError!bool {
+        self.last_frames[self.frames] = is_last;
         self.owed[self.frames] = self.fixed_step.advance(shown_at);
         self.fractions[self.frames] = self.fixed_step.fraction();
         self.frames += 1;
@@ -214,8 +217,9 @@ const SimulatedProgram = struct {
 };
 
 // A deterministic run: on the simulated clock every frame owes exactly one step and draws it whole, the
-// program stops after the frames it was given though it would run on, and nothing waits for the clock.
-test "on the simulated clock, n frames run exactly n steps with no wait, and the run stops after them" {
+// program stops after the frames it was given though it would run on, told which is the last of them —
+// what a run drawing only its captures draws its final state on — and nothing waits for the clock.
+test "on the simulated clock, n frames run exactly n steps with no wait, the last told it is, and the run stops after them" {
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     try run(SimulatedProgram, null, .{ .headless = true, .clock = .simulated, .frames = 6 }, std.testing.allocator, std.testing.io, &environ, &.{});
@@ -224,5 +228,6 @@ test "on the simulated clock, n frames run exactly n steps with no wait, and the
     try std.testing.expectEqual(@as(usize, 6), program.frames);
     try std.testing.expectEqualSlices(u32, &.{ 1, 1, 1, 1, 1, 1 }, program.owed[0..6]);
     try std.testing.expectEqualSlices(f32, &.{ 0, 0, 0, 0, 0, 0 }, program.fractions[0..6]);
+    try std.testing.expectEqualSlices(bool, &.{ false, false, false, false, false, true }, program.last_frames[0..6]);
     try std.testing.expectEqual(@as(usize, 0), program.waits);
 }
