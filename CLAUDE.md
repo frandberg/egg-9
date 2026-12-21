@@ -467,7 +467,7 @@ At the root:
   outline at its width in figure units at two zooms and in points, a later run covering a slot drawn
   before it and a slot drawn after covering the group and its outline, against
   `references/silhouettes.png` and its own probes, the shade away from its light, a tone and its fade
-  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
+  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, a fringe too faint to be half its pixel leaving the inner edge and a shadow on the slot under it, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
   group crossing the output's edge shaded only where it is, and a mesh member drawn frame after frame
   on one renderer as the images grow for a taller pose and shrink back; and lines for one
   frame — as wide as asked and their color exact through either output, an edge inside a pixel

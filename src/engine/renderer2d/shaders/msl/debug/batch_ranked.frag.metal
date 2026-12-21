@@ -124,6 +124,7 @@ struct main0_out
 {
     float4 frag_color [[color(0)]];
     float4 frag_rank [[color(1)]];
+    float4 frag_shown [[color(2)]];
 };
 
 struct main0_in
@@ -303,7 +304,19 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     color.y = _470.y;
     color.z = _470.z;
     out.frag_color = color;
-    out.frag_rank = float4(float(in.v_extra & 255u) / 255.0, 0.0, 0.0, float(color.w >= 0.0039215688593685626983642578125));
+    float rank = float(in.v_extra & 255u) / 255.0;
+    float _491;
+    if (in.v_color.w > 0.0)
+    {
+        _491 = color.w / in.v_color.w;
+    }
+    else
+    {
+        _491 = 0.0;
+    }
+    float coverage = _491;
+    out.frag_rank = float4(rank, 0.0, 0.0, float(color.w >= 0.0039215688593685626983642578125));
+    out.frag_shown = float4(rank, 0.0, 0.0, float((color.w > 0.0) && (coverage >= 0.5)));
     return out;
 }
 

@@ -28,16 +28,18 @@ const SilhouettePass = @This();
 /// parts would have drawn.
 pub const image_format: Gpu.Format.Color = .r16g16b16a16_sfloat;
 
-/// The silhouette images: a region of each per group, the flat color and ranks the sprite pass draws,
-/// and the effect color this pass makes of them.
+/// The silhouette images: a region of each per group, the flat color and both ranks the sprite pass
+/// draws (`SpritePass.Ranked`), and the effect color this pass makes of them.
 const Images = struct {
     flat: Gpu.OffscreenTarget.Handle,
     ranks: Gpu.OffscreenTarget.Handle,
+    shown: Gpu.OffscreenTarget.Handle,
     effect: Gpu.OffscreenTarget.Handle,
     size: math.Size2Du,
 
     fn destroy(self: Images, gpu: Gpu.Context) void {
         gpu.destroyOffscreenTarget(self.effect);
+        gpu.destroyOffscreenTarget(self.shown);
         gpu.destroyOffscreenTarget(self.ranks);
         gpu.destroyOffscreenTarget(self.flat);
     }
@@ -128,12 +130,14 @@ const PushConstants = extern struct {
     members: u64,
     flat_index: u32,
     ranks_index: u32,
+    shown_index: u32,
     sampler_index: u32,
 
     comptime {
         std.debug.assert(@offsetOf(PushConstants, "regions") == 8);
         std.debug.assert(@offsetOf(PushConstants, "flat_index") == 24);
-        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 32);
+        std.debug.assert(@offsetOf(PushConstants, "shown_index") == 32);
+        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 36);
     }
 };
 
@@ -318,7 +322,7 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     try self.flat.render(frame, view_projection, .{
         .color = .{ .offscreen = images.flat },
         .color_format = image_format,
-        .ranked = .{ .ranks = .{ .offscreen = images.ranks }, .members = members_address },
+        .ranked = .{ .ranks = .{ .offscreen = images.ranks }, .shown = .{ .offscreen = images.shown }, .members = members_address },
         .size = images.size,
     });
 
@@ -327,7 +331,7 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
         .color_attachments = &.{.{ .target = .{ .offscreen = images.effect }, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } }},
         .depth_stencil_attachment = null,
         // Read by each region's pixels, so moved to `shader_read` before the pass opens.
-        .sampled_targets = &.{ images.flat, images.ranks },
+        .sampled_targets = &.{ images.flat, images.ranks, images.shown },
         .size = images.size,
     });
     defer cmd_buffer.endRenderPass();
@@ -338,6 +342,7 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
         .members = members_address,
         .flat_index = try cmd_buffer.offscreenTextureIndex(images.flat),
         .ranks_index = try cmd_buffer.offscreenTextureIndex(images.ranks),
+        .shown_index = try cmd_buffer.offscreenTextureIndex(images.shown),
         .sampler_index = try self.gpu.samplerIndex(self.sampler),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
@@ -367,9 +372,11 @@ fn fitImages(self: *SilhouettePass, needed: math.Size2Du) !Images {
     errdefer self.gpu.destroyOffscreenTarget(flat);
     const ranks = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = SpritePass.ranks_format }, .sampled = true });
     errdefer self.gpu.destroyOffscreenTarget(ranks);
+    const shown = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = SpritePass.ranks_format }, .sampled = true });
+    errdefer self.gpu.destroyOffscreenTarget(shown);
     const effect = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = image_format }, .sampled = true });
     if (self.images) |images| images.destroy(self.gpu);
-    self.images = .{ .flat = flat, .ranks = ranks, .effect = effect, .size = size };
+    self.images = .{ .flat = flat, .ranks = ranks, .shown = shown, .effect = effect, .size = size };
     return self.images.?;
 }
 

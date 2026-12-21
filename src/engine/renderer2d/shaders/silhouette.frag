@@ -25,10 +25,16 @@ vec4 fetchColor(ivec2 texel) {
   return texelFetch(sampler2D(u_textures[push_constants.flat_index], u_samplers[push_constants.sampler_index]), texel, 0);
 }
 
-// The slot's rank at the texel, from 1; 0 where no slot is, or outside the region.
-uint fetchRank(ivec2 texel) {
+// A rank at the texel from the image at `index`, from 1; 0 where no slot is, or outside the region.
+uint fetchRankOf(uint index, ivec2 texel) {
   if (!isInside(texel)) return 0u;
-  return uint(texelFetch(sampler2D(u_textures[push_constants.ranks_index], u_samplers[push_constants.sampler_index]), texel, 0).r * 255.0 + 0.5);
+  return uint(texelFetch(sampler2D(u_textures[index], u_samplers[push_constants.sampler_index]), texel, 0).r * 255.0 + 0.5);
+}
+
+// The rank of the slot the texel shows: the topmost covering at least half of it. What every effect is
+// decided by, so where one slot's edge lies is where it is seen, not where its faintest fringe reaches.
+uint fetchShown(ivec2 texel) {
+  return fetchRankOf(push_constants.shown_index, texel);
 }
 
 Member findMember(uint rank) {
@@ -55,7 +61,9 @@ void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
   vec2 center = vec2(texel) + 0.5;
   vec4 color = fetchColor(texel);
-  uint rank = fetchRank(texel);
+  // A pixel no slot covers half of shows the topmost covering any of it: a faint fringe over nothing.
+  uint rank = fetchShown(texel);
+  if (rank == 0u) rank = fetchRankOf(push_constants.ranks_index, texel);
 
   // Sampled once over a disc as wide as the widest of the outline and the inner edge.
   float reach = max(region.outline_width, rank > 0u ? region.edge_width : 0.0);
@@ -68,7 +76,7 @@ void main() {
       float distance = length(vec2(x, y));
       if (region.outline_width > 0.0) outline = max(outline, fetchColor(at).a * coverWithin(distance, region.outline_width));
       if (rank > 0u && region.edge_width > 0.0) {
-        uint other = fetchRank(at);
+        uint other = fetchShown(at);
         if (other > rank) edge = max(edge, coverWithin(distance, region.edge_width) * fadeEdge(findMember(other), center));
       }
     }
@@ -88,7 +96,7 @@ void main() {
     for (uint later = rank + 1u; later <= region.member_count; ++later) {
       Member caster = findMember(later);
       if (caster.shadow_darkness <= 0.0) continue;
-      if (fetchRank(ivec2(floor(center + region.toward_light * caster.shadow_offset))) == later) shadow = max(shadow, caster.shadow_darkness);
+      if (fetchShown(ivec2(floor(center + region.toward_light * caster.shadow_offset))) == later) shadow = max(shadow, caster.shadow_darkness);
     }
     color.rgb *= 1.0 - shadow;
 

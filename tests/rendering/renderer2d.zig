@@ -1538,8 +1538,9 @@ const RigAtlas = struct {
     const handle: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
 };
 
-/// Six 8 x 8 sprites on a 32 x 16 page: red, green / blue, white laid out as `Fixtures.quadrants` is,
-/// and right of them blue at half coverage — alpha 128, 128/255 of it — and at a quarter, alpha 64.
+/// Seven 8 x 8 sprites on a 32 x 16 page: red, green / blue, white laid out as `Fixtures.quadrants` is;
+/// right of them blue at half coverage — alpha 128, 128/255 of it — and at a quarter, alpha 64; and under
+/// those blue whose left column alone is a quarter covered, a soft edge.
 const rig_layout: asset.AtlasLayout = .{
     .frames = &.{
         .{ .filename = "red", .frame = .{ .x = 0, .y = 0, .w = 8, .h = 8 } },
@@ -1548,6 +1549,7 @@ const rig_layout: asset.AtlasLayout = .{
         .{ .filename = "white", .frame = .{ .x = 8, .y = 8, .w = 8, .h = 8 } },
         .{ .filename = "half_blue", .frame = .{ .x = 16, .y = 0, .w = 8, .h = 8 } },
         .{ .filename = "faint_blue", .frame = .{ .x = 24, .y = 0, .w = 8, .h = 8 } },
+        .{ .filename = "soft_blue", .frame = .{ .x = 16, .y = 8, .w = 8, .h = 8 } },
     },
     .meta = .{ .image = "rig.png", .size = .{ .w = 32, .h = 16 } },
 };
@@ -1555,7 +1557,7 @@ const rig_layout: asset.AtlasLayout = .{
 /// The rig page's texel at (`x`, `y`): `rig_layout`'s sprites.
 fn rigTexel(x: usize, y: usize) [4]u8 {
     if (x < 16) return Fixtures.quadrant(x, y, 8, .{ Fixtures.red, Fixtures.green, Fixtures.blue, Fixtures.white });
-    if (y >= 8) return .{ 0, 0, 0, 0 };
+    if (y >= 8) return if (x >= 24) .{ 0, 0, 0, 0 } else .{ 0, 0, 255, if (x == 16) 64 else 255 };
     return .{ 0, 0, 255, if (x < 24) 128 else 64 };
 }
 
@@ -1746,6 +1748,36 @@ test "an inner edge lines an earlier slot where a later one lies over it, faded 
         .{ .column = 33, .row = 19, .rgba = Fixtures.blue, .what = "the later slot itself, no edge" },
         // The clear: 0.25 encoded is 137, and nothing of the group's lines it.
         .{ .column = 26, .row = 15, .rgba = .{ 137, 137, 137, 255 }, .what = "outside the group, no edge" },
+    });
+}
+
+test "a slot's soft edge too faint to be half its pixel leaves the earlier slot's rank, so the inner edge lines what shows" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // Red first on columns 28..35, soft blue after it on 32..39, its column 32 a quarter covered. That
+    // pixel shows red more than blue, so it keeps red's rank, and the one-pixel edge falls on it, a pixel
+    // from blue's whole column 33: black. Column 31 is two pixels from blue: red. Taking the faintest blue
+    // for blue's rank would put the edge on column 31 and leave column 32 the mix, 0.75 red and 0.25
+    // blue, encoded 224 and 137.
+    try renderRig(backend, pixel_camera, .{ .inner_edge = .{ .width = 1, .color = .black }, .members = &.{ .{}, .{} } }, &.{
+        .{ .sprite = "red", .x = 0, .member = 0 },
+        .{ .sprite = "soft_blue", .x = 4, .member = 1 },
+    }, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 32, .row = 15, .rgba = Fixtures.black, .what = "the faint edge edged, as the earlier slot's" },
+        .{ .column = 31, .row = 15, .rgba = Fixtures.red, .what = "past the edge's width from the later slot's half" },
+        .{ .column = 33, .row = 15, .rgba = Fixtures.blue, .what = "the later slot whole, no edge" },
+    });
+    // Its shadow too, from what shows: blue casting two pixels from the light at +x, half dark. Column 30
+    // reads column 32 — red's now — so takes none: red. Column 31 reads column 33, blue's: 0.5 red,
+    // encoded 188. Taking the faintest blue for blue's would shadow column 30 too.
+    try renderRig(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .members = &.{ .{}, .{ .shadow = .{ .offset = 2, .darkness = 0.5 } } } }, &.{
+        .{ .sprite = "red", .x = 0, .member = 0 },
+        .{ .sprite = "soft_blue", .x = 4, .member = 1 },
+    }, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 30, .row = 15, .rgba = Fixtures.red, .what = "no shadow from the faint edge" },
+        .{ .column = 31, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "the shadow of the later slot's half" },
     });
 }
 

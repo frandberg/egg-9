@@ -503,24 +503,31 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   shadow along the screen's edge.
   - **Their room is two outputs tall** (`max_heights`), so a frame of figures filling the output more
     than twice over draws the rest as their parts rather than holding images many outputs large — each
-    a frame slot's, in three images of up to eight bytes a pixel. **And they shrink**: after
+    a frame slot's, in four images of up to eight bytes a pixel. **And they shrink**: after
     `shrink_after_frames` (120) frames in a row needing at most half their height, they are made again
     at what is needed, so a moment of many figures does not keep its memory for the run. Not shrunk at
-    once, which would remake them each time a crowd comes and goes. Three images: the flat color, premultiplied, and
-  beside it each pixel's **rank** — which member of its silhouette is on top, by its place in the draw
-  order from 1, 0 for none (`ranks_format`, r8) — drawn by a sprite pass of the silhouette pass's own
-  (`Target.ranked`, `batch_ranked.frag`) with every member clipped to its region; then the effect color,
-  a quad per region (`silhouette.vert`, `silhouette.frag`) reading the other two by texel. A rank is
-  written whole wherever a member covers any of the pixel (alpha 1 or 0 under the blend), so the
-  topmost member's is exact.
+    once, which would remake them each time a crowd comes and goes. Four images: the flat color,
+  premultiplied, and beside it each pixel's **ranks** — which member of its silhouette is on top, by its
+  place in the draw order from 1, 0 for none (`ranks_format`, r8), twice — drawn by a sprite pass of the
+  silhouette pass's own (`Target.ranked`, `batch_ranked.frag`) with every member clipped to its region;
+  then the effect color, a quad per region (`silhouette.vert`, `silhouette.frag`) reading the others by
+  texel. A rank is written whole or not at all (alpha 1 or 0 under the blend), so the topmost member's
+  is exact. A composite then samples the effect color and the rank by texel — its texture coordinates
+  are the images' pixels, so they never move when the images grow — and keeps the pixel when its rank
+  is in the composite's window.
+  - **Two ranks, for two questions** (`SpritePass.Ranked`): which run draws a pixel — the topmost member
+    covering any of it (`ranks`), so a faint fringe is drawn with its member's run and none is lost —
+    and which member the pixel shows — the topmost covering at least half of it (`shown`), by its own
+    shape, not its tint's fade — which every effect is decided by: the inner edge, a cast shadow. Decided
+    by the first, a later member's faintest fringe would claim the pixel, the edge would fall a pixel
+    outside where its member is seen and jump wherever the fringe's alpha crosses a byte's first step —
+    a ragged, speckled line. A pixel no member covers half of — a fringe over nothing — shows its topmost.
   - **A member is toned as it is drawn flat**, by its record — the region's records are written before
     the flat pass, each draw naming its own beside its rank (`QuadData.member`) — not by the effect pass
     after. A pixel of the flat color already mixes every member covering it, and a rank names one: toned
     by the topmost, a later member's soft edge would tone the earlier member under it too, a dark or
     bright fringe wherever a toned limb crosses the body. Toned before the blend, the edge mixes the two
-    as each would draw toned by itself. A composite then samples the effect color and the rank by texel — its
-  texture coordinates are the images' pixels, so they never move when the images grow — and keeps the
-  pixel when its rank is in the composite's window.
+    as each would draw toned by itself.
   - **Ranks, not member indices**: what each effect asks is which member is *later*, and a rank says
     it whatever order a clip's draw order puts the members in. Each region's members' records are
     handed in rank order, per frame, read by address as every per-frame record is (`GpuRegion`,

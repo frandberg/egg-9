@@ -58,8 +58,12 @@ pub const Lit = struct {
 
 /// What a pass drawing a rig's groups flat writes beside the color, and what it reads.
 pub const Ranked = struct {
-    /// Which slot of its group each pixel is (`ranks_format`).
+    /// Which slot of its group is topmost at each pixel, covering any of it (`ranks_format`): what a
+    /// group's composite keeps a pixel by.
     ranks: rendering.RenderTarget,
+    /// Which slot of its group is topmost covering at least half of each pixel (`ranks_format`): what the
+    /// pixel shows, which the group's effects are decided by.
+    shown: rendering.RenderTarget,
     /// `CommandBuffer.gpuAddress` of this frame's slots' records (`SilhouettePass`), each draw's named
     /// by its `QuadData.member`: what it is toned by.
     members: u64,
@@ -1059,9 +1063,11 @@ fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target)
         .{ .target = lit.normals, .clear_value = .{ .float = flat_normal } },
     };
     // No slot of a group anywhere until one is drawn.
+    const ranks: Ranked = target.ranked orelse .{ .ranks = target.color, .shown = target.color, .members = 0 };
     const ranked = [_]rendering.RenderPass.ColorAttachment{
         .{ .target = target.color, .clear_value = self.clear_color },
-        .{ .target = if (target.ranked) |ranked| ranked.ranks else target.color, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
+        .{ .target = ranks.ranks, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
+        .{ .target = ranks.shown, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
     };
     // A group's composites sample the silhouette images, moved to `shader_read` before the pass opens.
     const sampled: [2]Gpu.OffscreenTarget.Handle = if (target.silhouettes) |images| .{ images.color, images.ranks } else undefined;
@@ -1098,7 +1104,7 @@ fn createPipeline(
     const depth_format = formats.depth;
 
     const color_formats = [_]Gpu.Format.Color{ color_format, mask_format, normals_format };
-    const ranked_formats = [_]Gpu.Format.Color{ color_format, ranks_format };
+    const ranked_formats = [_]Gpu.Format.Color{ color_format, ranks_format, ranks_format };
     const desc = Gpu.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
         .color_formats = switch (formats.outputs) {

@@ -69,6 +69,7 @@ struct PushConstants
     device Members* members;
     uint flat_index;
     uint ranks_index;
+    uint shown_index;
     uint sampler_index;
 };
 

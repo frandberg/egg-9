@@ -70,6 +70,7 @@ struct _48
     uint _m3;
     uint _m4;
     uint _m5;
+    uint _m6;
 };
 
 struct _49
