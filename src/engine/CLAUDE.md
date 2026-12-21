@@ -1588,10 +1588,67 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   event in the step that passes it — from the time it was at, up to where it got, round a loop as many
   times as the step wraps, and at a clip's end when played once. A clip fading out reports nothing: the
   clip replacing it owns the moment.
+- **Clips play on layers** (`RigSet.max_layers`, `PlayOptions.layer`), laid over the rest in turn from
+  layer 0, the base — a walk on the base, an attack on the upper body over it, an aim and an additive
+  breath above — Spine's tracks and Unity's layers. **A layer applies only what its clip keys**, as any
+  clip does (`Pose.apply`), so a clip moving the arms leaves the legs to the layers below; a mask of the
+  rig's (`asset.Rig.Mask`, `Skeleton.Mask`) limits it further, to the mask's bones, the slots on them,
+  the constraints whose first moved bone it holds and the light of a group with a slot among them. Not
+  a mask required on every layer: an upper-body clip that keys only the upper body needs none, and a
+  full-body clip is what a mask is for.
+  - **A layer counts for its weight** (`PlayOptions.weight`, `setLayerWeight`), kept on the layer rather
+    than the clip, so a game turns an aim layer up and down whatever it plays. **Replacing** eases each
+    value it keys toward the clip's by the weight; **adding** (`Pose.Blend.add`) moves each bone by the
+    clip's own move from the rest scaled by the weight — a turn and a translation added, a shear added,
+    **a scale multiplied by its factor eased from 1** (`1 + (s − 1)·w`), so a breath scaling by 1.1 over
+    a walk scales what the walk scaled, and a flip at full weight stays a flip — and each deform's
+    offsets added. Not `s^w`, which no negative scale has. What is no move from the rest — a color, a
+    constraint's mixes, a group's light and tones — is eased as replacing eases it.
+  - **What steps is the highest layer's that keys it and counts for half or more**: an attachment, a
+    slot's place in the draw order, an ik bend, a group's switch — the layers laid over in order, each
+    taking a stepped value from half way, as a fade does, which makes the last such layer the winner with
+    no rule of its own.
+  - **Draw order is partial per layer** (`asset.RigClip.DrawOrderKey`): a key places only the slots it
+    names that the layer's mask holds, against the order the layers below left, and every other slot
+    keeps its place there — anchored, they are drawn together directly after or before a slot the key
+    does not name (`Pose.placeSlots`); unanchored, they take the places they held, in the key's order.
+    So a legs layer swapping its legs around the torso and an upper layer bringing the weapon in front
+    of it both show. A key naming every slot is the whole order: on the base with no mask, the order it
+    names. **Not a whole order per layer, the highest winning**,
+    as Spine's draw-order timelines do: two layers ordering different slots would hide one of them.
+    **Not Spine's offsets from the setup order**: an offset counts places in an order the layers below
+    may already have changed, and an anchor names what the slot is drawn beside.
+  - **Each layer fades on its own** (`PlayOptions.fade`, `StopOptions.fade`): playing crosses from what
+    the layer played to the new clip, or fades in over what is under the layer when it played nothing;
+    stopping with a fade fades out to what is under it. **Each clip of a layer counts for its own
+    alpha**: the clip playing for the layer's weight times how far it has faded in, each clip fading out
+    for the alpha it had when its fade began times what is left of the fade. With one clip that is the
+    clip laid over by its alpha; with several, each is laid whole over a copy of what is under the layer
+    and its change of it added by its alpha (`Layer.apply`, `Pose.addChange`, into two poses the rig
+    holds, so posing allocates nothing). So a value only the clip fading out keys goes from its value to
+    what is under the layer by `w(1 − t)`, one only the clip fading in keys comes from it by `wt`, one
+    both key moves straight from one to the other, and a crossfade between replacing and adding is the
+    same straight line — every value continuous through the fade, whichever clip keys it. Not two clips
+    laid over in turn with alphas chosen for the value both key, which is exact for that value alone:
+    one only the clip fading out keyed held whole to the fade's end and dropped, and a crossfade into
+    adding overshot.
+    - **A transition starts from where the layer is**: playing or stopping with a fade before the last
+      fade ended keeps each clip fading out at the alpha it has reached, the clip playing among them at
+      its own — a stop during a fade in fades out from where it got — and a weight given with the play
+      is the new clip's, the clips fading out keeping theirs. At most `max_fading` (4) clips fade at
+      once; a fifth transition before the fades end drops the faintest, the one jump left. Playing or
+      stopping with no fade drops what was fading.
+  - **Each layer keeps its own clock** (`setSpeed`, `setTime`, `advance`, `playback` naming a layer): a
+    walk advanced by distance on the base while an attack plays at its pace above. Events come from
+    every layer and say which (`Event.layer`, `World2D.RigEvent.layer`), in rig, layer and time order.
+    **A layer at no weight still plays**: its clock runs and its events are reported, so a game turns a
+    layer down to nothing and back without its clip falling behind the others.
+  - **Constraints run once, after every layer** — on the pose the layers made together — so a constraint
+    reads its target where all the layers put it.
 - **A clip fitted to a duration** (`PlayOptions.duration`) is a speed, the clip's length over it: what a
   game timing its own phases asks — an attack wound up in its phase's time, whatever the clip's own.
-- **The game changes a playing clip where it is** (`setSpeed`, `setTime`, `advance`; `World2D.setRigSpeed`,
-  `rigTime`, `setRigTime`, `advanceRig`): what distance matching asks — a walk held at speed 0 and
+- **The game changes a playing clip where it is**, on its layer (`setSpeed`, `setTime`, `advance`;
+  `World2D.setRigSpeed`, `rigTime`, `setRigTime`, `advanceRig`): what distance matching asks — a walk held at speed 0 and
   advanced each step by the distance moved over its stride — with no restart and any fade kept. During
   a fade each acts on the clip fading in: the one fading out is what the new one replaces, and the fade's
   time is the steps', never moved by them. A speed set takes the place of one fitted to a duration. A
@@ -1670,7 +1727,8 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   made in one order**: the rest, the clips and their fade, the game's overrides, then the constraints
   in the rig's order, each reading the bones' matrices as the ones before it left them and setting the
   transforms of what it moves, those bones and everything under them placed again before the next —
-  every bone from the first it moves, since parents come first — then the meshes skinned. The order is
+  every bone from the first it moves, since parents come first — then the meshes skinned. The clips are
+  every layer's, in layer order, each with its fade. The order is
   the file's, checked by the format so a constraint's target is final when it reads it; not sorted at
   run time, which would make which constraint wins something no file says.
   - **Overrides come before constraints**: a constraint reads a target the game moved — a foot planted
@@ -1740,12 +1798,14 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     to key.
 - **In `World2D`** (`world2d/RigAssets.zig`): a skeleton per rig asset and a clip per clip asset, made
   the first time an entity needs them, a rig's meshes' atlases loaded for their sprites' sizes; each step every rig stepped and posed after the animators, its
-  events kept as `rig_events` with their entities, as contacts are, and each figure handed its pose; the
+  events kept as `rig_events` with their entities and layers, as contacts are, and each figure handed its pose; the
   game's calls take the ids the build generates (`asset.RigBone`, `RigSlot`, `RigAttachment`,
-  `RigConstraint`) and refuse one of another rig by name (`error.RigIdOfAnotherRig`), as a parameter of
+  `RigConstraint`, `RigMask`) and refuse one of another rig by name (`error.RigIdOfAnotherRig`), as a parameter of
   another animator is refused, and one past what the rig has (`error.RigIdOutOfRange`) — a game rebuilt
   against a newer rig than the one the world made its skeleton from. `setRigIkTarget` sets an ik
   constraint's target in the world, refusing a transform constraint's id (`error.RigConstraintNotIk`).
+  `playRig` takes the options `RigSet.play` does with its mask a generated id (`RigSet.PlayOptions` is a
+  function of the mask's type for this: one set of fields, an index in the set and an id in the world).
   A clip whose file names another rig is refused by name (`error.RigClipOfAnotherRig`). **A rig's
   groups are its figure's silhouettes** (`Renderer2D.RigSilhouette`, `renderer2d/rig/`), made from the
   file when the rig spawns — lengths in the rig's pixels taken to the figure's world units by its

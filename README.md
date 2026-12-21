@@ -34,7 +34,9 @@ there is to learn here.
 - **Rigs** — 2D cutout animation, as Spine and DragonBones do it: bones with sprite parts on them,
   stretched, squashed and sheared; mesh parts bent by up to four bones a vertex, their weights given
   or worked out from the bones; clips of their own with eased keys, deform keys and events, fitted to
-  your game's timings and faded into each other; weapons swapped or added in code, a blade's tip read
+  your game's timings and faded into each other, played on layers — an attack over a walk, limited to
+  the upper body by a mask of bones, weighted, replacing or adding, each on its own clock and drawing
+  its own slots in order; weapons swapped or added in code, a blade's tip read
   where it is drawn; slots grouped into one silhouette — outlined round the whole, shaded away from the
   light — in the world or the rig's own frame — edged where a limb lies over the body, each limb toned
   and casting its shadow, a clip changing the light and each limb's look per pose — in the rig's draw

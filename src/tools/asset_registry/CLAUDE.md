@@ -40,9 +40,9 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   transitions, which are `engine.animation`'s. A name two parameters share fails the step. Output
   and refusal pinned by a test.
 - **And each rig's parts and each rig clip's events** (`<rig>_bones`, `<rig>_slots`,
-  `<rig>_attachments`, `<rig>_constraints`, `renderRigParts`; `<clip>_events`, `renderRigEvents`), from
-  `--rig`/`--rig-source` and `--rig-clip`/`--rig-clip-source` pairs: an `asset.RigBone`, `RigSlot`,
-  `RigAttachment` or `RigConstraint` per part, the rig's handle and its index in the file, and an
+  `<rig>_attachments`, `<rig>_constraints`, `<rig>_masks`, `renderRigParts`; `<clip>_events`,
+  `renderRigEvents`), from `--rig`/`--rig-source` and `--rig-clip`/`--rig-clip-source` pairs: an
+  `asset.RigBone`, `RigSlot`, `RigAttachment`, `RigConstraint` or `RigMask` per part, the rig's handle and its index in the file, and an
   `asset.RigEvent` per event name, each once in the order it first appears. **A clip is checked
   against its rig here**, since this is where the registry's uuids are and the build has none
   (`build/CLAUDE.md`): the rig its file names found by uuid (`findClipRig`), and

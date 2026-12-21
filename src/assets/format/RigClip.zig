@@ -5,7 +5,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig_clip", "version": 4,
+//!   "format": "egg9.rig_clip", "version": 5,
 //!   "rig": "<rig uuid>",
 //!   "duration": 0.6,
 //!   "bones": [
@@ -20,7 +20,8 @@
 //!       "deform": [{ "attachment": "belly", "keys": [{ "time": 0, "offsets": [[0, 0], [0, 4], [0, 0]], "ease": "out_back" },
 //!                                                    { "time": 0.3, "offsets": [[0, 0], [0, 0], [0, 0]] }] }] }
 //!   ],
-//!   "draw_order": [{ "time": 0.15, "order": ["arm_l", "body", "hand_r_item"] }],
+//!   "draw_order": [{ "time": 0.15, "order": ["arm_l", "body", "hand_r_item"] },
+//!                  { "time": 0.4, "order": ["hand_r_item"], "after": "body" }],
 //!   "constraints": [
 //!     { "constraint": "reach_r", "keys": [{ "time": 0, "mix": 0 }, { "time": 0.2, "mix": 1, "bend": "positive" }] }
 //!   ],
@@ -41,8 +42,15 @@
 //! **Each key holds from its time, easing toward the next** by its `ease` — `linear`, `stepped` (no
 //! change until the next), a named curve, or `bezier` by its `curve`'s two control points
 //! (x1, y1, x2, y2, CSS's `cubic-bezier`) — and the last holds to the end. Keys are in time order, from
-//! 0 to `duration` seconds. An attachment key and a draw-order key step; a draw order names every slot
-//! of the rig once, first behind. An event is reported each time playback passes it.
+//! 0 to `duration` seconds. An attachment key and a draw-order key step. An event is reported each time
+//! playback passes it.
+//!
+//! **A draw-order key places the slots it names, and only those** (`DrawOrderKey`), first behind,
+//! against the order under it — the rig's, or what the layers below the clip's left (`engine.rig2d`) —
+//! every other slot keeping its place there. With an anchor, `after` or `before` a slot it does not
+//! name, they are drawn together directly in front of or behind it: a weapon brought in front of the
+//! torso. With none, they take the places they hold in the order under it, in the key's order: two legs
+//! swapped around the torso between them. A key naming every slot is the whole draw order.
 //!
 //! **A deform moves a mesh part's vertices** (`DeformTrack`): each key an offset per vertex, in the
 //! part's own frame — its pixels, +y up — added to the vertex before any bone moves it. It is keyed
@@ -61,8 +69,8 @@
 //! rig's, as a constraint key's is: a look is not a pose to move from.
 //!
 //! **Versions.** A version-1 file is read as a version-2 file without deforms, either as a version-3
-//! file without constraint tracks, and any as a version-4 file without group tracks (`Rig.zig`'s
-//! versions).
+//! file without constraint tracks, any before 4 as a version-4 file without group tracks, and any as a
+//! version-5 file whose draw-order keys have no anchor (`Rig.zig`'s versions).
 //!
 //! What is named — the rig's bones, slots, attachments, constraints and groups, a group's slots and what
 //! they have to switch, and a deform's vertices — is checked against the rig where both are read
@@ -79,7 +87,7 @@ const RigClip = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig_clip";
-pub const format_version = 4;
+pub const format_version = 5;
 /// The oldest version read, as a file of this version without what later ones added.
 pub const oldest_format_version = 1;
 
@@ -169,10 +177,22 @@ pub const SlotTracks = struct {
     deform: []const DeformTrack = &.{},
 };
 
+/// Slots placed in the draw order from this key's time to the next, the rest where the order under the
+/// clip has them.
 pub const DrawOrderKey = struct {
     time: f32,
-    /// Every slot of the rig, once each, first behind.
+    /// Slots of the rig, once each, first behind: with an anchor, drawn together beside it; with none,
+    /// in the places they hold in the order under the clip. Every slot is the whole draw order.
     order: []const []const u8,
+    /// A slot the key does not name that they are drawn directly in front of.
+    after: ?[]const u8 = null,
+    /// A slot the key does not name that they are drawn directly behind.
+    before: ?[]const u8 = null,
+
+    /// Its anchor, `after` or `before`; none for a key placing its slots where they are.
+    pub fn anchor(self: DrawOrderKey) ?[]const u8 {
+        return self.after orelse self.before;
+    }
 };
 
 /// A constraint's values from this key's time, each named in place of the constraint's own. A value left
@@ -294,6 +314,8 @@ pub const ValidateError = error{
     RigClipGroupSlotRepeated,
     /// A tone key's tone below 0.
     RigClipToneInvalid,
+    /// A draw-order key both `after` and `before` a slot, or anchored on a slot it names.
+    RigClipDrawOrderAnchorInvalid,
     RigNameEmpty,
     RigNameNotUtf8,
 };
@@ -321,7 +343,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!RigClip
 /// value not finite, a bezier's x outside 0 to 1, a bone or a slot given tracks twice, deforms naming
 /// one attachment twice in the clip, a deform's keys of different lengths, a constraint given tracks
 /// twice, a constraint key's mix not from 0 to 1, a group given tracks twice or a slot twice in one, a
-/// tone below 0, and a name empty or not UTF-8. That what it names is its rig's is `checkAgainst`'s.
+/// tone below 0, a draw-order key anchored both after and before or on a slot it names, and a name
+/// empty or not UTF-8. That what it names is its rig's is `checkAgainst`'s.
 pub fn validate(self: RigClip) ValidateError!void {
     if (!isUuidText(self.rig)) return error.RigClipRigNotUuid;
     if (!std.math.isFinite(self.duration) or self.duration <= 0) return error.RigClipDurationInvalid;
@@ -359,7 +382,14 @@ pub fn validate(self: RigClip) ValidateError!void {
         }
     }
     try self.checkKeys(DrawOrderKey, self.draw_order);
-    for (self.draw_order) |key| for (key.order) |slot| try Rig.checkName(slot);
+    for (self.draw_order) |key| {
+        for (key.order) |slot| try Rig.checkName(slot);
+        if (key.after != null and key.before != null) return error.RigClipDrawOrderAnchorInvalid;
+        if (key.anchor()) |anchor| {
+            try Rig.checkName(anchor);
+            for (key.order) |slot| if (std.mem.eql(u8, slot, anchor)) return error.RigClipDrawOrderAnchorInvalid;
+        }
+    }
     for (self.constraints, 0..) |track, index| {
         try Rig.checkName(track.constraint);
         for (self.constraints[0..index]) |earlier| if (std.mem.eql(u8, earlier.constraint, track.constraint)) return error.RigClipConstraintRepeated;
@@ -440,8 +470,8 @@ pub const Mismatch = struct {
 };
 
 /// The first thing this clip names that `rig` lacks — a bone, a slot, an attachment, a constraint, a
-/// group, a slot of a group — a draw order that does not name each of its slots once (`what` =
-/// `draw_order`, `name` the slot left out or named twice, or not the rig's), a deform of an attachment
+/// group, a slot of a group — a draw order naming a slot twice or one not the rig's, its anchor
+/// included (`what` = `draw_order`, `name` the slot), a deform of an attachment
 /// that is no mesh or of another number of vertices, a constraint keyed with a value its kind lacks, or a
 /// group's effect keyed where it has none — a slot's switch, or a light nothing falls away from. A value,
 /// not an error, so a caller names the clip and the name.
@@ -464,11 +494,7 @@ pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
             if (rig.findSlot(slot) == null) return .{ .what = .draw_order, .name = slot };
             for (key.order[0..index]) |earlier| if (std.mem.eql(u8, earlier, slot)) return .{ .what = .draw_order, .name = slot };
         }
-        if (key.order.len != rig.slots.len) for (rig.slots) |slot| {
-            for (key.order) |named| {
-                if (std.mem.eql(u8, named, slot.name)) break;
-            } else return .{ .what = .draw_order, .name = slot.name };
-        };
+        if (key.anchor()) |anchor| if (rig.findSlot(anchor) == null) return .{ .what = .draw_order, .name = anchor };
     }
     for (self.constraints) |track| {
         const index = rig.findConstraint(track.constraint) orelse return .{ .what = .constraint, .name = track.constraint };
@@ -543,7 +569,7 @@ test "a clip that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigClipFileUnrecognized, .json = "{\"format\": \"egg9.rig\", \"version\": 1}" },
-        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 5}" },
+        .{ .error_name = error.RigClipVersionUnsupported, .json = "{\"format\": \"egg9.rig_clip\", \"version\": 6}" },
         .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}, {\"attachment\": \"m\", \"keys\": []}]}]}" },
         // Deformed from two slots' tracks: a deform is its attachment's, whichever slot shows it.
         .{ .error_name = error.RigClipDeformRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}, {\"slot\": \"b\", \"deform\": [{\"attachment\": \"m\", \"keys\": []}]}]}" },
@@ -558,6 +584,10 @@ test "a clip that is not whole is refused by name" {
         .{ .error_name = error.RigClipSlotRepeated, .json = head ++ ", \"slots\": [{\"slot\": \"a\"}, {\"slot\": \"a\"}]}" },
         .{ .error_name = error.RigNameEmpty, .json = head ++ ", \"events\": [{\"time\": 0, \"name\": \"\"}]}" },
         .{ .error_name = error.InvalidEnumTag, .json = head ++ ", \"bones\": [{\"bone\": \"a\", \"rotate\": [{\"time\": 0, \"angle\": 0, \"ease\": \"springy\"}]}]}" },
+        // Anchored both ways, or on a slot it places: no place says where they go.
+        .{ .error_name = error.RigClipDrawOrderAnchorInvalid, .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"a\"], \"after\": \"b\", \"before\": \"c\"}]}" },
+        .{ .error_name = error.RigClipDrawOrderAnchorInvalid, .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"a\", \"b\"], \"before\": \"b\"}]}" },
+        .{ .error_name = error.RigNameEmpty, .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"a\"], \"after\": \"\"}]}" },
     };
     for (cases) |case| try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, case.json));
     // An offset no JSON number spells.
@@ -583,7 +613,7 @@ test "a version-1 clip is read, and a deform with its keys' defaults" {
     try std.testing.expectEqual([2]f32{ 3, 4 }, deform.keys[0].offsets[1]);
 }
 
-test "what a clip names is checked against its rig: each bone, slot and attachment, a whole draw order and a deform's mesh" {
+test "what a clip names is checked against its rig: each bone, slot and attachment, a draw order's slots once each and its anchor, and a deform's mesh" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
@@ -598,13 +628,18 @@ test "what a clip names is checked against its rig: each bone, slot and attachme
     const whole = try parse(allocator, head ++ ", \"bones\": [{\"bone\": \"arm\"}], \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"sword\"}], " ++
         "\"deform\": [{\"attachment\": \"flag\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0], [0, 1], [1, 0]]}]}]}], \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"body\"]}]}");
     try std.testing.expectEqual(@as(?Mismatch, null), whole.checkAgainst(rig));
+    // A draw order naming some slots places those alone, anchored or not.
+    const partial = try parse(allocator, head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\"]}, {\"time\": 0.5, \"order\": [\"hand\"], \"after\": \"body\"}]}");
+    try std.testing.expectEqual(@as(?Mismatch, null), partial.checkAgainst(rig));
+    try std.testing.expectEqualStrings("body", partial.draw_order[1].anchor().?);
+    try std.testing.expectEqual(@as(?[]const u8, null), partial.draw_order[0].anchor());
 
     const Case = struct { what: Mismatch.What, name: []const u8, json: []const u8 };
     const cases = [_]Case{
         .{ .what = .bone, .name = "leg", .json = head ++ ", \"bones\": [{\"bone\": \"leg\"}]}" },
         .{ .what = .slot, .name = "hat", .json = head ++ ", \"slots\": [{\"slot\": \"hat\"}]}" },
         .{ .what = .attachment, .name = "axe", .json = head ++ ", \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"axe\"}]}]}" },
-        .{ .what = .draw_order, .name = "body", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\"]}]}" },
+        .{ .what = .draw_order, .name = "boot", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\"], \"before\": \"boot\"}]}" },
         .{ .what = .draw_order, .name = "hand", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"hand\"]}]}" },
         .{ .what = .draw_order, .name = "hat", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"hat\"]}]}" },
         .{ .what = .attachment, .name = "cape", .json = head ++ ", \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"cape\", \"keys\": []}]}]}" },

@@ -1481,14 +1481,14 @@ test "a rig's clip is advanced, sped and moved by the game while it plays, its e
     const world = &fixture.world;
     const id = world.findByUuid(testUuid(0)).?;
 
-    try world.setRigSpeed(id, 0);
-    try world.setRigTime(id, 0.25);
+    try world.setRigSpeed(id, 0, 0);
+    try world.setRigTime(id, 0, 0.25);
     try world.update(1.0 / 60.0);
-    try std.testing.expectEqual(@as(?f32, 0.25), try world.rigTime(id));
+    try std.testing.expectEqual(@as(?f32, 0.25), try world.rigTime(id, 0));
     // Advanced past `hit` by two moves between steps: reported by the next step alone, once.
-    try world.advanceRig(id, 0.2);
-    try world.advanceRig(id, 0.2);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.65), (try world.rigTime(id)).?, 1e-6);
+    try world.advanceRig(id, 0, 0.2);
+    try world.advanceRig(id, 0, 0.2);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.65), (try world.rigTime(id, 0)).?, 1e-6);
     try world.update(1.0 / 60.0);
     try std.testing.expectEqual(@as(usize, 1), world.rig_events.len);
     try std.testing.expect(world.rig_events[0].entity.eql(id));
@@ -1500,15 +1500,92 @@ test "a rig's clip is advanced, sped and moved by the game while it plays, its e
     const turned = try world.findBoneTransform(id, arm);
     try std.testing.expectApproxEqAbs(@as(f32, std.math.cos(std.math.degreesToRadians(58.5))) / 8, turned[0][0], 1e-4);
 
-    try std.testing.expectError(error.PlaySpeedInvalid, world.setRigSpeed(id, -1));
-    try std.testing.expectError(error.PlayAdvanceInvalid, world.advanceRig(id, -1));
-    try std.testing.expectError(error.PlayStartOutOfRange, world.setRigTime(id, std.math.nan(f32)));
-    try std.testing.expectError(error.EntityWithoutRig, world.advanceRig(world.findByUuid(testUuid(1)).?, 0.1));
-    try world.stopRig(id);
-    try std.testing.expectEqual(@as(?f32, null), try world.rigTime(id));
-    try std.testing.expectError(error.PlaybackMissing, world.advanceRig(id, 0.1));
-    try std.testing.expectError(error.PlaybackMissing, world.setRigSpeed(id, 1));
-    try std.testing.expectError(error.PlaybackMissing, world.setRigTime(id, 0));
+    try std.testing.expectError(error.PlaySpeedInvalid, world.setRigSpeed(id, 0, -1));
+    try std.testing.expectError(error.PlayAdvanceInvalid, world.advanceRig(id, 0, -1));
+    try std.testing.expectError(error.PlayStartOutOfRange, world.setRigTime(id, 0, std.math.nan(f32)));
+    try std.testing.expectError(error.EntityWithoutRig, world.advanceRig(world.findByUuid(testUuid(1)).?, 0, 0.1));
+    try world.stopRig(id, .{});
+    try std.testing.expectEqual(@as(?f32, null), try world.rigTime(id, 0));
+    try std.testing.expectError(error.PlaybackMissing, world.advanceRig(id, 0, 0.1));
+    try std.testing.expectError(error.PlaybackMissing, world.setRigSpeed(id, 0, 1));
+    try std.testing.expectError(error.PlaybackMissing, world.setRigTime(id, 0, 0));
+}
+
+// The puppet's masks: `arm`, its arm alone, and `still`, its root alone.
+const arm_mask: asset.RigMask = .{ .rig = puppet, .index = 0 };
+const still_mask: asset.RigMask = .{ .rig = puppet, .index = 1 };
+
+/// The cosine of `arm`'s turn in the world: its x axis's x, an eighth of a unit long at eight pixels a
+/// unit, over that length.
+fn findArmCosine(world: *const World2D, id: World2D.Id) !f32 {
+    return (try world.findBoneTransform(id, arm))[0][0] * 8;
+}
+
+// The puppet's swing on two layers through the world's calls: the base held half way, at 45°; the same
+// swing added on a layer over it at its end's 90°, weighted, masked, its weight changed live, reporting
+// its events with its layer on a clock of its own, and stopped by a fade.
+test "a rig plays clips on layers through the world: added and weighted, limited to a mask, each on its own clock and reporting its layer" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("puppet"), .transform = at(0, 0), .rig = .{ .rig = puppet, .clip = puppet_swing } });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+
+    try world.setRigSpeed(id, 0, 0);
+    try world.setRigTime(id, 0, 0.5);
+    // Half of the swing's 90 at its end added over the base's 45: the arm straight up.
+    try world.playRig(id, puppet_swing, .{ .layer = 1, .blend = .add, .weight = 0.5, .start = 1, .speed = 0, .loop = false });
+    try world.update(1.0 / 60.0);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), try findArmCosine(world, id), 1e-4);
+    // The layer counting for nothing: the base's 45 alone.
+    try world.setRigLayerWeight(id, 1, 0);
+    try world.update(1.0 / 60.0);
+    try std.testing.expectApproxEqAbs(std.math.sqrt1_2, try findArmCosine(world, id), 1e-4);
+    // All of it in place of the base, limited to the arm: the arm at the layer's 90; limited to the root,
+    // which the swing does not key, the base's 45.
+    try world.playRig(id, puppet_swing, .{ .layer = 1, .weight = 1, .mask = arm_mask, .start = 1, .speed = 0, .loop = false });
+    try world.update(1.0 / 60.0);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), try findArmCosine(world, id), 1e-4);
+    try world.playRig(id, puppet_swing, .{ .layer = 1, .mask = still_mask, .start = 1, .speed = 0, .loop = false });
+    try world.update(1.0 / 60.0);
+    try std.testing.expectApproxEqAbs(std.math.sqrt1_2, try findArmCosine(world, id), 1e-4);
+
+    // The layer's own clock running past `hit` while the base, held, is advanced past it by the game:
+    // both reported in the next step, each with its layer, the advance's first.
+    try world.setRigTime(id, 0, 0.25);
+    try world.playRig(id, puppet_swing, .{ .layer = 1, .weight = 0, .start = 0.4 });
+    try world.advanceRig(id, 0, 0.5);
+    try world.update(0.2);
+    try std.testing.expectEqual(@as(usize, 2), world.rig_events.len);
+    try std.testing.expectEqual(@as(u8, 0), world.rig_events[0].layer);
+    try std.testing.expectEqual(@as(u8, 1), world.rig_events[1].layer);
+    for (world.rig_events) |event| try std.testing.expectEqual(hit, event.event);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), (try world.rigTime(id, 0)).?, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), (try world.rigTime(id, 1)).?, 1e-6);
+    // Stopped by a fade, the layer plays nothing; the base plays on.
+    try world.stopRig(id, .{ .layer = 1, .fade = 0.25 });
+    try std.testing.expectEqual(@as(?f32, null), try world.rigTime(id, 1));
+    try std.testing.expect(try world.rigTime(id, 0) != null);
+
+    // A mask of another rig, or past the puppet's two, and a layer past the rig's, refused by name.
+    try std.testing.expectError(error.RigIdOfAnotherRig, world.playRig(id, puppet_swing, .{ .mask = .{ .rig = flag, .index = 0 } }));
+    try std.testing.expectError(error.RigIdOutOfRange, world.playRig(id, puppet_swing, .{ .mask = .{ .rig = puppet, .index = 2 } }));
+    try std.testing.expectError(error.RigLayerOutOfRange, world.playRig(id, puppet_swing, .{ .layer = engine.rig2d.RigSet.max_layers }));
+    try std.testing.expectError(error.RigLayerOutOfRange, world.setRigLayerWeight(id, engine.rig2d.RigSet.max_layers, 1));
+    try std.testing.expectError(error.RigLayerWeightInvalid, world.setRigLayerWeight(id, 1, 2));
+    try std.testing.expectError(error.RigLayerOutOfRange, world.rigTime(id, engine.rig2d.RigSet.max_layers));
+    try std.testing.expectError(error.RigLayerOutOfRange, world.stopRig(id, .{ .layer = engine.rig2d.RigSet.max_layers }));
 }
 
 const flag: asset.RigHandle = .fromInt(0x9a2d3b74_5e6f_4c70_b182_93a4b5c6d7e8);

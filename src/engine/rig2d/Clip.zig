@@ -95,10 +95,20 @@ pub const GroupSlotTracks = struct {
     shadow: []const RigClip.SwitchKey,
 };
 
+/// Slots placed in the draw order from a time (`asset.RigClip.DrawOrderKey`), the rest where the order
+/// under the clip has them.
 pub const DrawOrder = struct {
     time: f32,
     /// Slot indices, first behind.
     order: []u16,
+    /// The slot they are drawn together beside; none places them in the places they hold.
+    anchor: ?Anchor,
+};
+
+/// A slot a draw order's slots are drawn directly in front of or behind.
+pub const Anchor = struct {
+    slot: u16,
+    side: enum { after, before },
 };
 
 pub const Event = struct {
@@ -201,7 +211,8 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *cons
     for (clip.draw_order, draw_orders) |key, *made| {
         const order = try arena.alloc(u16, key.order.len);
         for (key.order, order) |name, *slot| slot.* = @intCast(rig.findSlot(name).?);
-        made.* = .{ .time = key.time, .order = order };
+        const anchor: ?Anchor = if (key.after) |name| .{ .slot = @intCast(rig.findSlot(name).?), .side = .after } else if (key.before) |name| .{ .slot = @intCast(rig.findSlot(name).?), .side = .before } else null;
+        made.* = .{ .time = key.time, .order = order, .anchor = anchor };
     }
 
     const names = try clip.listEventNames(arena);
@@ -343,10 +354,10 @@ pub fn sampleAttachment(slot: SlotTracks, time: f32) ??u16 {
     return slot.attachments[span.index];
 }
 
-/// The draw order at `time`; `null` before the first.
-pub fn sampleDrawOrder(self: Clip, time: f32) ?[]const u16 {
+/// The draw-order key at `time`; `null` before the first.
+pub fn sampleDrawOrder(self: Clip, time: f32) ?DrawOrder {
     const span = findSpan(DrawOrder, self.draw_orders, time) orelse return null;
-    return self.draw_orders[span.index].order;
+    return self.draw_orders[span.index];
 }
 
 /// Each event from `from` up to `to` — at or after `from`, before `to`, or at `to` too when
@@ -379,13 +390,35 @@ pub const testing = struct {
         \\                        "edge_fade": [{"time": 0, "on": false}], "shadow": [{"time": 0.5, "on": false}]}]}]}
     ;
 
+    /// A clip of `Skeleton.testing.layer_rig_json` for a lower layer: over a second the back leg turned
+    /// 20° and the torso 40°, the weapon showing the sword, the legs in their order and from half way
+    /// swapped around the body, and a `step` at a quarter.
+    pub const legs_clip_json =
+        \\{"format": "egg9.rig_clip", "version": 5, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "bones": [{"bone": "leg_back", "rotate": [{"time": 0, "angle": 20}]}, {"bone": "torso", "rotate": [{"time": 0, "angle": 40}]}],
+        \\ "slots": [{"slot": "weapon", "attachment": [{"time": 0, "name": "sword"}]}],
+        \\ "draw_order": [{"time": 0, "order": ["back", "front"]}, {"time": 0.5, "order": ["front", "back"]}],
+        \\ "events": [{"time": 0.25, "name": "step"}]}
+    ;
+
+    /// A clip of `Skeleton.testing.layer_rig_json` for an upper layer: over two seconds the arm turned 90°
+    /// and the front leg −30°, the weapon showing the axe, the weapon and the front leg drawn in front of
+    /// the body, and a `swing` at half a second.
+    pub const upper_clip_json =
+        \\{"format": "egg9.rig_clip", "version": 5, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 2,
+        \\ "bones": [{"bone": "arm", "rotate": [{"time": 0, "angle": 90}]}, {"bone": "leg_front", "rotate": [{"time": 0, "angle": -30}]}],
+        \\ "slots": [{"slot": "weapon", "attachment": [{"time": 0, "name": "axe"}]}],
+        \\ "draw_order": [{"time": 0, "order": ["weapon", "front"], "after": "body"}],
+        \\ "events": [{"time": 0.5, "name": "swing"}]}
+    ;
+
     const clip_json =
-        \\{"format": "egg9.rig_clip", "version": 1, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\{"format": "egg9.rig_clip", "version": 5, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
         \\ "bones": [{"bone": "arm", "rotate": [{"time": 0, "angle": 0}, {"time": 0.5, "angle": 90, "ease": "stepped"}, {"time": 0.75, "angle": 0}],
         \\            "translate": [{"time": 0.5, "x": 2, "y": -2, "ease": "out_quad"}, {"time": 1, "x": 4, "y": 0}]}],
         \\ "slots": [{"slot": "item", "attachment": [{"time": 0.25, "name": "axe"}, {"time": 0.5, "name": null}],
         \\            "color": [{"time": 0, "color": [1, 1, 1, 1]}, {"time": 1, "color": [1, 0, 0, 0]}]}],
-        \\ "draw_order": [{"time": 0.5, "order": ["item", "body"]}],
+        \\ "draw_order": [{"time": 0.5, "order": ["item", "body"]}, {"time": 0.75, "order": ["body"], "after": "item"}],
         \\ "events": [{"time": 0, "name": "start"}, {"time": 0.5, "name": "hit"}, {"time": 1, "name": "start"}]}
     ;
 };
@@ -403,6 +436,8 @@ test "a clip resolves its names to the skeleton's indices, and refuses one the r
     try std.testing.expectEqual(@as(u16, 1), clip.slots[0].slot);
     try std.testing.expectEqualSlices(?u16, &.{ 1, null }, clip.slots[0].attachments);
     try std.testing.expectEqualSlices(u16, &.{ 1, 0 }, clip.draw_orders[0].order);
+    try std.testing.expectEqual(@as(?Anchor, null), clip.draw_orders[0].anchor);
+    try std.testing.expectEqual(Anchor{ .slot = 1, .side = .after }, clip.draw_orders[1].anchor.?);
     // `start` is the first name, `hit` the second, and `start` again keeps its id.
     try std.testing.expectEqual(@as(u16, 0), clip.events[2].id);
     try std.testing.expectEqual(@as(u16, 1), clip.events[1].id);
@@ -504,8 +539,9 @@ test "attachments and draw orders step, and events are found once each within a 
     try std.testing.expectEqual(@as(??u16, null), sampleAttachment(clip.slots[0], 0.1));
     try std.testing.expectEqual(@as(??u16, @as(?u16, 1)), sampleAttachment(clip.slots[0], 0.3));
     try std.testing.expectEqual(@as(??u16, @as(?u16, null)), sampleAttachment(clip.slots[0], 0.6));
-    try std.testing.expectEqual(@as(?[]const u16, null), clip.sampleDrawOrder(0.4));
-    try std.testing.expectEqualSlices(u16, &.{ 1, 0 }, clip.sampleDrawOrder(0.5).?);
+    try std.testing.expectEqual(@as(?DrawOrder, null), clip.sampleDrawOrder(0.4));
+    try std.testing.expectEqualSlices(u16, &.{ 1, 0 }, clip.sampleDrawOrder(0.5).?.order);
+    try std.testing.expectEqualSlices(u16, &.{0}, clip.sampleDrawOrder(0.8).?.order);
 
     var found: std.ArrayList(Event) = .empty;
     defer found.deinit(std.testing.allocator);
