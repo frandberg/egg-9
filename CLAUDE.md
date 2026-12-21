@@ -48,11 +48,11 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name — versions 1 to 3 read as 4 — rig-clip — its deforms and constraint keys checked against their rig — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name, its light in the world or the rig's frame and a slot drawing no inner edge — versions 1 to 4 read as 5 — rig-clip — its deforms, constraint keys and group keys checked against their rig, a group slot's edge, fade or shadow switched where it has none, and a group's light keyed where nothing falls away from it, refused by name — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
-    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind, a rig's bones, slots, parts and constraints and a rig clip's events as ids, a clip's rig found by its uuid — a rig, another kind or none,
+    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind, a rig's bones, slots, parts and constraints and a rig clip's events as ids, a clip's rig found by its uuid — a rig, another kind or none, the sentence the build fails a clip with for each thing it names that its rig lacks,
     the registry's operations failing with an error and a sentence and writing nothing; a game's components described, each field's default written as the JSON the game reads;
     the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
     frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
@@ -154,7 +154,9 @@ At the root:
     inherits, stretched along and across and sheared, its clips' keys eased — a turn the short way
     round, attachments and draw orders stepping — laid over its rest and mixed by an alpha, playback
     stepped and fitted to a duration, events once each in the step that passes them round a loop and at
-    an end, a fade, the game's overrides, swapped and added parts and their points, the figure posed and
+    an end, a playing clip's speed and time changed where it is with its fade kept — a looped one's time
+    wrapped, a one-shot's outside it refused by name — and advanced by an amount, each event it passes
+    reported once by the next step, round a loop and at an end, out of memory moving nothing, a fade, the game's overrides, swapped and added parts and their points, the figure posed and
     placed as a whole, a clip of another rig or naming what its rig lacks refused by name, a mesh part's
     grid and vertices placed from its sprite's center, a skin's weights by distance, a weighted vertex
     following its bones from their rest and blended between two, a deform's offsets mixed by an alpha
@@ -169,11 +171,11 @@ At the root:
     softness easing it never straight before the reach and with no jump, zero reach and zero length
     without NaN, a target at its start moving nothing, the order each reads, three in turn, overrides
     before them, a mix an overshooting curve keys held to 0 to 1, a game's target taken through the rig's placement and
-    cleared, mixes and a bend keyed by a clip, a clip keying a constraint's other kind refused by name,
+    cleared, mixes and a bend keyed by a clip, a group's light and its slots' tones and switches keyed by a clip in place of the rig's — the light the short way round, a tone held to 0 or more, switches from half a mix — a clip keying a constraint's other kind refused by name,
     out of memory everywhere it allocates, a grouped slot resolved to its group, its place and its fades' bones; a pose's group
     members split into runs — another group's member ending one — the map from the world to the
     output's pixels and back, a group's lengths in pixels — in the figure's units, in points, held to
-    eight — its regions packed in rows and its slots' records, a figure's group drawn flat by rank into
+    eight — its regions packed in rows and its slots' records, a silhouette's light and its members' tones and switches its pose's, a mesh member's triangles drawn flat by its rank and record, a figure's group drawn flat by rank and its slot's record into
     its region and composited where its outline and each run are drawn, none wholly off the output and
     its parts as themselves where the images have no room, logged once; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
@@ -385,7 +387,7 @@ At the root:
   move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
   is — a scene's prefab
   instances spawned over the real asset
-  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name and one past what the rig has, a mesh part skinned by its bones each step and drawn where they bend it, moved with its entity, an ik target set in the world turning its bone, kept where it was put as the entity moves — posed again at once when moved after its step — and cleared, its groups drawn as silhouettes made from its file, each pose naming its slots' members and their bones; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name and one past what the rig has, a mesh part skinned by its bones each step and drawn where they bend it, moved with its entity, an ik target set in the world turning its bone, kept where it was put as the entity moves — posed again at once when moved after its step — and cleared, its groups drawn as silhouettes made from its file, each pose naming its slots' members, their bones and their looks and the groups' light as its clip keys them, its clip advanced, sped and moved by the game while it plays, its event reported once in the step after and each refusal by name; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
@@ -467,7 +469,7 @@ At the root:
   outline at its width in figure units at two zooms and in points, a later run covering a slot drawn
   before it and a slot drawn after covering the group and its outline, against
   `references/silhouettes.png` and its own probes, the shade away from its light, a tone and its fade
-  from a bone, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
+  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, a fringe too faint to be half its pixel leaving the inner edge and a shadow on the slot under it, a slot drawing no inner edge, a slot faded past covering any pixel drawing none either, a light in the figure's frame shading a mirrored figure on its mirrored side, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
   group crossing the output's edge shaded only where it is, and a mesh member drawn frame after frame
   on one renderer as the images grow for a taller pose and shrink back; and lines for one
   frame — as wide as asked and their color exact through either output, an edge inside a pixel

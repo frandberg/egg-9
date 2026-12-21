@@ -13,14 +13,13 @@ const SpritePass = @import("../SpritePass.zig");
 
 const Affine = SpritePass.Affine;
 
-/// How a figure's silhouette looks: its effects, and its members' own.
+/// How a figure's silhouette looks: its effects, and its members' own — what of it a pose may change
+/// handed with each pose instead (`Pose`, `Membership`).
 pub const Silhouette = struct {
     /// What its lengths are in: widths, offsets and distances alike.
     unit: Unit = .figure,
-    /// The direction toward the light in the world, unit length: what its shade and its members'
-    /// shadows fall away from. The world's, so a figure mirrored keeps its shade where the scene's
-    /// light is not.
-    toward_light: math.Vec2f = .{ .x = -std.math.sqrt1_2, .y = std.math.sqrt1_2 },
+    /// What its light is a direction in (`Pose.toward_light`).
+    light_space: LightSpace = .world,
     /// A line `width` out from the whole silhouette; none draws no outline.
     outline: ?Line = null,
     /// The silhouette darkened where it is not itself moved `offset` toward the light; none shades
@@ -36,6 +35,15 @@ pub const Silhouette = struct {
     /// inner edge, a shade's or a shadow's offset. What each pixel of the effect pass samples around it is
     /// a disc this wide, so a wider one would cost the square of it.
     pub const max_effect_pixels = 8;
+
+    /// What a silhouette's light is a direction in.
+    pub const LightSpace = enum {
+        /// The world's: a figure turned or mirrored keeps its shade where the scene's light is not.
+        world,
+        /// The figure's own frame, before its placement: turned and mirrored with the figure, so art
+        /// drawn lit from one side and flipped keeps its shade on the side its drawing has it.
+        figure,
+    };
 
     /// What a silhouette's lengths are in.
     pub const Unit = enum {
@@ -60,16 +68,22 @@ pub const Silhouette = struct {
 
     /// What one member adds to its silhouette's look.
     pub const Member = struct {
-        /// Its color multiplied by this.
-        tone: f32 = 1,
-        /// The tone faded in from its part's `Membership.tone_from`: none of it there, all of it this far
-        /// away and beyond. `null` tones the member whole.
+        /// Its tone (`Membership.tone`) faded in from its part's `Membership.tone_from`: none of it
+        /// there, all of it this far away and beyond. `null` tones the member whole.
         tone_distance: ?f32 = null,
-        /// Its inner edge faded by how far it is from its part's `Membership.edge_from`. `null` draws it
-        /// whole.
+        /// Its inner edge faded by how far it is from its part's `Membership.edge_from`, where its pose
+        /// says (`Membership.edge_fade`). `null` draws it whole.
         edge_fade: ?Fade = null,
-        /// Its silhouette moved `offset` away from the light, darkening the earlier members it falls on.
+        /// Its silhouette moved `offset` away from the light, darkening the earlier members it falls on,
+        /// where its pose says (`Membership.shadow`). `null` casts none.
         shadow: ?Shade = null,
+    };
+
+    /// What of a silhouette a pose sets, handed with each (`PartSet.pose`).
+    pub const Pose = struct {
+        /// The direction toward the light in its `light_space`, unit length: what its shade and its
+        /// members' shadows fall away from.
+        toward_light: math.Vec2f = .{ .x = -std.math.sqrt1_2, .y = std.math.sqrt1_2 },
     };
 
     /// None within `near`, all of it from `far` on, eased between.
@@ -78,12 +92,20 @@ pub const Silhouette = struct {
         far: f32,
     };
 
-    /// A posed part's place in its figure's silhouettes: which, which member it is, and where that member's
-    /// fades are measured from in the figure's frame, as its pose placed them. Each member is at most one
-    /// part of a pose.
+    /// A posed part's place in its figure's silhouettes: which, which member it is, where that member's
+    /// fades are measured from in the figure's frame, as its pose placed them, and its look in this pose.
+    /// Each member is at most one part of a pose.
     pub const Membership = struct {
         silhouette: u8,
         member: u8,
+        /// Its color multiplied by this, faded in by `Member.tone_distance` where it has one.
+        tone: f32 = 1,
+        /// Whether it draws the inner edge on the earlier members it lies over.
+        edge: bool = true,
+        /// Whether its inner edge fades by `Member.edge_fade`, where it has one; drawn whole otherwise.
+        edge_fade: bool = true,
+        /// Whether it casts `Member.shadow`, where it has one.
+        shadow: bool = true,
         /// Where `Member.tone_distance` is measured from.
         tone_from: math.Vec2f = .{ .x = 0, .y = 0 },
         /// Where `Member.edge_fade` is measured from.

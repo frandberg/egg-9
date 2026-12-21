@@ -54,7 +54,7 @@ struct Triangle
     uint texture_and_flags;
     spvUnsafeArray<float2, 3> texcoords;
     uint normal_index;
-    uint rank;
+    uint extra;
     float4 tint;
     float4 axes;
 };
@@ -74,7 +74,7 @@ struct Triangle_1
     uint texture_and_flags;
     float2 texcoords[3];
     uint normal_index;
-    uint rank;
+    uint extra;
     float4 tint;
     float4 axes;
 };
@@ -114,7 +114,7 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     _46.texcoords[1] = push_constants.triangles->triangles[_42].texcoords[1];
     _46.texcoords[2] = push_constants.triangles->triangles[_42].texcoords[2];
     _46.normal_index = push_constants.triangles->triangles[_42].normal_index;
-    _46.rank = push_constants.triangles->triangles[_42].rank;
+    _46.extra = push_constants.triangles->triangles[_42].extra;
     _46.tint = push_constants.triangles->triangles[_42].tint;
     _46.axes = push_constants.triangles->triangles[_42].axes;
     Triangle triangle = _46;
@@ -127,7 +127,7 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     out.out_field_range = 0.0;
     out.out_local = float2(0.0);
     out.out_ellipse_hole = 0.0;
-    out.out_extra = triangle.rank;
+    out.out_extra = triangle.extra;
     out.gl_Position = push_constants.view_projection * float4(triangle.corners[corner], triangle.depth, 1.0);
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;

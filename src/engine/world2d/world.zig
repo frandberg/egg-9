@@ -161,6 +161,7 @@ pub fn World(comptime GameComponents: type) type {
         /// Scratch for handing poses on, kept for its capacity.
         rig_draws: std.ArrayList(rig2d.RigSet.Draw) = .empty,
         rig_poses: std.ArrayList(Renderer2D.RigPartPose) = .empty,
+        rig_silhouette_poses: std.ArrayList(Renderer2D.RigSilhouettePose) = .empty,
         /// Its entities' sources, playing into the root of the `Audio` it was given; `null` for a world
         /// given none. A source is reached by its entity's `instance.source` — `play`, `stop`, its voice.
         sources: ?SourceSet,
@@ -319,6 +320,7 @@ pub fn World(comptime GameComponents: type) type {
             self.rig_event_list.deinit(self.allocator);
             self.rig_draws.deinit(self.allocator);
             self.rig_poses.deinit(self.allocator);
+            self.rig_silhouette_poses.deinit(self.allocator);
             self.animators.deinit();
             self.physics.deinit();
             self.assets.deinit();
@@ -443,7 +445,8 @@ pub fn World(comptime GameComponents: type) type {
         }
 
         /// The silhouettes `skeleton`'s groups are drawn as, their lengths in the rig's pixels made the
-        /// figure's world units, their light a direction. Freed by `freeSilhouettes`.
+        /// figure's world units; what a pose sets of them each pose hands (`handPose`). Freed by
+        /// `freeSilhouettes`.
         fn makeSilhouettes(allocator: std.mem.Allocator, skeleton: *const rig2d.Skeleton) std.mem.Allocator.Error![]Renderer2D.RigSilhouette {
             const Silhouette = Renderer2D.RigSilhouette;
             const groups = skeleton.rig.groups;
@@ -460,18 +463,19 @@ pub fn World(comptime GameComponents: type) type {
                 };
                 const members = try allocator.alloc(Silhouette.Member, group.slots.len);
                 for (group.slots, members) |slot, *member| member.* = .{
-                    .tone = slot.tone,
                     .tone_distance = if (slot.tone_gradient) |gradient| gradient.distance * scale else null,
                     .edge_fade = if (slot.edge_fade) |fade| .{ .near = fade.near * scale, .far = fade.far * scale } else null,
                     .shadow = if (slot.shadow) |shadow| .{ .offset = shadow.offset * scale, .darkness = shadow.darkness } else null,
                 };
-                const light = std.math.degreesToRadians(group.light);
                 silhouette.* = .{
                     .unit = switch (group.unit) {
                         .rig_pixels => .figure,
                         .points => .points,
                     },
-                    .toward_light = .{ .x = @cos(light), .y = @sin(light) },
+                    .light_space = switch (group.light_space) {
+                        .world => .world,
+                        .figure => .figure,
+                    },
                     .outline = if (group.outline) |outline| .{ .width = outline.width * scale, .color = .{ .r = outline.color[0], .g = outline.color[1], .b = outline.color[2], .a = outline.color[3] } } else null,
                     .shade = if (group.shade) |shade| .{ .offset = shade.offset * scale, .darkness = shade.darkness } else null,
                     .inner_edge = if (group.inner_edge) |edge| .{ .width = edge.width * scale, .color = .{ .r = edge.color[0], .g = edge.color[1], .b = edge.color[2], .a = edge.color[3] } } else null,
@@ -660,15 +664,27 @@ pub fn World(comptime GameComponents: type) type {
                         .matrix => |matrix| .{ .matrix = matrix },
                         .vertices => |vertices| .{ .vertices = vertices },
                     },
-                    // A grouped slot's fades measured from its bones where this pose put them.
+                    // A grouped slot's fades measured from its bones where this pose put them, and its look
+                    // as posed.
                     .silhouette = if (skeleton.slots[draw.slot].group) |group| .{
                         .silhouette = group.group,
                         .member = group.member,
+                        .tone = draw.look.tone,
+                        .edge = draw.look.edge,
+                        .edge_fade = draw.look.edge_fade,
+                        .shadow = draw.look.shadow,
                         .tone_from = if (group.tone_bone) |bone| self.rigs.boneOrigin(rig.played, bone) catch unreachable else .{ .x = 0, .y = 0 },
                         .edge_from = if (group.edge_bone) |bone| self.rigs.boneOrigin(rig.played, bone) catch unreachable else .{ .x = 0, .y = 0 },
                     } else null,
                 });
-                try self.renderer.poseRig(rig.drawn, self.rig_poses.items);
+                // Each group's light as posed, a direction in its space.
+                self.rig_silhouette_poses.clearRetainingCapacity();
+                try self.rig_silhouette_poses.ensureTotalCapacity(self.allocator, skeleton.rig.groups.len);
+                for (0..skeleton.rig.groups.len) |group| {
+                    const light = std.math.degreesToRadians(self.rigs.groupLight(rig.played, @intCast(group)) catch unreachable);
+                    self.rig_silhouette_poses.appendAssumeCapacity(.{ .toward_light = .{ .x = @cos(light), .y = @sin(light) } });
+                }
+                try self.renderer.poseRig(rig.drawn, self.rig_poses.items, self.rig_silhouette_poses.items);
             }
         }
 
@@ -709,6 +725,51 @@ pub fn World(comptime GameComponents: type) type {
             const rig = try self.findRig(id);
             const resolved = try self.rig_assets.findClip(&self.assets, rig.asset, clip);
             self.rigs.play(rig.played, resolved, options) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
+        /// What `setRigSpeed`, `setRigTime` and `advanceRig` refuse beside `RigError`: a rig playing no clip.
+        pub const RigPlaybackError = RigError || error{PlaybackMissing};
+
+        /// `id`'s rig's clip played at `speed` from now on — 1 its own pace, in place of a speed fitted to
+        /// a duration — with no restart and any fade kept, the clip fading in the one changed
+        /// (`rig2d.RigSet.setSpeed`). Not finite or below 0 is `error.PlaySpeedInvalid`.
+        pub fn setRigSpeed(self: *World2D, id: Id, speed: f32) (RigPlaybackError || error{PlaySpeedInvalid})!void {
+            const rig = try self.findRig(id);
+            self.rigs.setSpeed(rig.played, speed) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
+        /// Where `id`'s rig's clip is, in its seconds — the clip fading in, during a fade — or `null` with
+        /// none playing.
+        pub fn rigTime(self: *const World2D, id: Id) RigError!?f32 {
+            const rig = try self.findRig(id);
+            const playback = self.rigs.playback(rig.played) catch unreachable orelse return null;
+            return playback.time;
+        }
+
+        /// `id`'s rig's clip moved to `seconds` of it from the next step, with no restart and any fade kept,
+        /// passing no event (`rig2d.RigSet.setTime`): wrapped into a looped clip's length, a time outside 0
+        /// to its duration refused for a clip played once, as not finite is (`error.PlayStartOutOfRange`).
+        pub fn setRigTime(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || error{PlayStartOutOfRange})!void {
+            const rig = try self.findRig(id);
+            self.rigs.setTime(rig.played, seconds) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
+        /// `id`'s rig's clip moved on by `seconds` of its own time, not its speed's — a walk by the distance
+        /// moved over its stride — its events reported in the next step's `rig_events` as a step's are, its
+        /// fade kept to the steps' time (`rig2d.RigSet.advance`). Not finite or below 0 is
+        /// `error.PlayAdvanceInvalid`.
+        pub fn advanceRig(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
+            const rig = try self.findRig(id);
+            self.rigs.advance(rig.played, seconds) catch |err| switch (err) {
                 error.HandleStale, error.HandleInvalid => unreachable,
                 else => |e| return e,
             };

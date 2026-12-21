@@ -1,5 +1,5 @@
 {
-  "format": "egg9.rig", "version": 4,
+  "format": "egg9.rig", "version": 5,
   "pixels_per_unit": 8,
   "bones": [
     { "name": "root" },
@@ -15,7 +15,7 @@
       "points": [{ "name": "tip", "x": 4 }] }
   ],
   "groups": [
-    { "name": "figure", "light": 90, "outline": { "width": 2, "color": [1, 0, 0, 1] }, "inner_edge": { "width": 1 },
-      "slots": [{ "slot": "item", "tone": 0.5, "edge_fade": { "bone": "arm", "near": 1, "far": 4 } }, { "slot": "body" }] }
+    { "name": "figure", "light": 90, "light_space": "figure", "outline": { "width": 2, "color": [1, 0, 0, 1] }, "inner_edge": { "width": 1 }, "shade": { "offset": 1 },
+      "slots": [{ "slot": "item", "tone": 0.5, "edge_fade": { "bone": "arm", "near": 1, "far": 4 } }, { "slot": "body", "edge": false }] }
   ]
 }

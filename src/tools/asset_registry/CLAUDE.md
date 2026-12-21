@@ -47,9 +47,10 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   against its rig here**, since this is where the registry's uuids are and the build has none
   (`build/CLAUDE.md`): the rig its file names found by uuid (`findClipRig`), and
   `RigClip.checkAgainst` run on the two — a clip naming no registered asset, an asset of another
-  kind, a bone, slot, attachment or constraint its rig lacks, or a constraint keyed with a value of
-  the other kind fails the step, naming the clip, the rig and the name. Output pinned by tests, and
-  the rig's lookup.
+  kind, a bone, slot, attachment, constraint or group its rig lacks, a slot under a group not holding
+  it, a constraint keyed with a value of the other kind, or a group's effect keyed where it has none
+  fails the step, naming the clip, the rig and the name (`ClipMismatch`). Output pinned by tests, the
+  rig's lookup, and the sentence for every kind of mismatch.
 - **And each prefab's named entities** (`<prefab>_entities`, `renderEntityNames`), from
   `--prefab`/`--prefab-source` pairs, so renaming one breaks the build as retagging an entity of a
   scene does. **Typed apart from a scene's

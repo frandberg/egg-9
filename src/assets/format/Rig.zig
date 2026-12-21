@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig", "version": 4,
+//!   "format": "egg9.rig", "version": 5,
 //!   "pixels_per_unit": 100,
 //!   "bones": [
 //!     { "name": "root" },
@@ -15,6 +15,7 @@
 //!   ],
 //!   "slots": [
 //!     { "name": "body", "bone": "torso", "attachment": "body" },
+//!     { "name": "arm_l", "bone": "torso" },
 //!     { "name": "hand_r_item", "bone": "arm_r", "attachment": "sword" }
 //!   ],
 //!   "attachments": [
@@ -29,12 +30,13 @@
 //!     { "name": "elbow_helper", "transform": { "bone": "elbow_cap", "target": "arm_r", "rotate": 0.5 } }
 //!   ],
 //!   "groups": [
-//!     { "name": "figure", "light": 135,
+//!     { "name": "figure", "light": 135, "light_space": "figure",
 //!       "outline": { "width": 2, "color": [0, 0, 0, 1] },
 //!       "shade": { "offset": 2, "darkness": 0.3 },
 //!       "inner_edge": { "width": 1, "color": [0, 0, 0, 0.8] },
 //!       "slots": [
 //!         { "slot": "body" },
+//!         { "slot": "arm_l", "edge": false },
 //!         { "slot": "hand_r_item", "tone": 0.85, "tone_gradient": { "bone": "arm_r", "distance": 12 },
 //!           "edge_fade": { "bone": "arm_r", "near": 4, "far": 10 }, "shadow": { "offset": 3, "darkness": 0.25 } }
 //!       ] }
@@ -76,12 +78,14 @@
 //! shadow onto the group's earlier slots as it says — a figure's limbs and body under one outline, while
 //! a head or a weapon outside the group keeps the outline drawn into its art. The group keeps the
 //! slots' draw order: a slot outside it drawn between two of its slots is drawn between them. Its
-//! lengths are in the rig's pixels, or the screen's points (`unit`).
+//! lengths are in the rig's pixels, or the screen's points (`unit`); its light a direction in the world,
+//! or in the rig's own frame, turned and mirrored with the figure (`light_space`).
 //!
 //! **Versions.** A version-1 file is read as a version-2 file without meshes, either as a version-3
-//! file without constraints, and any as a version-4 file without groups: the version says which reader
-//! a file needs, so a reader of an older version refuses a file that may hold what it lacks by its
-//! version, not by a field it does not know.
+//! file without constraints, any before 4 as a version-4 file without groups, and any as a version-5
+//! file whose groups are lit in the world and edge every slot: the version says which reader a file
+//! needs, so a reader of an older version refuses a file that may hold what it lacks by its version, not
+//! by a field it does not know.
 //!
 //! Every name is UTF-8 and not empty; names are unique among bones, among slots, among attachments,
 //! among constraints, among groups, and among one attachment's points. The atlases are named inside the file, as a
@@ -97,7 +101,7 @@ const Rig = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig";
-pub const format_version = 4;
+pub const format_version = 5;
 /// The oldest version read, as a file of this version without what later ones added.
 pub const oldest_format_version = 1;
 
@@ -315,10 +319,11 @@ pub const Group = struct {
     name: []const u8,
     /// What its lengths are in: widths, offsets and distances alike.
     unit: Unit = .rig_pixels,
-    /// The direction toward the light, in degrees counterclockwise from the world's +x: what its shade
-    /// and its slots' shadows fall away from. The world's, not the rig's, so a figure turned or mirrored
-    /// keeps its light where the scene's is.
+    /// The direction toward the light, in degrees counterclockwise from +x in `light_space`: what its
+    /// shade and its slots' shadows fall away from.
     light: f32 = 135,
+    /// What `light` is a direction in.
+    light_space: LightSpace = .world,
     /// A line around the group's whole silhouette; none draws no outline.
     outline: ?Outline = null,
     /// The silhouette darkened where it is not the silhouette moved toward the light — its rim on the
@@ -330,6 +335,15 @@ pub const Group = struct {
     /// Its slots and what each adds: from one to `max_group_slots`, in any order — the rig's draw order
     /// decides theirs.
     slots: []const GroupSlot,
+};
+
+/// What a group's light is a direction in.
+pub const LightSpace = enum {
+    /// The world's: a figure turned or mirrored keeps its light where the scene's is.
+    world,
+    /// The rig's own frame, before its placement: a figure turned or mirrored turns its light with it,
+    /// so art drawn for one side and flipped is lit from the side it was drawn lit from.
+    figure,
 };
 
 /// What a group's lengths are in.
@@ -366,6 +380,8 @@ pub const InnerEdge = struct {
 /// A slot of a group, and what it adds to the group's look.
 pub const GroupSlot = struct {
     slot: []const u8,
+    /// Whether it draws the group's inner edge on the earlier slots it lies over; false draws none.
+    edge: bool = true,
     /// Its color multiplied by this: below 1 darker — a far limb — above it lighter.
     tone: f32 = 1,
     /// The tone faded in from a bone: none of it at the bone's origin, all of it `distance` away and
@@ -829,7 +845,7 @@ test "a rig that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigFileUnrecognized, .json = "{\"format\": \"egg9.tilemap\", \"version\": 1}" },
-        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 5, \"bones\": []}" },
+        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 6, \"bones\": []}" },
         .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 0, \"bones\": []}" },
         .{ .error_name = error.RigBonesEmpty, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": []}" },
         .{ .error_name = error.RigPixelsPerUnitInvalid, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"pixels_per_unit\": 0, \"bones\": [{\"name\": \"a\"}]}" },
@@ -856,16 +872,20 @@ test "a rig that is not whole is refused by name" {
     try std.testing.expectError(error.RigNameNotUtf8, (Rig{ .bones = &bad_name }).validate());
 }
 
-test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, and any before 4 without groups" {
+test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, any before 4 without groups and any before 5 lit in the world" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const head = "\"bones\": [{\"name\": \"a\"}], \"attachments\": [{\"name\": \"x\", \"atlas\": \"" ++ test_atlas ++ "\", \"sprite\": \"x\"}]}";
-    for ([_][]const u8{ "1", "2", "3", "4" }) |version| {
+    for ([_][]const u8{ "1", "2", "3", "4", "5" }) |version| {
         const rig = try parse(arena.allocator(), try std.mem.concat(arena.allocator(), u8, &.{ "{\"format\": \"egg9.rig\", \"version\": ", version, ", ", head }));
         try std.testing.expectEqual(@as(?Mesh, null), rig.attachments[0].mesh);
         try std.testing.expectEqual(@as(usize, 0), rig.constraints.len);
         try std.testing.expectEqual(@as(usize, 0), rig.groups.len);
     }
+    const v4 = try parse(arena.allocator(), "{\"format\": \"egg9.rig\", \"version\": 4, \"bones\": [{\"name\": \"a\"}], \"slots\": [{\"name\": \"s\", \"bone\": \"a\"}], " ++
+        "\"groups\": [{\"name\": \"g\", \"slots\": [{\"slot\": \"s\"}]}]}");
+    try std.testing.expectEqual(LightSpace.world, v4.groups[0].light_space);
+    try std.testing.expect(v4.groups[0].slots[0].edge);
 }
 
 /// The bones the constraint tests name: a chain `upper` → `lower` under `root`, a `helper` and a
@@ -1067,24 +1087,25 @@ test "a mesh that is not whole is refused by name" {
 }
 
 /// Three slots on two bones, for the group tests: `back` and `front` on `arm`, `head` on `root`.
-const group_test_head = "{\"format\": \"egg9.rig\", \"version\": 4, \"bones\": [{\"name\": \"root\"}, {\"name\": \"arm\", \"parent\": \"root\", \"length\": 10}], " ++
+const group_test_head = "{\"format\": \"egg9.rig\", \"version\": 5, \"bones\": [{\"name\": \"root\"}, {\"name\": \"arm\", \"parent\": \"root\", \"length\": 10}], " ++
     "\"slots\": [{\"name\": \"back\", \"bone\": \"arm\"}, {\"name\": \"front\", \"bone\": \"arm\"}, {\"name\": \"head\", \"bone\": \"root\"}], \"groups\": ";
 
 test "a rig's groups are read with their defaults, each slot's settings beside it, and found by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try parse(arena.allocator(), group_test_head ++
-        \\[{"name": "body", "unit": "points", "light": 90,
+        \\[{"name": "body", "unit": "points", "light": 90, "light_space": "figure",
         \\  "outline": {"width": 2, "color": [1, 0, 0, 1]}, "shade": {"offset": 1.5}, "inner_edge": {"width": 1},
         \\  "slots": [{"slot": "front", "tone": 0.8, "tone_gradient": {"bone": "arm", "distance": 6},
         \\             "edge_fade": {"bone": "arm", "near": 2, "far": 5}, "shadow": {"offset": 3, "darkness": 0.5}},
-        \\            {"slot": "back"}]},
+        \\            {"slot": "back", "edge": false}]},
         \\ {"name": "plain", "slots": [{"slot": "head"}]}]}
     );
     try std.testing.expectEqual(@as(usize, 2), rig.groups.len);
     const body = rig.groups[0];
     try std.testing.expectEqual(Unit.points, body.unit);
     try std.testing.expectEqual(@as(f32, 90), body.light);
+    try std.testing.expectEqual(LightSpace.figure, body.light_space);
     try std.testing.expectEqual([4]f32{ 1, 0, 0, 1 }, body.outline.?.color);
     try std.testing.expectEqual(@as(f32, 0.3), body.shade.?.darkness);
     try std.testing.expectEqual([4]f32{ 0, 0, 0, 1 }, body.inner_edge.?.color);
@@ -1094,14 +1115,17 @@ test "a rig's groups are read with their defaults, each slot's settings beside i
     try std.testing.expectEqual(@as(f32, 6), front.tone_gradient.?.distance);
     try std.testing.expectEqual(@as(f32, 5), front.edge_fade.?.far);
     try std.testing.expectEqual(@as(f32, 0.5), front.shadow.?.darkness);
+    try std.testing.expect(front.edge);
     const back = body.slots[1];
     try std.testing.expectEqual(@as(f32, 1), back.tone);
     try std.testing.expectEqual(@as(?Gradient, null), back.tone_gradient);
     try std.testing.expectEqual(@as(?Shadow, null), back.shadow);
+    try std.testing.expect(!back.edge);
     // A group with nothing but slots: the rig's pixels, the light up and to the left, no effect.
     const plain = rig.groups[1];
     try std.testing.expectEqual(Unit.rig_pixels, plain.unit);
     try std.testing.expectEqual(@as(f32, 135), plain.light);
+    try std.testing.expectEqual(LightSpace.world, plain.light_space);
     try std.testing.expectEqual(@as(?Outline, null), plain.outline);
     try std.testing.expectEqual(@as(?Shade, null), plain.shade);
     try std.testing.expectEqual(@as(?InnerEdge, null), plain.inner_edge);
@@ -1135,6 +1159,7 @@ test "a group that is not whole is refused by name" {
         .{ .error_name = error.RigGroupDarknessInvalid, .groups = "[{\"name\": \"g\", \"slots\": [{\"slot\": \"back\", \"shadow\": {\"offset\": 1, \"darkness\": -0.1}}]}]" },
         .{ .error_name = error.RigGroupToneInvalid, .groups = "[{\"name\": \"g\", \"slots\": [{\"slot\": \"back\", \"tone\": -0.5}]}]" },
         .{ .error_name = error.InvalidEnumTag, .groups = "[{\"name\": \"g\", \"unit\": \"meters\", \"slots\": [{\"slot\": \"back\"}]}]" },
+        .{ .error_name = error.InvalidEnumTag, .groups = "[{\"name\": \"g\", \"light_space\": \"screen\", \"slots\": [{\"slot\": \"back\"}]}]" },
         .{ .error_name = error.UnknownField, .groups = "[{\"name\": \"g\", \"slots\": [{\"slot\": \"back\", \"glow\": 1}]}]" },
     };
     for (cases) |case| {

@@ -127,15 +127,17 @@ const Entry = struct {
     placed: std.ArrayList(Drawn) = .empty,
     /// Per posed part, its silhouette and where its drawn shapes start in `placed`.
     posed_info: std.ArrayList(PosedInfo) = .empty,
-    /// What it draws as silhouettes, each's members in `members`. Owned.
+    /// What it draws as silhouettes, each's members in `members`, and what the pose sets of each. Owned.
     silhouettes: []Silhouette = &.{},
     members: []Silhouette.Member = &.{},
+    silhouette_poses: []Silhouette.Pose = &.{},
     /// Whether a silhouette the images had no room for, drawn as its parts, has been logged.
     fallback_logged: bool = false,
 
     fn deinit(entry: *Entry, allocator: std.mem.Allocator) void {
         allocator.free(entry.silhouettes);
         allocator.free(entry.members);
+        allocator.free(entry.silhouette_poses);
         entry.posed_info.deinit(allocator);
         for (entry.parts.items) |part| switch (part) {
             .region => {},
@@ -159,6 +161,8 @@ const SilhouetteState = union(enum) {
     drawn: struct {
         rect: math.Recti,
         origin: [2]u32,
+        /// Its first member's record among the frame's (`SilhouettePass.Placement`).
+        first_member: u32,
         /// The world into the images' pixels, the depth taken to 0.
         to_images: SpritePass.Affine,
         /// The output's pixels into the world.
@@ -220,6 +224,8 @@ pub fn add(self: *PartSet, assets: *AssetSet, group: Renderer2D.Group, parts: []
     }
     entry.members = try self.allocator.alloc(Silhouette.Member, member_count);
     entry.silhouettes = try self.allocator.alloc(Silhouette, silhouettes.len);
+    entry.silhouette_poses = try self.allocator.alloc(Silhouette.Pose, silhouettes.len);
+    @memset(entry.silhouette_poses, .{});
     var at: usize = 0;
     for (silhouettes, entry.silhouettes) |each, *copy| {
         @memcpy(entry.members[at..][0..each.members.len], each.members);
@@ -279,11 +285,14 @@ fn resolvePart(self: *PartSet, assets: *AssetSet, part: Part) AddError!Resolved 
     } };
 }
 
-/// The rig drawing `poses`, in their order, from the next `render`. A pose naming no part of the rig, a
-/// matrix for a mesh part, vertices for a region part or another count of them than its mesh has, and a
-/// silhouette's member named by more than one pose, are faults of the caller's. Nothing for a removed rig.
-pub fn pose(self: *PartSet, handle: Handle, poses: []const PartPose) std.mem.Allocator.Error!void {
+/// The rig drawing `poses`, in their order, from the next `render`, each of its silhouettes as
+/// `silhouettes` says, one each. A pose naming no part of the rig, a matrix for a mesh part, vertices for
+/// a region part or another count of them than its mesh has, a silhouette's member named by more than
+/// one pose, and another count of silhouette poses than the rig's silhouettes, are faults of the
+/// caller's. Nothing for a removed rig.
+pub fn pose(self: *PartSet, handle: Handle, poses: []const PartPose, silhouettes: []const Silhouette.Pose) std.mem.Allocator.Error!void {
     const entry = self.entries.get(handle) orelse return;
+    std.debug.assert(silhouettes.len == entry.silhouettes.len);
     var vertex_count: usize = 0;
     var drawn_count: usize = 0;
     for (poses) |part_pose| switch (entry.parts.items[part_pose.part]) {
@@ -311,6 +320,7 @@ pub fn pose(self: *PartSet, handle: Handle, poses: []const PartPose) std.mem.All
         }
         entry.posed_info.appendAssumeCapacity(.{ .membership = part_pose.silhouette, .first_placed = 0 });
     }
+    @memcpy(entry.silhouette_poses, silhouettes);
     for (poses) |part_pose| switch (entry.parts.items[part_pose.part]) {
         .region => |region| {
             var placed = region.placeBy(.fromMat4(part_pose.shape.matrix));
@@ -471,18 +481,19 @@ fn drawWithSilhouettes(self: *PartSet, rig: *Entry, world: *SpritePass, pass: *S
                 }
                 const clip: math.Recti = .{ .origin = .{ .x = @intCast(drawn.origin[0]), .y = @intCast(drawn.origin[1]) }, .size = drawn.rect.size };
                 const rank = self.ranks.items[index];
+                const member = drawn.first_member + rank - 1;
                 for (shapes) |shape| switch (shape) {
                     .quad => |quad| {
                         var flat = quad.placeBy(drawn.to_images);
                         flat.clip = clip;
-                        try pass.flat.drawRanked(flat, rank);
+                        try pass.flat.drawRanked(flat, rank, member);
                     },
                     .triangle => |triangle| {
                         var flat = triangle;
                         for (&flat.corners) |*corner| corner.* = drawn.to_images.apply(corner.*);
                         flat.depth = 0;
                         flat.clip = clip;
-                        try pass.flat.drawRankedTriangle(flat, rank);
+                        try pass.flat.drawRankedTriangle(flat, rank, member);
                     },
                 };
             },
@@ -519,7 +530,11 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
     if (!(low.x <= high.x and low.y <= high.y)) return .hidden;
 
     const figure_to_pixels = screen_map.compose(placement);
-    var look: SilhouettePass.RegionLook = .{ .toward_light = silhouette.turnDirection(settings.toward_light, screen_map) };
+    const light_to_pixels = switch (settings.light_space) {
+        .world => screen_map,
+        .figure => figure_to_pixels,
+    };
+    var look: SilhouettePass.RegionLook = .{ .toward_light = silhouette.turnDirection(rig.silhouette_poses[index].toward_light, light_to_pixels) };
     if (settings.outline) |line| {
         look.outline_width = silhouette.measureEffectPixels(line.width, settings.unit, figure_to_pixels, view.content_scale);
         look.outline_color = line.color;
@@ -561,23 +576,25 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
         const membership = info.membership orelse continue;
         if (membership.silhouette != index) continue;
         const member = settings.members[membership.member];
-        var member_look: SilhouettePass.MemberLook = .{ .tone = member.tone };
+        var member_look: SilhouettePass.MemberLook = .{ .tone = membership.tone, .edge = membership.edge };
         if (member.tone_distance) |distance| member_look.tone_gradient = .{
             .from = figure_to_pixels.apply(membership.tone_from),
             .distance = silhouette.measurePixels(distance, settings.unit, figure_to_pixels, view.content_scale),
         };
-        if (member.edge_fade) |fade| member_look.edge_fade = .{
-            .from = figure_to_pixels.apply(membership.edge_from),
-            .near = silhouette.measurePixels(fade.near, settings.unit, figure_to_pixels, view.content_scale),
-            .far = silhouette.measurePixels(fade.far, settings.unit, figure_to_pixels, view.content_scale),
+        if (member.edge_fade) |fade| if (membership.edge_fade) {
+            member_look.edge_fade = .{
+                .from = figure_to_pixels.apply(membership.edge_from),
+                .near = silhouette.measurePixels(fade.near, settings.unit, figure_to_pixels, view.content_scale),
+                .far = silhouette.measurePixels(fade.far, settings.unit, figure_to_pixels, view.content_scale),
+            };
         };
-        if (member.shadow) |shadow| {
+        if (member.shadow) |shadow| if (membership.shadow) {
             member_look.shadow_offset = silhouette.measureEffectPixels(shadow.offset, settings.unit, figure_to_pixels, view.content_scale);
             member_look.shadow_darkness = shadow.darkness;
-        }
+        };
         try self.member_looks.append(self.allocator, member_look);
     }
-    const origin = try pass.addRegion(rect, look, self.member_looks.items) orelse {
+    const region = try pass.addRegion(rect, look, self.member_looks.items) orelse {
         if (!rig.fallback_logged) {
             rig.fallback_logged = true;
             log.warn("a rig's silhouette of {}x{} pixels finds no room in the silhouette images; its parts are drawn without it", .{ rect.size.width, rect.size.height });
@@ -585,8 +602,9 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
         return .plain;
     };
     var to_images = screen_map;
+    const origin = region.origin;
     to_images.origin = .{ screen_map.origin[0] + @as(f32, @floatFromInt(origin[0])) - left, screen_map.origin[1] + @as(f32, @floatFromInt(origin[1])) - top, -placement.depth() };
-    return .{ .drawn = .{ .rect = rect, .origin = origin, .to_images = to_images, .to_world = to_world } };
+    return .{ .drawn = .{ .rect = rect, .origin = origin, .first_member = region.first_member, .to_images = to_images, .to_world = to_world } };
 }
 
 /// A silhouette's composite quad: its region of the images over its rectangle of the output, taken back
@@ -625,7 +643,7 @@ test "a posed rig draws its parts in the pose's order, placed as a whole, its ti
     const handle = try set.entries.create(entry);
 
     const moved = (math.Transform2D{ .position = .{ .x = 3, .y = 0, .z = 0 } }).mat4();
-    try set.pose(handle, &.{ .{ .part = 1, .shape = .{ .matrix = moved }, .tint = .{ .r = 1, .g = 0, .b = 0, .a = 1 } }, .{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) } } });
+    try set.pose(handle, &.{ .{ .part = 1, .shape = .{ .matrix = moved }, .tint = .{ .r = 1, .g = 0, .b = 0, .a = 1 } }, .{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) } } }, &.{});
     const placed = set.entries.get(handle).?.placed.items;
     try std.testing.expectEqual(@as(usize, 2), placed.len);
     // The first drawn is part 1, moved 3 in the rig's frame and 10 more by the placement.
@@ -715,7 +733,7 @@ test "a mesh part samples its sprite's rect in the page, and draws its triangles
         .{ .part = 1, .tint = red, .shape = .{ .vertices = &vertices } },
         // The rectangle, 32 by 16 pixels, at 16 pixels a unit: 2 by 1 about the rig's origin.
         .{ .part = 0, .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1.0 / 16.0, .y = 1.0 / 16.0 } }).mat4() } },
-    });
+    }, &.{});
 
     var pass = testPass();
     defer pass.draws.deinit(std.testing.allocator);
@@ -769,12 +787,48 @@ test "a mesh part's vertices are copied, and a part added to the rig draws as a 
     uvs = @splat(.{ 0, 0 });
     triangles = @splat(.{ 0, 0, 0 });
     var vertices = [_]math.Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 0, .y = -1 }, .{ .x = 2, .y = -1 }, .{ .x = 2, .y = 0 } };
-    try set.pose(handle, &.{.{ .part = part, .shape = .{ .vertices = &vertices } }});
+    try set.pose(handle, &.{.{ .part = part, .shape = .{ .vertices = &vertices } }}, &.{});
     vertices = @splat(.{ .x = 0, .y = 0 });
     const drawn = set.entries.get(handle).?.placed.items;
     try std.testing.expectEqual(@as(usize, 2), drawn.len);
     try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = -1 }, drawn[0].triangle.corners[2]);
     try std.testing.expectEqual(math.Vec2f{ .x = 0.75, .y = 0.75 }, drawn[0].triangle.texcoords[2]);
+}
+
+test "a mesh member's triangles are drawn into its silhouette's region by its rank and its slot's record" {
+    OneAtlas.atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .linear };
+    var context: u8 = 0;
+    var assets: AssetSet = .init(std.testing.allocator, .{ .ctx = &context, .vtab = &OneAtlas.vtab });
+    defer assets.deinit();
+    var set = init(std.testing.allocator);
+    defer set.deinit();
+    const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
+    const handle = try set.add(&assets, group, &.{
+        .{ .atlas = test_atlas, .sprite = "skin" },
+        .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &skin_uvs, .triangles = &skin_triangles } },
+    }, &.{.{ .members = &.{ .{}, .{} } }}, math.Matrix.identity(4, f32));
+    // The region first, member 0; the mesh after it, member 1.
+    const vertices = [_]math.Vec2f{ .{ .x = -1, .y = 0.5 }, .{ .x = -1, .y = -0.5 }, .{ .x = 1, .y = -0.5 }, .{ .x = 1, .y = 0.5 } };
+    try set.pose(handle, &.{
+        .{ .part = 0, .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1.0 / 16.0, .y = 1.0 / 16.0 } }).mat4() }, .silhouette = .{ .silhouette = 0, .member = 0 } },
+        .{ .part = 1, .shape = .{ .vertices = &vertices }, .silhouette = .{ .silhouette = 0, .member = 1 } },
+    }, &.{.{}});
+
+    var world = testPass();
+    defer world.draws.deinit(std.testing.allocator);
+    var pass = testSilhouettePass();
+    defer testSilhouettePassDeinit(&pass);
+    try set.draw(group, &world, &pass, test_view);
+    // Drawn flat: the region's quad, rank 1 and the region's first record; the mesh's two triangles,
+    // rank 2 and its second.
+    const flat = pass.flat.draws.items(.shape);
+    try std.testing.expectEqual(@as(usize, 3), flat.len);
+    try std.testing.expectEqual(@as(u8, 1), flat[0].quad.rank);
+    try std.testing.expectEqual(@as(u32, 0), flat[0].quad.member);
+    for (flat[1..]) |shape| {
+        try std.testing.expectEqual(@as(u8, 2), shape.triangle.rank);
+        try std.testing.expectEqual(@as(u32, 1), shape.triangle.member);
+    }
 }
 
 test "a mesh part of a trimmed or a rotated sprite is refused by name, and the rig is not added" {
@@ -840,7 +894,7 @@ test "a silhouette's members are drawn into its region by rank, and composited w
     var set = init(std.testing.allocator);
     defer set.deinit();
     const unit: SpritePass.Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .texture = null, .source = null, .source_rotated = false, .tint = .white });
-    const outlined: Silhouette = .{ .outline = .{ .width = 2 }, .members = &.{ .{}, .{ .tone = 0.5 } } };
+    const outlined: Silhouette = .{ .outline = .{ .width = 2 }, .members = &.{ .{}, .{} } };
     const handle = try set.add(undefined, .{ .index = 0, .generation = 0 }, &.{}, &.{outlined}, (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 2 } }).mat4());
     try set.entries.get(handle).?.parts.appendSlice(std.testing.allocator, &.{ .{ .region = unit }, .{ .region = unit }, .{ .region = unit } });
 
@@ -853,8 +907,8 @@ test "a silhouette's members are drawn into its region by rank, and composited w
     try set.pose(handle, &.{
         .{ .part = 0, .shape = .{ .matrix = square(-4) }, .silhouette = .{ .silhouette = 0, .member = 0 } },
         .{ .part = 1, .shape = .{ .matrix = square(0) } },
-        .{ .part = 2, .shape = .{ .matrix = square(4) }, .silhouette = .{ .silhouette = 0, .member = 1 } },
-    });
+        .{ .part = 2, .shape = .{ .matrix = square(4) }, .silhouette = .{ .silhouette = 0, .member = 1, .tone = 0.5 } },
+    }, &.{.{}});
 
     var world = testPass();
     defer world.draws.deinit(std.testing.allocator);
@@ -892,6 +946,9 @@ test "a silhouette's members are drawn into its region by rank, and composited w
     try std.testing.expectEqual(@as(usize, 2), flat.len);
     try std.testing.expectEqual(@as(u8, 1), flat[0].quad.rank);
     try std.testing.expectEqual(@as(u8, 2), flat[1].quad.rank);
+    // Each toned by its slot's record: the region's first, ranks 1 and 2 its records 0 and 1.
+    try std.testing.expectEqual(@as(u32, 0), flat[0].quad.member);
+    try std.testing.expectEqual(@as(u32, 1), flat[1].quad.member);
     for ([_]f32{ 5, 5, 0 }, flat[0].quad.affine.origin) |expected, at| try std.testing.expectApproxEqAbs(expected, at, 1e-4);
     for ([_]f32{ 4, 0, 0, -4 }, flat[0].quad.affine.axes) |expected, axis| try std.testing.expectApproxEqAbs(expected, axis, 1e-4);
     try std.testing.expectEqual(math.Recti{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 18, .height = 10 } }, pass.flat.draws.items(.clip)[0].?);
@@ -908,6 +965,42 @@ test "a silhouette's members are drawn into its region by rank, and composited w
     try std.testing.expectEqual(@as(?SpritePass.RankWindow, .{ .first = 1, .last = 1 }), world.draws.items(.shape)[0].quad.silhouette);
 }
 
+test "a silhouette's light and its members' looks are its pose's: an edge, its fade and a shadow each switched off by it" {
+    var set = init(std.testing.allocator);
+    defer set.deinit();
+    const unit: SpritePass.Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .texture = null, .source = null, .source_rotated = false, .tint = .white });
+    const faded: Silhouette = .{ .members = &.{.{ .edge_fade = .{ .near = 1, .far = 2 }, .shadow = .{ .offset = 1, .darkness = 0.5 } }} };
+    const handle = try set.add(undefined, .{ .index = 0, .generation = 0 }, &.{}, &.{faded}, math.Matrix.identity(4, f32));
+    try set.entries.get(handle).?.parts.append(std.testing.allocator, .{ .region = unit });
+    var world = testPass();
+    defer world.draws.deinit(std.testing.allocator);
+    var pass = testSilhouettePass();
+    defer testSilhouettePassDeinit(&pass);
+
+    // Lit from +x, toned a quarter, and every switch off: no edge, its fade or shadow in the record.
+    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) }, .silhouette = .{ .silhouette = 0, .member = 0, .tone = 0.25, .edge = false, .edge_fade = false, .shadow = false } }}, &.{.{ .toward_light = .{ .x = 1, .y = 0 } }});
+    try set.draw(.{ .index = 0, .generation = 0 }, &world, &pass, test_view);
+    try std.testing.expectEqual([2]f32{ 1, 0 }, pass.regions.items[0].toward_light);
+    const off = pass.members.items[0];
+    try std.testing.expectEqual(@as(f32, 0.25), off.tone);
+    try std.testing.expectEqual(@as(u32, 0), off.flags);
+    try std.testing.expectEqual(@as(f32, 0), off.edge_far);
+    try std.testing.expectEqual(@as(f32, 0), off.shadow_darkness);
+
+    // Posed at the defaults, the member's own: its fade, a pixel a unit, and its shadow.
+    world.draws.clearRetainingCapacity();
+    pass.flat.draws.clearRetainingCapacity();
+    pass.regions.clearRetainingCapacity();
+    pass.members.clearRetainingCapacity();
+    pass.packer = .{ .width = 256, .max_height = 256 };
+    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) }, .silhouette = .{ .silhouette = 0, .member = 0 } }}, &.{.{}});
+    try set.draw(.{ .index = 0, .generation = 0 }, &world, &pass, test_view);
+    const on = pass.members.items[0];
+    try std.testing.expect(on.flags != 0);
+    try std.testing.expectEqual(@as(f32, 2), on.edge_far);
+    try std.testing.expectEqual(@as(f32, 0.5), on.shadow_darkness);
+}
+
 test "a silhouette wholly off the output draws nothing, and one the images have no room for draws its parts" {
     var set = init(std.testing.allocator);
     defer set.deinit();
@@ -920,13 +1013,13 @@ test "a silhouette wholly off the output draws nothing, and one the images have 
     defer testSilhouettePassDeinit(&pass);
 
     // A hundred units right of a 64-unit view.
-    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 } }).mat4() }, .silhouette = .{ .silhouette = 0, .member = 0 } }});
+    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = 100, .y = 0, .z = 0 } }).mat4() }, .silhouette = .{ .silhouette = 0, .member = 0 } }}, &.{.{}});
     try set.draw(.{ .index = 0, .generation = 0 }, &world, &pass, test_view);
     try std.testing.expectEqual(@as(usize, 0), world.draws.len);
     try std.testing.expectEqual(@as(usize, 0), pass.regions.items.len);
 
     // On the output, with images too small for it: the part as itself, its fallback logged once.
-    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) }, .silhouette = .{ .silhouette = 0, .member = 0 } }});
+    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) }, .silhouette = .{ .silhouette = 0, .member = 0 } }}, &.{.{}});
     pass.packer = .{ .width = 1, .max_height = 1 };
     const level = std.testing.log_level;
     std.testing.log_level = .err;

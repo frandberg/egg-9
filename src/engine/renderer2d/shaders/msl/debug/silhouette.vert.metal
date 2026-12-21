@@ -69,6 +69,7 @@ struct PushConstants
     device Members* members;
     uint flat_index;
     uint ranks_index;
+    uint shown_index;
     uint sampler_index;
 };
 
@@ -110,8 +111,8 @@ struct Members
     Member members[1];
 };
 
-constant spvUnsafeArray<uint, 6> _29 = spvUnsafeArray<uint, 6>({ 0u, 1u, 2u, 2u, 3u, 0u });
-constant spvUnsafeArray<float2, 4> _80 = spvUnsafeArray<float2, 4>({ float2(-0.5), float2(0.5, -0.5), float2(0.5), float2(-0.5, 0.5) });
+constant spvUnsafeArray<uint, 6> _30 = spvUnsafeArray<uint, 6>({ 0u, 1u, 2u, 2u, 3u, 0u });
+constant spvUnsafeArray<float2, 4> _81 = spvUnsafeArray<float2, 4>({ float2(-0.5), float2(0.5, -0.5), float2(0.5), float2(-0.5, 0.5) });
 
 struct main0_out
 {
@@ -128,26 +129,26 @@ uint findQuadOfVertex(thread uint& gl_VertexIndex)
 static inline __attribute__((always_inline))
 uint findCornerOfVertex(thread uint& gl_VertexIndex)
 {
-    return _29[uint(int(gl_VertexIndex)) % 6u];
+    return _30[uint(int(gl_VertexIndex)) % 6u];
 }
 
 vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uint gl_VertexIndex [[vertex_id]])
 {
     main0_out out = {};
     uint index = findQuadOfVertex(gl_VertexIndex);
-    Region _69;
-    _69.rect = push_constants.regions->regions[index].rect;
-    _69.outline_color = push_constants.regions->regions[index].outline_color;
-    _69.edge_color = push_constants.regions->regions[index].edge_color;
-    _69.toward_light = push_constants.regions->regions[index].toward_light;
-    _69.outline_width = push_constants.regions->regions[index].outline_width;
-    _69.edge_width = push_constants.regions->regions[index].edge_width;
-    _69.shade_offset = push_constants.regions->regions[index].shade_offset;
-    _69.shade_darkness = push_constants.regions->regions[index].shade_darkness;
-    _69.first_member = push_constants.regions->regions[index].first_member;
-    _69.member_count = push_constants.regions->regions[index].member_count;
-    Region region = _69;
-    float2 corner = _80[findCornerOfVertex(gl_VertexIndex)] + float2(0.5);
+    Region _70;
+    _70.rect = push_constants.regions->regions[index].rect;
+    _70.outline_color = push_constants.regions->regions[index].outline_color;
+    _70.edge_color = push_constants.regions->regions[index].edge_color;
+    _70.toward_light = push_constants.regions->regions[index].toward_light;
+    _70.outline_width = push_constants.regions->regions[index].outline_width;
+    _70.edge_width = push_constants.regions->regions[index].edge_width;
+    _70.shade_offset = push_constants.regions->regions[index].shade_offset;
+    _70.shade_darkness = push_constants.regions->regions[index].shade_darkness;
+    _70.first_member = push_constants.regions->regions[index].first_member;
+    _70.member_count = push_constants.regions->regions[index].member_count;
+    Region region = _70;
+    float2 corner = _81[findCornerOfVertex(gl_VertexIndex)] + float2(0.5);
     float2 pixel = float2(region.rect.xy) + (corner * float2(region.rect.zw));
     out.out_region = index;
     out.gl_Position = float4(((pixel / push_constants.size) * 2.0) - float2(1.0), 0.0, 1.0);

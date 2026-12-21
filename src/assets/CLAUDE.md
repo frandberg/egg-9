@@ -350,23 +350,41 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
       order in the group says nothing; the draw order says which slot is earlier.
     - **Every length of a group is in its `unit`** — the rig's pixels, scaled with the figure and the
       zoom as its art is, or the screen's points — widths, offsets and a bone's distances alike, so one
-      group never mixes the two. The light is a direction in the world (`light`, degrees), not the
-      rig's: a figure mirrored to face left keeps its shade on the scene's dark side.
+      group never mixes the two. The light is a direction (`light`, degrees) **in the world or in the
+      rig's frame** (`light_space`, version 5): the world's by default, so a figure mirrored to face left
+      keeps its shade on the scene's dark side; the rig's for art drawn lit from one side and flipped —
+      heads drawn for one facing — which the world's light would shade from the side its drawing is lit
+      from. A choice of the group's, not a rule, since which is right is how the art was drawn.
+    - **A slot may draw no inner edge** (`edge: false`, version 5): the edge a later slot draws on the
+      earlier ones it lies over is the later slot's, as its fade is, so a limb whose own line art
+      already edges it says so. Not a fade pushed out of reach, which says the same thing by accident.
+    - **A clip keys a group's look** (`RigClip.GroupTracks`, clip version 4): its light, eased the short
+      way round, and per slot its tone, eased, and whether it draws its inner edge, fades it and casts
+      its shadow, which step — what a rig drawn in views needs to light and edge each view. Each key's
+      value is in place of the rig's, as a constraint key's is, since a look is not a pose to move from.
+      Keyed by name under the group, as the rig's file lists them, so a track reads as the group does.
+      **A key of an effect the group has none of is refused** (`checkAgainst`,
+      `Mismatch.What.group_effect_missing`) — an edge where its group draws no inner edge, a fade or a
+      shadow where the slot has none, a light where nothing falls away from it, no shade and no slot's
+      shadow — rather than read and meaning nothing, as a constraint keyed with the other kind's values
+      is.
     - **No ids are generated for groups**: nothing a game calls names one yet. A game setting a group's
       look per instance — a team's outline — is the first call that would, and the id comes with it.
     - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`) **and
       `max_groups` groups a rig** (`RigGroupCountUnsupported`): a renderer tells slots apart in a byte
       a pixel, and groups in a byte a part. Each refusal of a group is a `RigGroup…` error by name.
-  - **Versions grow by what they add**: a rig at version 4 and a clip at version 3 are read from
+  - **Versions grow by what they add**: a rig at version 5 and a clip at version 4 are read from
     version 1 (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without
-    meshes or deforms, either a version-3 one without constraints or constraint tracks, and a rig of
-    any earlier version a version-4 one without groups. The version is
+    meshes or deforms, either a version-3 one without constraints or constraint tracks, a rig of any
+    earlier version a version-4 one without groups, and any a version-5 one whose groups are lit in the
+    world and edge every slot, and a clip of any earlier version a version-4 one without group tracks. The version is
     bumped so that a reader of an older version refuses a file that may hold them by its version, not
     by an unknown field; an older file that holds them anyway is read, since nothing it means changes.
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,
-    attachment and constraint it names is its rig's, each draw order names each slot once, each
-    deform names a mesh of as many vertices as its offsets, and each constraint key names its kind's
-    values), which the format
+    attachment, constraint and group it names is its rig's, each slot keyed under a group is that
+    group's, each draw order names each slot once, each deform names a mesh of as many vertices as its
+    offsets, each constraint key names its kind's values, and each group key an effect its group
+    draws), which the format
     alone cannot: it needs the rig the uuid names, and the build never handles a uuid, so it is
     `asset_registry names`' (`src/tools/asset_registry/CLAUDE.md`), which already reads both files to
     name their parts. A clip naming no registered rig, or an asset of another kind, fails the step the

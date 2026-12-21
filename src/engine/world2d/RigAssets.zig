@@ -115,7 +115,9 @@ pub fn findClip(self: *RigAssets, assets: *AssetSet, rig: asset.RigHandle, handl
         if (err != error.OutOfMemory) {
             const mismatch = file.checkAgainst(skeleton.rig).?;
             switch (mismatch.what) {
-                .bone, .slot, .attachment, .draw_order, .constraint => log.warn("rig clip {f} names the {t} '{s}', which its rig {f} lacks", .{ handle, mismatch.what, mismatch.name, rig }),
+                .bone, .slot, .attachment, .draw_order, .constraint, .group => log.warn("rig clip {f} names the {t} '{s}', which its rig {f} lacks", .{ handle, mismatch.what, mismatch.name, rig }),
+                .group_slot => log.warn("rig clip {f} keys the slot '{s}' under a group of its rig {f} that does not hold it", .{ handle, mismatch.name, rig }),
+                .group_effect_missing => log.warn("rig clip {f} keys an effect of '{s}' that its rig {f} does not draw", .{ handle, mismatch.name, rig }),
                 .constraint_key_mismatched => log.warn("rig clip {f} keys the constraint '{s}' of its rig {f} with a value of the other kind's", .{ handle, mismatch.name, rig }),
                 .deform_not_mesh, .deform_miscounted => log.warn("rig clip {f} deforms the attachment '{s}' of its rig {f}, which is no mesh of as many vertices", .{ handle, mismatch.name, rig }),
             }

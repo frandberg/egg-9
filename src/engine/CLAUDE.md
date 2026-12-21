@@ -484,6 +484,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   renderer names no rig: a posed part is a member of a silhouette or of none
   (`RigPartPose.silhouette`), and the points its fades are measured from are handed with each pose, in
   the figure's frame, as its vertices are.
+- **What a pose may change is handed with each pose, not kept with the silhouette**: a member's tone
+  and whether it draws its edge, fades it and casts its shadow (`Membership`), and the silhouette's
+  light (`RigSilhouette.Pose`, one per silhouette with every `poseRig`). The silhouette keeps what does
+  not change from pose to pose — its unit, its light's space, its lines, a member's fade distances and
+  shadow offset. One spelling each: a value set both in the silhouette and the pose would leave which
+  wins to a rule nobody reads.
 - **The order is the figure's, kept exactly.** A rig is drawn at one depth in its pose's order, so the
   only things that can come between a silhouette's members are the figure's own other parts, and the
   order is known every frame. Each pose's members fall into **runs** — members next to each other in
@@ -503,18 +509,31 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   shadow along the screen's edge.
   - **Their room is two outputs tall** (`max_heights`), so a frame of figures filling the output more
     than twice over draws the rest as their parts rather than holding images many outputs large — each
-    a frame slot's, in three images of up to eight bytes a pixel. **And they shrink**: after
+    a frame slot's, in four images of up to eight bytes a pixel. **And they shrink**: after
     `shrink_after_frames` (120) frames in a row needing at most half their height, they are made again
     at what is needed, so a moment of many figures does not keep its memory for the run. Not shrunk at
-    once, which would remake them each time a crowd comes and goes. Three images: the flat color, premultiplied, and
-  beside it each pixel's **rank** — which member of its silhouette is on top, by its place in the draw
-  order from 1, 0 for none (`ranks_format`, r8) — drawn by a sprite pass of the silhouette pass's own
-  (`Target.ranks`, `batch_ranked.frag`) with every member clipped to its region; then the effect color,
-  a quad per region (`silhouette.vert`, `silhouette.frag`) reading the other two by texel. A rank is
-  written whole wherever a member covers any of the pixel (alpha 1 or 0 under the blend), so the
-  topmost member's is exact. A composite then samples the effect color and the rank by texel — its
-  texture coordinates are the images' pixels, so they never move when the images grow — and keeps the
-  pixel when its rank is in the composite's window.
+    once, which would remake them each time a crowd comes and goes. Four images: the flat color,
+  premultiplied, and beside it each pixel's **ranks** — which member of its silhouette is on top, by its
+  place in the draw order from 1, 0 for none (`ranks_format`, r8), twice — drawn by a sprite pass of the
+  silhouette pass's own (`Target.ranked`, `batch_ranked.frag`) with every member clipped to its region;
+  then the effect color, a quad per region (`silhouette.vert`, `silhouette.frag`) reading the others by
+  texel. A rank is written whole or not at all (alpha 1 or 0 under the blend), so the topmost member's
+  is exact. A composite then samples the effect color and the rank by texel — its texture coordinates
+  are the images' pixels, so they never move when the images grow — and keeps the pixel when its rank
+  is in the composite's window.
+  - **Two ranks, for two questions** (`SpritePass.Ranked`): which run draws a pixel — the topmost member
+    covering any of it (`ranks`), so a faint fringe is drawn with its member's run and none is lost —
+    and which member the pixel shows — the topmost covering at least half of it (`shown`), by its own
+    shape, not its tint's fade — which every effect is decided by: the inner edge, a cast shadow. Decided
+    by the first, a later member's faintest fringe would claim the pixel, the edge would fall a pixel
+    outside where its member is seen and jump wherever the fringe's alpha crosses a byte's first step —
+    a ragged, speckled line. A pixel no member covers half of — a fringe over nothing — shows its topmost.
+  - **A member is toned as it is drawn flat**, by its record — each draw names its own beside its rank
+    (`QuadData.member`), the flat pass reading the records' buffer the effect pass writes, a frame-scoped
+    write landing in mapped memory before any of the frame runs — not by the effect pass after. A pixel of the flat color already mixes every member covering it, and a rank names one: toned
+    by the topmost, a later member's soft edge would tone the earlier member under it too, a dark or
+    bright fringe wherever a toned limb crosses the body. Toned before the blend, the edge mixes the two
+    as each would draw toned by itself.
   - **Ranks, not member indices**: what each effect asks is which member is *later*, and a rank says
     it whatever order a clip's draw order puts the members in. Each region's members' records are
     handed in rank order, per frame, read by address as every per-frame record is (`GpuRegion`,
@@ -538,8 +557,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     pixel.
   - **Lengths are the figure's units or points** (`Unit`): the figure's scaled by its placement and the
     camera's zoom (`measurePixels`, the mean of the scale), points by the display's content scale. The
-    light is a direction in the world, turned onto the output with the camera, so a mirrored figure
-    keeps its shade on the scene's dark side.
+    light is a direction in the world or in the figure's frame (`LightSpace`), turned onto the output
+    with the camera, and with the figure's placement too in its frame — so a mirrored figure keeps its
+    shade on the scene's dark side in the world, and on the side its art is drawn dark in its frame.
+  - **A member may draw no inner edge** (`Member.edge`): the edge on the earlier members a later one
+    lies over is the later member's, as its fade is.
   - **A silhouette the images have no room for is drawn as its parts**, each by itself, logged once per
     rig: past their two outputs' height, or a region wider than the rows, which cut to the output it
     never is. One wholly off the output and its outline draws nothing. Out of memory is never that fallback:
@@ -547,8 +569,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **The golden tests probe each rule by hand** (`tests/rendering/renderer2d.zig`): an outline's ring at
   its width in figure units at two zooms and in points, the draw order across two runs and a part
   between them — against `references/silhouettes.png` too — the shade, and no false shade where a
-  figure crosses the output's edge, a tone and its fade, an inner edge far from its point and not near
-  it, a shadow on the earlier member alone, and a mesh member drawn over frames on one renderer as the
+  figure crosses the output's edge, a tone and its fade, a member's soft edge over an earlier one mixed
+  as each would draw toned, a fringe too faint to be half its pixel leaving the edge and the shadow to
+  the member under it, an inner edge far from its point and not near it, a member drawing none, one faded past covering any pixel showing nowhere, in the figure's frame shading a mirrored figure on its mirrored side, a shadow on the earlier
+  member alone, and a mesh member drawn over frames on one renderer as the
   images grow for a taller pose and shrink back.
 
 ## renderer2d/BackgroundPass.zig
@@ -1566,6 +1590,17 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   clip replacing it owns the moment.
 - **A clip fitted to a duration** (`PlayOptions.duration`) is a speed, the clip's length over it: what a
   game timing its own phases asks — an attack wound up in its phase's time, whatever the clip's own.
+- **The game changes a playing clip where it is** (`setSpeed`, `setTime`, `advance`; `World2D.setRigSpeed`,
+  `rigTime`, `setRigTime`, `advanceRig`): what distance matching asks — a walk held at speed 0 and
+  advanced each step by the distance moved over its stride — with no restart and any fade kept. During
+  a fade each acts on the clip fading in: the one fading out is what the new one replaces, and the fade's
+  time is the steps', never moved by them. A speed set takes the place of one fitted to a duration. A
+  looped clip wraps a time set into its length; a one-shot refuses one outside it, as `play` refuses a
+  start (`error.PlayStartOutOfRange`) — not clamped, since a time past the end asked of a one-shot is a
+  caller's mistake a clamp would hide. **A jump passes nothing; an advance passes what it crosses**:
+  its events are collected as a step's, by its amount of the clip's own time rather than its speed's,
+  and reported by the next `update`, first — so `update`'s list stays the one place events come from,
+  valid until the next, and a world hands them on as its step's. Whole or not at all, as a step is.
 - **The game's own hold on a rig**: a bone overridden (`setOverride`) stands over every clip until set
   again; what a slot shows under clips is the game's to swap (`setAttachment`) — a part of the rig's, or
   one it adds to that rig alone (`addAttachment`), a weapon the rig file never named — and a clip keying
@@ -1605,6 +1640,12 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   (`Skeleton.GroupSlot`); `listDraws` names each part's slot, so whoever hands the figure its pose says
   which member each part is. The draw order stays the pose's: a clip reordering slots reorders the
   group's runs with them.
+  - **A group's look is posed** (`Pose.lights`, `Pose.looks`): its light and each slot's tone and
+    switches — edge, edge fade, shadow — start at the rig's and are laid over by clips (`Clip.GroupTracks`)
+    in place of it, mixed by alpha as a constraint's mixes are — the light the short way round, a tone
+    held to 0 or more where a curve overshoots, the switches from half a mix as attachments are — and
+    handed out with each draw (`RigSet.Draw.look`, `RigSet.groupLight`). What a pose cannot change — a
+    fade's distances, a shadow's offset, the outline — stays the rig's, read once.
 - **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
@@ -1693,7 +1734,8 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   file when the rig spawns — lengths in the rig's pixels taken to the figure's world units by its
   scale, points left as points, the light's degrees a direction — and each pose names every drawn
   part's member by its slot (`Skeleton.Slot.group`, `RigSet.Draw.slot`) with its fades' bones where
-  the pose put them (`RigSet.boneOrigin`): a game draws its groups with no code of its own. Nothing of
+  the pose put them (`RigSet.boneOrigin`), its look as posed (`RigSet.Draw.look`), and each group's light
+  as posed (`RigSet.groupLight`, a `RigSilhouettePose`): a game draws its groups with no code of its own. Nothing of
   a group is set by the game at run time yet — a team's outline color would be the first call, with
   generated group ids. Poses are a
   step's, not blended between steps: the figure's placement is blended as every drawable's is, the

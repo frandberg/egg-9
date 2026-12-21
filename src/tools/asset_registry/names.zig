@@ -135,13 +135,7 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                 const rig_path = sources.rigs.find(rig_entry.name) orelse
                     return fail("no --rig-source given for rig '{s}'", .{rig_entry.name});
                 const rig = try readRig(ctx, rig_entry.name, rig_path);
-                if (clip.checkAgainst(rig)) |mismatch| switch (mismatch.what) {
-                    .draw_order => return fail("rig clip '{s}' ({s}) has a draw order that does not name each slot of its rig '{s}' once: '{s}'", .{ entry.name, path, rig_entry.name, mismatch.name }),
-                    .deform_not_mesh => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}', which its rig '{s}' draws as a quad, not a mesh", .{ entry.name, path, mismatch.name, rig_entry.name }),
-                    .deform_miscounted => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}' by offsets that are not one per vertex of its mesh in its rig '{s}'", .{ entry.name, path, mismatch.name, rig_entry.name }),
-                    .constraint_key_mismatched => return fail("rig clip '{s}' ({s}) keys the constraint '{s}' with a value its kind in its rig '{s}' lacks: a transform constraint's are rotate, translate, scale and shear, an ik constraint's mix and bend", .{ entry.name, path, mismatch.name, rig_entry.name }),
-                    .bone, .slot, .attachment, .constraint => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
-                };
+                if (clip.checkAgainst(rig)) |mismatch| return fail("{f}", .{ClipMismatch{ .clip = entry.name, .path = path, .rig = rig_entry.name, .mismatch = mismatch }});
                 try renderRigEvents(ctx.allocator, writer, entry.name, entry.uuid.as(asset.RigClipHandle), clip);
             },
             else => {},
@@ -150,6 +144,29 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
 }
 
 /// A rig from its source, or the step failed naming it.
+/// What the step says of a clip that names what its rig lacks (`RigClip.checkAgainst`): the clip, its
+/// file, its rig and the name, and what of the rig it needed.
+const ClipMismatch = struct {
+    clip: []const u8,
+    path: []const u8,
+    rig: []const u8,
+    mismatch: asset.RigClip.Mismatch,
+
+    pub fn format(self: ClipMismatch, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        const name = self.mismatch.name;
+        try w.print("rig clip '{s}' ({s}) ", .{ self.clip, self.path });
+        switch (self.mismatch.what) {
+            .draw_order => try w.print("has a draw order that does not name each slot of its rig '{s}' once: '{s}'", .{ self.rig, name }),
+            .deform_not_mesh => try w.print("deforms the attachment '{s}', which its rig '{s}' draws as a quad, not a mesh", .{ name, self.rig }),
+            .deform_miscounted => try w.print("deforms the attachment '{s}' by offsets that are not one per vertex of its mesh in its rig '{s}'", .{ name, self.rig }),
+            .constraint_key_mismatched => try w.print("keys the constraint '{s}' with a value its kind in its rig '{s}' lacks: a transform constraint's are rotate, translate, scale and shear, an ik constraint's mix and bend", .{ name, self.rig }),
+            .group_slot => try w.print("keys the slot '{s}' under a group of its rig '{s}' that does not hold it", .{ name, self.rig }),
+            .group_effect_missing => try w.print("keys an effect of '{s}' that its rig '{s}' does not draw: a slot's edge needs its group's inner_edge, its edge fade its edge_fade, its shadow its shadow, and a group's light its shade or a slot's shadow", .{ name, self.rig }),
+            .bone, .slot, .attachment, .constraint, .group => |what| try w.print("names the {t} '{s}', which its rig '{s}' has none of", .{ what, name, self.rig }),
+        }
+    }
+};
+
 fn readRig(ctx: Context, name: []const u8, path: []const u8) !asset.Rig {
     const bytes = try ops.readFile(ctx, path);
     return asset.Rig.parse(ctx.allocator, bytes) catch |err| {
@@ -745,4 +762,29 @@ test "a rig clip's rig is found by the uuid in its file, in either case, and is 
     try std.testing.expectEqualStrings("tiles", other.other.name);
     const missing = findClipRig(registry, try asset.RigClip.parse(arena.allocator(), head ++ "\"33333333-3333-4333-8333-333333333333\"}"));
     try std.testing.expect(missing == .missing);
+}
+
+test "a clip naming what its rig lacks is said by the clip, its file, its rig and the name, for every kind of mismatch" {
+    const Case = struct { what: asset.RigClip.Mismatch.What, name: []const u8, says: []const u8 };
+    const cases = [_]Case{
+        .{ .what = .bone, .name = "leg", .says = "names the bone 'leg', which its rig 'hero' has none of" },
+        .{ .what = .slot, .name = "hat", .says = "names the slot 'hat', which its rig 'hero' has none of" },
+        .{ .what = .attachment, .name = "axe", .says = "names the attachment 'axe', which its rig 'hero' has none of" },
+        .{ .what = .constraint, .name = "grip", .says = "names the constraint 'grip', which its rig 'hero' has none of" },
+        .{ .what = .group, .name = "cape", .says = "names the group 'cape', which its rig 'hero' has none of" },
+        .{ .what = .draw_order, .name = "body", .says = "has a draw order that does not name each slot of its rig 'hero' once: 'body'" },
+        .{ .what = .deform_not_mesh, .name = "sword", .says = "deforms the attachment 'sword', which its rig 'hero' draws as a quad, not a mesh" },
+        .{ .what = .deform_miscounted, .name = "flag", .says = "deforms the attachment 'flag' by offsets that are not one per vertex of its mesh in its rig 'hero'" },
+        .{ .what = .constraint_key_mismatched, .name = "reach", .says = "keys the constraint 'reach' with a value its kind in its rig 'hero' lacks: a transform constraint's are rotate, translate, scale and shear, an ik constraint's mix and bend" },
+        .{ .what = .group_slot, .name = "tail", .says = "keys the slot 'tail' under a group of its rig 'hero' that does not hold it" },
+        .{ .what = .group_effect_missing, .name = "arm", .says = "keys an effect of 'arm' that its rig 'hero' does not draw: a slot's edge needs its group's inner_edge, its edge fade its edge_fade, its shadow its shadow, and a group's light its shade or a slot's shadow" },
+    };
+    comptime std.debug.assert(cases.len == std.enums.values(asset.RigClip.Mismatch.What).len);
+    for (cases) |case| {
+        const said = try std.fmt.allocPrint(std.testing.allocator, "{f}", .{ClipMismatch{ .clip = "swing", .path = "rigs/swing.json", .rig = "hero", .mismatch = .{ .what = case.what, .name = case.name } }});
+        defer std.testing.allocator.free(said);
+        const expected = try std.mem.concat(std.testing.allocator, u8, &.{ "rig clip 'swing' (rigs/swing.json) ", case.says });
+        defer std.testing.allocator.free(expected);
+        try std.testing.expectEqualStrings(expected, said);
+    }
 }

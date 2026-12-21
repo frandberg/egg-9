@@ -1,8 +1,8 @@
 //! Draws a frame's silhouettes — every rig group of the frame, each a region of one set of images at the
-//! output's resolution — before the sprites: each group's parts flat into the images' color, each pixel's
-//! slot rank beside it (a sprite pass of its own, `Target.ranks`), then each region's effects over them
-//! into the images' effect color — the outline round the whole silhouette, the shade, the inner edge, each
-//! slot's tone and cast shadow (`silhouette.vert`, `silhouette.frag`). The sprite pass then composites
+//! output's resolution — before the sprites: each group's parts flat into the images' color, each toned by
+//! its slot, each pixel's slot rank beside it (a sprite pass of its own, `Target.ranked`), then each
+//! region's effects over them into the images' effect color — the outline round the whole silhouette, the
+//! shade, the inner edge, each slot's cast shadow (`silhouette.vert`, `silhouette.frag`). The sprite pass then composites
 //! each region back among the sprites at its figure's depth, keeping each run's pixels by their rank
 //! (`SpritePass.QuadData.silhouette`). Private to the renderer (`src/engine/CLAUDE.md`, the rig's
 //! figure).
@@ -28,16 +28,18 @@ const SilhouettePass = @This();
 /// parts would have drawn.
 pub const image_format: Gpu.Format.Color = .r16g16b16a16_sfloat;
 
-/// The silhouette images: a region of each per group, the flat color and ranks the sprite pass draws,
-/// and the effect color this pass makes of them.
+/// The silhouette images: a region of each per group, the flat color and both ranks the sprite pass
+/// draws (`SpritePass.Ranked`), and the effect color this pass makes of them.
 const Images = struct {
     flat: Gpu.OffscreenTarget.Handle,
     ranks: Gpu.OffscreenTarget.Handle,
+    shown: Gpu.OffscreenTarget.Handle,
     effect: Gpu.OffscreenTarget.Handle,
     size: math.Size2Du,
 
     fn destroy(self: Images, gpu: Gpu.Context) void {
         gpu.destroyOffscreenTarget(self.effect);
+        gpu.destroyOffscreenTarget(self.shown);
         gpu.destroyOffscreenTarget(self.ranks);
         gpu.destroyOffscreenTarget(self.flat);
     }
@@ -61,6 +63,8 @@ pub const RegionLook = struct {
 /// A slot's effects, by its rank in its region, in the images' pixels.
 pub const MemberLook = struct {
     tone: f32 = 1,
+    /// Whether it draws the region's inner edge on the earlier slots it lies over.
+    edge: bool = true,
     /// Where its tone fades in from, and how far it takes to; `null` tones it whole.
     tone_gradient: ?struct { from: math.Vec2f, distance: f32 } = null,
     /// Where its inner edge fades from, none within `near`, all from `far`; `null` draws it whole.
@@ -95,7 +99,8 @@ const GpuRegion = extern struct {
     }
 };
 
-/// One slot of a region as `silhouette.frag` reads it, std430.
+/// One slot of a region as `batch_ranked.frag` and `silhouette.frag` read it (`silhouette_member.glsl`),
+/// std430.
 const GpuMember = extern struct {
     tone_from: [2]f32,
     tone: f32,
@@ -105,12 +110,13 @@ const GpuMember = extern struct {
     edge_far: f32,
     shadow_offset: f32,
     shadow_darkness: f32,
-    /// `tone_gradient_bit` and `edge_fade_bit`.
+    /// `tone_gradient_bit`, `edge_fade_bit` and `edge_bit`.
     flags: u32,
     _padding: u32 = 0,
 
     const tone_gradient_bit: u32 = 1;
     const edge_fade_bit: u32 = 2;
+    const edge_bit: u32 = 4;
 
     comptime {
         std.debug.assert(@sizeOf(GpuMember) == 48);
@@ -127,12 +133,14 @@ const PushConstants = extern struct {
     members: u64,
     flat_index: u32,
     ranks_index: u32,
+    shown_index: u32,
     sampler_index: u32,
 
     comptime {
         std.debug.assert(@offsetOf(PushConstants, "regions") == 8);
         std.debug.assert(@offsetOf(PushConstants, "flat_index") == 24);
-        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 32);
+        std.debug.assert(@offsetOf(PushConstants, "shown_index") == 32);
+        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 36);
     }
 };
 
@@ -251,19 +259,29 @@ pub const max_heights = 2;
 /// again at what is needed (`fitImages`).
 pub const shrink_after_frames = 120;
 
+/// Where `addRegion` put a region.
+pub const Placement = struct {
+    /// Its top-left in the images, in their pixels from their top-left.
+    origin: [2]u32,
+    /// Its first slot's record among the frame's: the slot of rank `r` is `first_member + r - 1`, which
+    /// its draw through `flat` names (`SpritePass.drawRanked`).
+    first_member: u32,
+};
+
 /// A region for a group drawn over `rect` of the output, its look, and one look per slot in rank order,
-/// their places in the output's pixels: where it is in the images, in their pixels from their top-left,
-/// or `null` where the images have no room for it — which the caller draws without its silhouette. Its
-/// parts are drawn into the region through `flat`, moved as the region is.
-pub fn addRegion(self: *SilhouettePass, rect: math.Recti, look: RegionLook, members: []const MemberLook) std.mem.Allocator.Error!?[2]u32 {
+/// their places in the output's pixels: where it is in the images, or `null` where the images have no
+/// room for it — which the caller draws without its silhouette. Its parts are drawn into the region
+/// through `flat`, moved as the region is.
+pub fn addRegion(self: *SilhouettePass, rect: math.Recti, look: RegionLook, members: []const MemberLook) std.mem.Allocator.Error!?Placement {
     std.debug.assert(members.len > 0 and members.len <= 255);
     try self.regions.ensureUnusedCapacity(self.allocator, 1);
     try self.members.ensureUnusedCapacity(self.allocator, members.len);
     const at = self.packer.place(rect.size) orelse return null;
     const shift: math.Vec2f = .{ .x = @as(f32, @floatFromInt(at[0])) - @as(f32, @floatFromInt(rect.origin.x)), .y = @as(f32, @floatFromInt(at[1])) - @as(f32, @floatFromInt(rect.origin.y)) };
-    self.regions.appendAssumeCapacity(packRegion(.{ .origin = .{ .x = @intCast(at[0]), .y = @intCast(at[1]) }, .size = rect.size }, look, @intCast(self.members.items.len), @intCast(members.len)));
+    const first_member: u32 = @intCast(self.members.items.len);
+    self.regions.appendAssumeCapacity(packRegion(.{ .origin = .{ .x = @intCast(at[0]), .y = @intCast(at[1]) }, .size = rect.size }, look, first_member, @intCast(members.len)));
     for (members) |member| self.members.appendAssumeCapacity(packMember(member, shift));
-    return at;
+    return .{ .origin = at, .first_member = first_member };
 }
 
 /// Drops this frame's regions and draws without rendering them.
@@ -284,6 +302,12 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     if (self.regions.items.len == 0) return null;
     const images = try self.fitImages(.{ .width = self.packer.width, .height = self.packer.bottom });
 
+    // Room for the records before the flat pass names their buffer: the flat pass tones each slot by its
+    // own, the effect pass reads both.
+    const count = self.regions.items.len;
+    try self.region_records.reserve(self.gpu, @intCast(count));
+    try self.member_records.reserve(self.gpu, @intCast(self.members.items.len));
+
     // One pixel of the images a unit, y down from their top-left, clip space's -1 at the top row.
     const width: f32 = @floatFromInt(images.size.width);
     const height: f32 = @floatFromInt(images.size.height);
@@ -291,23 +315,14 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     try self.flat.render(frame, view_projection, .{
         .color = .{ .offscreen = images.flat },
         .color_format = image_format,
-        .ranks = .{ .offscreen = images.ranks },
+        .ranked = .{ .ranks = .{ .offscreen = images.ranks }, .shown = .{ .offscreen = images.shown }, .members = self.member_records.handle },
         .size = images.size,
     });
 
-    const count = self.regions.items.len;
-    try self.region_records.reserve(self.gpu, @intCast(count));
-    try self.member_records.reserve(self.gpu, @intCast(self.members.items.len));
+    // Vended after the flat pass's, so it runs after it — the images it reads are drawn by then. The
+    // records are written through it all the same: a frame-scoped write lands in the frame slot's mapped
+    // memory as it is made, read by every pass of the frame once it runs.
     const cmd_buffer = try frame.commandBuffer();
-    try cmd_buffer.beginRenderPass(.{
-        .color_attachments = &.{.{ .target = .{ .offscreen = images.effect }, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } }},
-        .depth_stencil_attachment = null,
-        // Read by each region's pixels, so moved to `shader_read` before the pass opens.
-        .sampled_targets = &.{ images.flat, images.ranks },
-        .size = images.size,
-    });
-    defer cmd_buffer.endRenderPass();
-    try cmd_buffer.bindPipeline(self.pipeline);
     inline for (.{ .{ self.region_records.handle, self.regions.items }, .{ self.member_records.handle, self.members.items } }) |pair| {
         const bytes = std.mem.sliceAsBytes(pair[1]);
         const write = try cmd_buffer.beginBufferWrite(pair[0], 0, bytes.len);
@@ -315,12 +330,22 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
         @memcpy(write.bytes[0..bytes.len], bytes);
         try cmd_buffer.endBufferWrite(write);
     }
+    try cmd_buffer.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = .{ .offscreen = images.effect }, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } }},
+        .depth_stencil_attachment = null,
+        // Read by each region's pixels, so moved to `shader_read` before the pass opens.
+        .sampled_targets = &.{ images.flat, images.ranks, images.shown },
+        .size = images.size,
+    });
+    defer cmd_buffer.endRenderPass();
+    try cmd_buffer.bindPipeline(self.pipeline);
     const constants: PushConstants = .{
         .size = .{ width, height },
         .regions = try cmd_buffer.gpuAddress(self.region_records.handle),
         .members = try cmd_buffer.gpuAddress(self.member_records.handle),
         .flat_index = try cmd_buffer.offscreenTextureIndex(images.flat),
         .ranks_index = try cmd_buffer.offscreenTextureIndex(images.ranks),
+        .shown_index = try cmd_buffer.offscreenTextureIndex(images.shown),
         .sampler_index = try self.gpu.samplerIndex(self.sampler),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
@@ -350,9 +375,11 @@ fn fitImages(self: *SilhouettePass, needed: math.Size2Du) !Images {
     errdefer self.gpu.destroyOffscreenTarget(flat);
     const ranks = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = SpritePass.ranks_format }, .sampled = true });
     errdefer self.gpu.destroyOffscreenTarget(ranks);
+    const shown = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = SpritePass.ranks_format }, .sampled = true });
+    errdefer self.gpu.destroyOffscreenTarget(shown);
     const effect = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = image_format }, .sampled = true });
     if (self.images) |images| images.destroy(self.gpu);
-    self.images = .{ .flat = flat, .ranks = ranks, .effect = effect, .size = size };
+    self.images = .{ .flat = flat, .ranks = ranks, .shown = shown, .effect = effect, .size = size };
     return self.images.?;
 }
 
@@ -384,7 +411,7 @@ fn packMember(look: MemberLook, shift: math.Vec2f) GpuMember {
         .edge_far = 0,
         .shadow_offset = look.shadow_offset,
         .shadow_darkness = look.shadow_darkness,
-        .flags = 0,
+        .flags = if (look.edge) GpuMember.edge_bit else 0,
     };
     if (look.tone_gradient) |gradient| {
         member.tone_from = .{ gradient.from.x + shift.x, gradient.from.y + shift.y };
@@ -400,7 +427,7 @@ fn packMember(look: MemberLook, shift: math.Vec2f) GpuMember {
     return member;
 }
 
-test "a region packs its rectangle, look and slots' place; a slot its fades only with their flags" {
+test "a region packs its rectangle, look and slots' place; a slot its fades only with their flags, and its edge's" {
     const region = packRegion(.{ .origin = .{ .x = 3, .y = 4 }, .size = .{ .width = 20, .height = 10 } }, .{
         .outline_width = 2,
         .outline_color = .red,
@@ -415,12 +442,12 @@ test "a region packs its rectangle, look and slots' place; a slot its fades only
     try std.testing.expectEqual(@as(u32, 7), region.first_member);
     try std.testing.expectEqual(@as(u32, 3), region.member_count);
 
-    const plain = packMember(.{ .tone = 0.5 }, .{ .x = 0, .y = 0 });
+    const plain = packMember(.{ .tone = 0.5, .edge = false }, .{ .x = 0, .y = 0 });
     try std.testing.expectEqual(@as(u32, 0), plain.flags);
     try std.testing.expectEqual(@as(f32, 0.5), plain.tone);
     try std.testing.expectEqual(@as(f32, 0), plain.shadow_darkness);
     const faded = packMember(.{ .tone_gradient = .{ .from = .{ .x = 1, .y = 2 }, .distance = 6 }, .edge_fade = .{ .from = .{ .x = 5, .y = 6 }, .near = 2, .far = 4 }, .shadow_offset = 3, .shadow_darkness = 0.5 }, .{ .x = 10, .y = -1 });
-    try std.testing.expectEqual(GpuMember.tone_gradient_bit | GpuMember.edge_fade_bit, faded.flags);
+    try std.testing.expectEqual(GpuMember.tone_gradient_bit | GpuMember.edge_fade_bit | GpuMember.edge_bit, faded.flags);
     // Each place moved from the output into the images with its region.
     try std.testing.expectEqual([2]f32{ 11, 1 }, faded.tone_from);
     try std.testing.expectEqual(@as(f32, 6), faded.tone_distance);

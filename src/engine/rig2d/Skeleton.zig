@@ -586,6 +586,15 @@ pub const testing = struct {
     /// with a hand at the chain's end, a goal at (10, 10), and a cap at the origin; an ik constraint
     /// reaching the chain for the goal, then a world-space transform constraint easing the cap toward the
     /// lower bone, at no mix. No parts.
+    /// A rig of one bone and three slots, `limb` and `body` in a group lit from 90°: `limb` toned 0.5,
+    /// drawing no inner edge, with an edge fade and a shadow; `body` as the group's defaults.
+    pub const group_rig_json =
+        \\{"format": "egg9.rig", "version": 5, "bones": [{"name": "root"}],
+        \\ "slots": [{"name": "head", "bone": "root"}, {"name": "body", "bone": "root"}, {"name": "limb", "bone": "root"}],
+        \\ "groups": [{"name": "figure", "light": 90, "inner_edge": {"width": 1},
+        \\             "slots": [{"slot": "limb", "tone": 0.5, "edge": false, "edge_fade": {"bone": "root", "far": 2}, "shadow": {"offset": 1}}, {"slot": "body"}]}]}
+    ;
+
     pub const constraint_rig_json =
         \\{"format": "egg9.rig", "version": 3, "pixels_per_unit": 10,
         \\ "bones": [{"name": "root"}, {"name": "upper", "parent": "root", "length": 10}, {"name": "lower", "parent": "upper", "x": 10, "length": 10},
