@@ -1459,6 +1459,58 @@ test "a rig's parts are swapped by the game, one added drawn and its points read
     try std.testing.expectError(error.EntityHandleStale, world.playRig(id, puppet_swing, .{}));
 }
 
+// The puppet's swing, looped over a second with `hit` at half way, matched to a distance: held still,
+// then advanced by the game, its event reported in the step after, once; its time read and set, and each
+// refusal by name.
+test "a rig's clip is advanced, sped and moved by the game while it plays, its event reported once" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("puppet"), .transform = at(0, 0), .rig = .{ .rig = puppet, .clip = puppet_swing } });
+    try scene.put(testUuid(1), .{ .tag = try .fromText("crate"), .transform = at(5, 0) });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+
+    try world.setRigSpeed(id, 0);
+    try world.setRigTime(id, 0.25);
+    try world.update(1.0 / 60.0);
+    try std.testing.expectEqual(@as(?f32, 0.25), try world.rigTime(id));
+    // Advanced past `hit` by two moves between steps: reported by the next step alone, once.
+    try world.advanceRig(id, 0.2);
+    try world.advanceRig(id, 0.2);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.65), (try world.rigTime(id)).?, 1e-6);
+    try world.update(1.0 / 60.0);
+    try std.testing.expectEqual(@as(usize, 1), world.rig_events.len);
+    try std.testing.expect(world.rig_events[0].entity.eql(id));
+    try std.testing.expectEqual(hit, world.rig_events[0].event);
+    try world.update(1.0 / 60.0);
+    try std.testing.expectEqual(@as(usize, 0), world.rig_events.len);
+    // The arm posed where the advance put the clip, 0.65 of a 90° swing: its x axis turned 58.5°, an
+    // eighth of a unit long at eight pixels a unit.
+    const turned = try world.findBoneTransform(id, arm);
+    try std.testing.expectApproxEqAbs(@as(f32, std.math.cos(std.math.degreesToRadians(58.5))) / 8, turned[0][0], 1e-4);
+
+    try std.testing.expectError(error.PlaySpeedInvalid, world.setRigSpeed(id, -1));
+    try std.testing.expectError(error.PlayAdvanceInvalid, world.advanceRig(id, -1));
+    try std.testing.expectError(error.PlayStartOutOfRange, world.setRigTime(id, std.math.nan(f32)));
+    try std.testing.expectError(error.EntityWithoutRig, world.advanceRig(world.findByUuid(testUuid(1)).?, 0.1));
+    try world.stopRig(id);
+    try std.testing.expectEqual(@as(?f32, null), try world.rigTime(id));
+    try std.testing.expectError(error.PlaybackMissing, world.advanceRig(id, 0.1));
+    try std.testing.expectError(error.PlaybackMissing, world.setRigSpeed(id, 1));
+    try std.testing.expectError(error.PlaybackMissing, world.setRigTime(id, 0));
+}
+
 const flag: asset.RigHandle = .fromInt(0x9a2d3b74_5e6f_4c70_b182_93a4b5c6d7e8);
 
 // The fixtures' flag: a cloth one unit square on its pole, its left edge weighted to the pole and its

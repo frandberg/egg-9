@@ -730,6 +730,51 @@ pub fn World(comptime GameComponents: type) type {
             };
         }
 
+        /// What `setRigSpeed`, `setRigTime` and `advanceRig` refuse beside `RigError`: a rig playing no clip.
+        pub const RigPlaybackError = RigError || error{PlaybackMissing};
+
+        /// `id`'s rig's clip played at `speed` from now on — 1 its own pace, in place of a speed fitted to
+        /// a duration — with no restart and any fade kept, the clip fading in the one changed
+        /// (`rig2d.RigSet.setSpeed`). Not finite or below 0 is `error.PlaySpeedInvalid`.
+        pub fn setRigSpeed(self: *World2D, id: Id, speed: f32) (RigPlaybackError || error{PlaySpeedInvalid})!void {
+            const rig = try self.findRig(id);
+            self.rigs.setSpeed(rig.played, speed) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
+        /// Where `id`'s rig's clip is, in its seconds — the clip fading in, during a fade — or `null` with
+        /// none playing.
+        pub fn rigTime(self: *const World2D, id: Id) RigError!?f32 {
+            const rig = try self.findRig(id);
+            const playback = self.rigs.playback(rig.played) catch unreachable orelse return null;
+            return playback.time;
+        }
+
+        /// `id`'s rig's clip moved to `seconds` of it from the next step, with no restart and any fade kept,
+        /// passing no event (`rig2d.RigSet.setTime`): wrapped into a looped clip's length, a time outside 0
+        /// to its duration refused for a clip played once, as not finite is (`error.PlayStartOutOfRange`).
+        pub fn setRigTime(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || error{PlayStartOutOfRange})!void {
+            const rig = try self.findRig(id);
+            self.rigs.setTime(rig.played, seconds) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
+        /// `id`'s rig's clip moved on by `seconds` of its own time, not its speed's — a walk by the distance
+        /// moved over its stride — its events reported in the next step's `rig_events` as a step's are, its
+        /// fade kept to the steps' time (`rig2d.RigSet.advance`). Not finite or below 0 is
+        /// `error.PlayAdvanceInvalid`.
+        pub fn advanceRig(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
+            const rig = try self.findRig(id);
+            self.rigs.advance(rig.played, seconds) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
         /// `id`'s rig back at rest from the next step: nothing playing, its overrides and swaps kept.
         pub fn stopRig(self: *World2D, id: Id) RigError!void {
             const rig = try self.findRig(id);

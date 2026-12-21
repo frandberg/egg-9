@@ -144,6 +144,8 @@ allocator: std.mem.Allocator,
 rigs: utils.SlotMap(.rig, Instance),
 /// What the last `update` passed, handed out by it.
 events: std.ArrayList(Event) = .empty,
+/// What `advance` passed since the last `update`, which the next reports first.
+advanced: std.ArrayList(Event) = .empty,
 
 pub fn init(allocator: std.mem.Allocator) RigSet {
     return .{ .allocator = allocator, .rigs = .init(allocator) };
@@ -154,6 +156,7 @@ pub fn deinit(self: *RigSet) void {
     while (it.next()) |entry| self.free(entry.value);
     self.rigs.deinit();
     self.events.deinit(self.allocator);
+    self.advanced.deinit(self.allocator);
 }
 
 fn free(self: *RigSet, instance: *Instance) void {
@@ -202,6 +205,13 @@ pub fn add(self: *RigSet, skeleton: *const Skeleton) std.mem.Allocator.Error!Han
 pub fn remove(self: *RigSet, handle: Handle) void {
     var instance = self.rigs.take(handle) catch |err| return std.log.scoped(.engine).err("remove of rig {}/{}: {t}", .{ handle.index, handle.generation, err });
     self.free(&instance);
+    // What it passed by `advance` goes with it.
+    var kept: usize = 0;
+    for (self.advanced.items) |event| if (!std.meta.eql(event.rig, handle)) {
+        self.advanced.items[kept] = event;
+        kept += 1;
+    };
+    self.advanced.shrinkRetainingCapacity(kept);
 }
 
 /// Play `clip` on the rig as `options` say, from the next `update` — fading in over what plays, or
@@ -228,6 +238,66 @@ pub fn stop(self: *RigSet, handle: Handle) HandleError!void {
     const instance = try self.rigs.validate(handle);
     instance.current = null;
     instance.previous = null;
+}
+
+/// What `setSpeed`, `setTime` and `advance` refuse beside `HandleError`: a rig playing no clip.
+pub const PlaybackError = HandleError || error{PlaybackMissing};
+
+/// The rig's clip played at `speed` from now on — 1 its own pace — where it is, with no restart and any
+/// fade kept: during a fade, the clip fading in. A clip played fitted to a duration takes `speed` in place
+/// of the speed that fitted it (`PlayOptions.duration`). A speed not finite or below 0 is refused as
+/// `play`'s is (`error.PlaySpeedInvalid`).
+pub fn setSpeed(self: *RigSet, handle: Handle, speed: f32) (PlaybackError || error{PlaySpeedInvalid})!void {
+    const instance = try self.rigs.validate(handle);
+    const current = &(instance.current orelse return error.PlaybackMissing);
+    if (!std.math.isFinite(speed) or speed < 0) return error.PlaySpeedInvalid;
+    current.speed = speed;
+}
+
+/// The rig's clip moved to `seconds` of it, seen from the next `update`, with no restart and any fade
+/// kept: during a fade, the clip fading in. A looped clip wraps any finite time into its length; a clip
+/// played once takes a time from 0 to its duration — its end holding its last pose — and refuses another
+/// as `play` refuses a start outside it (`error.PlayStartOutOfRange`), as it does a time not finite. A
+/// jump passes nothing: no event between the old time and the new is reported.
+pub fn setTime(self: *RigSet, handle: Handle, seconds: f32) (PlaybackError || error{PlayStartOutOfRange})!void {
+    const instance = try self.rigs.validate(handle);
+    const current = &(instance.current orelse return error.PlaybackMissing);
+    if (!std.math.isFinite(seconds)) return error.PlayStartOutOfRange;
+    const duration = current.clip.duration;
+    if (current.loop) {
+        current.time = seconds - duration * @floor(seconds / duration);
+        // A time a hair under a whole number of lengths rounds up to the length: back to the start.
+        if (current.time >= duration) current.time = 0;
+        current.ended = false;
+    } else {
+        if (seconds < 0 or seconds > duration) return error.PlayStartOutOfRange;
+        current.time = seconds;
+        current.ended = seconds == duration;
+    }
+}
+
+/// The rig's clip moved on by `seconds` of its own time — not scaled by its speed, so a walk matched to
+/// distance advances by the distance over its stride — seen from the next `update`, which reports the
+/// events it passed, first and in order, exactly as a step's: round a loop as often as it wraps, and at
+/// the end of a clip played once, which then holds. Any fade keeps its own time, driven by `update`
+/// alone: during a fade, the clip fading in is moved and the one fading out is not. Seconds not finite or
+/// below 0 are `error.PlayAdvanceInvalid`. Whole or not at all: out of memory moves nothing.
+pub fn advance(self: *RigSet, handle: Handle, seconds: f32) (PlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
+    const instance = try self.rigs.validate(handle);
+    const current = &(instance.current orelse return error.PlaybackMissing);
+    if (!std.math.isFinite(seconds) or seconds < 0) return error.PlayAdvanceInvalid;
+    var own_pace = current.*;
+    own_pace.speed = 1;
+    // Collected as a step's are, into the list the next step reports first.
+    const pending = self.advanced.items.len;
+    self.collectEvents(&self.advanced, handle, own_pace, seconds) catch |err| {
+        self.advanced.shrinkRetainingCapacity(pending);
+        return err;
+    };
+    if (current.ended) return;
+    const moved = advanceTime(own_pace, seconds);
+    current.time = moved.time;
+    current.ended = moved.ended;
 }
 
 /// Where the rig's clip is, in its seconds, and whether a clip played once has ended; `null` with none.
@@ -312,13 +382,15 @@ pub fn addAttachment(self: *RigSet, handle: Handle, attachment: Skeleton.Attachm
 /// was and reports no event, so a later step passes them again.
 pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
     self.events.clearRetainingCapacity();
+    // What `advance` passed since the last step, first; kept for the next if this one fails.
+    try self.events.appendSlice(self.allocator, self.advanced.items);
     // Everything that allocates first — room for each rig's meshes, then the events the step passes —
     // and only then anything moved.
     var it = self.rigs.iterator();
     while (it.next()) |entry| try entry.value.vertices.ensureTotalCapacity(self.allocator, entry.value.countVertexCapacity());
     it = self.rigs.iterator();
     while (it.next()) |entry| {
-        if (entry.value.current) |current| self.collectEvents(entry.handle, current, dt) catch |err| {
+        if (entry.value.current) |current| self.collectEvents(&self.events, entry.handle, current, dt) catch |err| {
             self.events.clearRetainingCapacity();
             return err;
         };
@@ -339,26 +411,28 @@ pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
         }
         posePlaying(instance);
     }
+    self.advanced.clearRetainingCapacity();
     return self.events.items;
 }
 
-/// The events `playing` passes moving on by `dt`, collected; nothing of it changed.
-fn collectEvents(self: *RigSet, rig: Handle, playing: Playing, dt: f32) std.mem.Allocator.Error!void {
+/// The events `playing` passes moving on by `dt`, collected into `into`; nothing of it changed.
+fn collectEvents(self: *RigSet, into: *std.ArrayList(Event), rig: Handle, playing: Playing, dt: f32) std.mem.Allocator.Error!void {
     if (playing.ended) return;
     const moved = advanceTime(playing, dt);
     const Collect = struct {
-        set: *RigSet,
+        into: *std.ArrayList(Event),
+        allocator: std.mem.Allocator,
         rig: Handle,
         clip: *const Clip,
         failed: *bool,
         fn add(collect: @This(), event: Clip.Event) void {
-            collect.set.events.append(collect.set.allocator, .{ .rig = collect.rig, .clip = collect.clip, .id = event.id }) catch {
+            collect.into.append(collect.allocator, .{ .rig = collect.rig, .clip = collect.clip, .id = event.id }) catch {
                 collect.failed.* = true;
             };
         }
     };
     var failed = false;
-    const collect: Collect = .{ .set = self, .rig = rig, .clip = playing.clip, .failed = &failed };
+    const collect: Collect = .{ .into = into, .allocator = self.allocator, .rig = rig, .clip = playing.clip, .failed = &failed };
     const clip = playing.clip;
     if (moved.wraps == 0) {
         clip.findEvents(playing.time, moved.time, moved.ended, collect, Collect.add);
@@ -897,4 +971,122 @@ test "a group's light is the rig's until a clip keys it, as the last update pose
     try set.play(rig, &clip, .{ .start = 0.5, .speed = 0 });
     _ = try set.update(0);
     try std.testing.expectApproxEqAbs(@as(f32, 180), try set.groupLight(rig, 0), 1e-4);
+}
+
+test "a playing clip's speed and time are changed where it is, with no restart and its fade kept" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // Nothing playing: nothing to change.
+    try std.testing.expectError(error.PlaybackMissing, set.setSpeed(rig, 1));
+    try std.testing.expectError(error.PlaybackMissing, set.setTime(rig, 0));
+    try std.testing.expectError(error.PlaybackMissing, set.advance(rig, 0));
+
+    // Played fitted to half a second — twice its pace — then set back to its own: from where it got.
+    try set.play(rig, &fixture.clip, .{ .duration = 0.5 });
+    _ = try set.update(0.1);
+    try set.setSpeed(rig, 1);
+    _ = try set.update(0.1);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), (try set.playback(rig)).?.time, 1e-6);
+    try std.testing.expectError(error.PlaySpeedInvalid, set.setSpeed(rig, -1));
+    try std.testing.expectError(error.PlaySpeedInvalid, set.setSpeed(rig, std.math.nan(f32)));
+
+    // A looped clip wraps any time into its length, either way; the jump passes no event, `hit` at 0.5
+    // and `start` at 0 among them.
+    try set.setTime(rig, 1.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try set.playback(rig)).?.time, 1e-6);
+    try set.setTime(rig, -0.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), (try set.playback(rig)).?.time, 1e-6);
+    try std.testing.expectEqual(@as(usize, 0), (try set.update(0)).len);
+    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, std.math.inf(f32)));
+
+    // Played once: a time from 0 to its end, the end held; another refused.
+    try set.play(rig, &fixture.clip, .{ .loop = false });
+    try set.setTime(rig, 1);
+    try std.testing.expect((try set.playback(rig)).?.ended);
+    try set.setTime(rig, 0.5);
+    try std.testing.expect(!(try set.playback(rig)).?.ended);
+    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, 1.5));
+    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, -0.1));
+
+    // Fading in over a held clip: each acts on the clip fading in, and the fade keeps its own time — a
+    // quarter through, 67.5 of the 90 the held clip turns the arm.
+    try set.play(rig, &fixture.clip, .{ .start = 1, .speed = 0, .loop = false });
+    _ = try set.update(0);
+    try set.play(rig, &fixture.clip, .{ .start = 0, .speed = 0, .fade = 1 });
+    _ = try set.update(0.25);
+    try set.setSpeed(rig, 0);
+    try set.setTime(rig, 0);
+    try set.advance(rig, 0);
+    const instance = set.rigs.get(rig).?;
+    try std.testing.expectEqual(@as(f32, 0.25), instance.fade_elapsed);
+    try std.testing.expectEqual(@as(f32, 1), instance.previous.?.time);
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 67.5), instance.pose.locals[1].rotation, 1e-3);
+}
+
+test "a playing clip advanced by an amount reports each event it passes once, round a loop and at an end, in the next step" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // Standing still but for what the game advances it by: `start` at 0, `hit` at 0.5.
+    try set.play(rig, &fixture.clip, .{ .start = 0.75, .speed = 0 });
+    _ = try set.update(0);
+    // Across the seam, 0.75 to 0.25: `start` alone, reported by the next step and no other.
+    try set.advance(rig, 0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try set.playback(rig)).?.time, 1e-6);
+    const first = try set.update(1.0 / 60.0);
+    try std.testing.expectEqual(@as(usize, 1), first.len);
+    try std.testing.expectEqual(@as(u16, 0), first[0].id);
+    try std.testing.expectEqual(@as(usize, 0), (try set.update(1.0 / 60.0)).len);
+    // Once round from 0.25: `hit`, then `start`, each once, in order — and not scaled by the speed of 0.
+    try set.advance(rig, 1);
+    try set.advance(rig, 0);
+    const round = try set.update(0);
+    try std.testing.expectEqual(@as(usize, 2), round.len);
+    try std.testing.expectEqual(@as(u16, 1), round[0].id);
+    try std.testing.expectEqual(@as(u16, 0), round[1].id);
+    try std.testing.expectError(error.PlayAdvanceInvalid, set.advance(rig, -0.1));
+    try std.testing.expectError(error.PlayAdvanceInvalid, set.advance(rig, std.math.nan(f32)));
+
+    // Played once from 0.25: to its end, passing `hit`, and held there; on from there, nothing.
+    try set.play(rig, &fixture.clip, .{ .start = 0.25, .speed = 0, .loop = false });
+    try set.advance(rig, 2);
+    try std.testing.expect((try set.playback(rig)).?.ended);
+    try std.testing.expectEqual(@as(f32, 1), (try set.playback(rig)).?.time);
+    try set.advance(rig, 1);
+    const ended = try set.update(0);
+    try std.testing.expectEqual(@as(usize, 1), ended.len);
+    try std.testing.expectEqual(@as(u16, 1), ended[0].id);
+
+    // What a removed rig passed goes with it.
+    try set.play(rig, &fixture.clip, .{ .start = 0.25, .speed = 0 });
+    try set.advance(rig, 0.5);
+    set.remove(rig);
+    try std.testing.expectEqual(@as(usize, 0), (try set.update(0)).len);
+}
+
+test "an advance that runs out of memory moves nothing, and the advance after reports what it passes" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const rig = try fixture.set.add(&fixture.skeleton);
+    try fixture.set.play(rig, &fixture.clip, .{ .start = 0.25, .speed = 0 });
+    // Passing `hit` with no room to keep it: refused, the clip where it was.
+    var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 0 });
+    const allocator = fixture.set.allocator;
+    fixture.set.allocator = failing.allocator();
+    const failed = fixture.set.advance(rig, 0.5);
+    fixture.set.allocator = allocator;
+    try std.testing.expectError(error.OutOfMemory, failed);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try fixture.set.playback(rig)).?.time, 1e-6);
+    try std.testing.expectEqual(@as(usize, 0), (try fixture.set.update(0)).len);
+    try fixture.set.advance(rig, 0.5);
+    const reported = try fixture.set.update(0);
+    try std.testing.expectEqual(@as(usize, 1), reported.len);
+    try std.testing.expectEqual(@as(u16, 1), reported[0].id);
 }

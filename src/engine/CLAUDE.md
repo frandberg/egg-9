@@ -1590,6 +1590,17 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   clip replacing it owns the moment.
 - **A clip fitted to a duration** (`PlayOptions.duration`) is a speed, the clip's length over it: what a
   game timing its own phases asks — an attack wound up in its phase's time, whatever the clip's own.
+- **The game changes a playing clip where it is** (`setSpeed`, `setTime`, `advance`; `World2D.setRigSpeed`,
+  `rigTime`, `setRigTime`, `advanceRig`): what distance matching asks — a walk held at speed 0 and
+  advanced each step by the distance moved over its stride — with no restart and any fade kept. During
+  a fade each acts on the clip fading in: the one fading out is what the new one replaces, and the fade's
+  time is the steps', never moved by them. A speed set takes the place of one fitted to a duration. A
+  looped clip wraps a time set into its length; a one-shot refuses one outside it, as `play` refuses a
+  start (`error.PlayStartOutOfRange`) — not clamped, since a time past the end asked of a one-shot is a
+  caller's mistake a clamp would hide. **A jump passes nothing; an advance passes what it crosses**:
+  its events are collected as a step's, by its amount of the clip's own time rather than its speed's,
+  and reported by the next `update`, first — so `update`'s list stays the one place events come from,
+  valid until the next, and a world hands them on as its step's. Whole or not at all, as a step is.
 - **The game's own hold on a rig**: a bone overridden (`setOverride`) stands over every clip until set
   again; what a slot shows under clips is the game's to swap (`setAttachment`) — a part of the rig's, or
   one it adds to that rig alone (`addAttachment`), a weapon the rig file never named — and a clip keying
