@@ -48,7 +48,7 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name, its light in the world or the rig's frame and a slot drawing no inner edge — versions 1 to 4 read as 5 — rig-clip — its deforms, constraint keys and group keys checked against their rig, a group slot's edge, fade or shadow switched where it has none, and a group's light keyed where nothing falls away from it, refused by name — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name, its light in the world or the rig's frame and a slot drawing no inner edge, an ik compressing and one bone stretching — versions 1 to 5 read as 6 — rig-clip — its deforms, constraint keys and group keys checked against their rig, a group slot's edge, fade or shadow switched where it has none, and a group's light keyed where nothing falls away from it, refused by name — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
@@ -169,7 +169,11 @@ At the root:
     bent either way, off its parent's axis, under a parent or grandparent squashed, sheared or mirrored
     and under one it inherits less of, straight or stretched past its reach, off its axis too, a
     softness easing it never straight before the reach and with no jump, zero reach and zero length
-    without NaN, a target at its start moving nothing, the order each reads, three in turn, overrides
+    without NaN, a target at its start moving nothing, one bone compressed and stretched onto its target
+    by its x scale under a squashed, sheared or mirrored parent, a compressing chain posed straight
+    shortened straight by its mix, one posed bent keeping its angle with each bone as thick and square
+    as it was, compress and stretch together landing on every target, a softness eased before it
+    shortens, under parents squashed, sheared or mirrored, and no NaN at no reach, the order each reads, three in turn, overrides
     before them, a mix an overshooting curve keys held to 0 to 1, a game's target taken through the rig's placement and
     cleared, mixes and a bend keyed by a clip, a group's light and its slots' tones and switches keyed by a clip in place of the rig's — the light the short way round, a tone held to 0 or more, switches from half a mix — a clip keying a constraint's other kind refused by name,
     out of memory everywhere it allocates, a grouped slot resolved to its group, its place and its fades' bones; a pose's group

@@ -327,8 +327,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
       local-space transform constraint reads its target's own transform, which only setting that bone
       changes, so only that counts for it. An order the runtime worked out would make which
       constraint wins something no file says.
+    - **An ik constraint may `stretch` and `compress`** (version 6): stretch along its bones to reach a
+      target past them, and shorten along them to land on one nearer than they reach as posed, rather
+      than bending further — one bone or a chain, the chain keeping its posed bend
+      (`src/engine/CLAUDE.md`, rig2d). Not keyable by a clip, as `stretch` is not: they say how a chain
+      reaches, not a weight a clip eases.
     - **What the solver does not do is refused** (`RigConstraintIkOptionUnsupported`): a one-bone ik
-      that stretches or is soft, and a chain both — rather than read and silently dropped.
+      that is soft, and a chain both stretching and soft — rather than read and silently dropped.
     - **A world-space transform constraint moves only a bone inheriting `normal`**
       (`RigConstraintInheritUnsupported`): its local is set from its parent's world so it lands
       where the constraint says, which a bone ignoring part of its parent cannot be made to. **An ik
@@ -373,11 +378,12 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`) **and
       `max_groups` groups a rig** (`RigGroupCountUnsupported`): a renderer tells slots apart in a byte
       a pixel, and groups in a byte a part. Each refusal of a group is a `RigGroup…` error by name.
-  - **Versions grow by what they add**: a rig at version 5 and a clip at version 4 are read from
+  - **Versions grow by what they add**: a rig at version 6 and a clip at version 4 are read from
     version 1 (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without
     meshes or deforms, either a version-3 one without constraints or constraint tracks, a rig of any
-    earlier version a version-4 one without groups, and any a version-5 one whose groups are lit in the
-    world and edge every slot, and a clip of any earlier version a version-4 one without group tracks. The version is
+    earlier version a version-4 one without groups, any before 5 a version-5 one whose groups are lit
+    in the world and edge every slot, and any a version-6 one whose ik constraints neither compress
+    nor stretch one bone, and a clip of any earlier version a version-4 one without group tracks. The version is
     bumped so that a reader of an older version refuses a file that may hold them by its version, not
     by an unknown field; an older file that holds them anyway is read, since nothing it means changes.
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,

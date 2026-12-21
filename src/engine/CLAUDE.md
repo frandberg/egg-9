@@ -1698,11 +1698,28 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     posed, Spine's mix. **A chain's child inherits normal** (the format refuses less), so its turn is
     the parent's frame's. A target past the reach points the chain at its farthest, or stretches the
     parent's x scale — the child with it — until the straight chain reaches it, found by bisection too,
-    when the chain stretches; a one-bone chain aims its x axis, half round when it is mirrored. A softness, at most the reach, eases the
+    when the chain stretches; a one-bone chain aims its x axis, half round when it is mirrored, and
+    stretches or compresses by its x scale to land on a target past or short of its end. A softness, at most the reach, eases the
     distance toward the reach from that far short of it (`soften`, Spine's curve) and reaches it only
     that far past, so the chain never snaps straight. **Softness applies only to a chain that does not
     stretch**: Spine's softness ends at the reach, where a stretch would begin, so together they could
     only kink. A parent of no reach is left as posed; a target at the chain's start moves nothing.
+  - **A compressing chain shortens rather than bending further** (`compress`): nearer than it reaches
+    **at the bend it was posed with** — by the clip and the game, before the constraint — it keeps that
+    bend and draws its joint and end toward its start by one factor, the parent turned onto the line.
+    A 2D figure seen from in front bends its knee toward the camera, which on screen is a straight leg
+    growing shorter; two-bone ik alone can only bend it sideways, knock-kneed. So a leg posed straight
+    stays straight and shortens, one posed bent keeps its bend, and past the posed reach the chain bends
+    as without, the two meeting at the posed bend. **Not only short of the chain's fully bent reach**
+    (the nearest it can get), which would bend a straight leg sideways until it folded before
+    shortening it — the look compress exists to avoid. Spine's compress is one bone's; this is the two-
+    bone case built to that look. The parent's x scale carries the factor and the child's transform is
+    set so it draws as it was posed with its offset and length that factor — its linear part `D⁻¹ L D`
+    for the parent's `D = diag(factor, 1)` (`compressChild`) — so each bone is as thick as it was and
+    square to itself, which the parent's x scale alone would shear when bent. A softness eases the
+    distance first and the chain shortens to what it eased to, so the two never kink; with `stretch`
+    too the end lands on every target. A chain posed bent against its `bend` keeps that side while it
+    compresses and crosses to its bend's side past its posed reach.
   - **A target the game sets stands in place of the rig's target bone** (`RigSet.setIkTarget`): a point
     in the world, taken into the rig's space through its placement and scale as each update poses it,
     so it stays put in the world as the rig moves. **That is how a target in another rig, or on a part,
@@ -1717,7 +1734,7 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     in the rig, which moving any bone above it changes. A clip's mix is held to 0 to 1 where an
     overshooting curve would carry it past.
   - **Not built**: Spine's path and physics constraints, an ik chain of more than two bones, a
-    one-bone ik's stretch or softness, a chain both stretching and soft (each refused by name,
+    one-bone ik's softness, a chain both stretching and soft (each refused by name,
     `RigConstraintIkOptionUnsupported`), a transform constraint's offset in its target's frame,
     `uniform` stretching, and constraints keyed by the game's code beyond a target — a mix is a clip's
     to key.

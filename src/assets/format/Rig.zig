@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig", "version": 5,
+//!   "format": "egg9.rig", "version": 6,
 //!   "pixels_per_unit": 100,
 //!   "bones": [
 //!     { "name": "root" },
@@ -69,8 +69,10 @@
 //! and the game have posed them, in file order: a `transform` constraint eases a bone toward another
 //! bone's transform — a helper bone that keeps a skinned joint from pinching, a part that follows
 //! another — and an `ik` constraint turns one bone, or a chain of two, so its end reaches a target —
-//! a foot planted, a hand on a grip. Each reads the bones as the constraints before it left them, so
-//! a constraint's target is moved by no later one.
+//! a foot planted, a hand on a grip. An ik constraint may stretch its bones to reach a target past
+//! them, and compress them — shortening them as posed rather than bending further — to land on one
+//! nearer than their posed reach (`Constraint.Ik`). Each reads the bones as the constraints before it
+//! left them, so a constraint's target is moved by no later one.
 //!
 //! **A group draws slots as one silhouette** (`groups`, `Group`): its slots — each in one group at
 //! most — are drawn flat together, outlined around their whole shape, shaded on the side away from the
@@ -82,8 +84,9 @@
 //! or in the rig's own frame, turned and mirrored with the figure (`light_space`).
 //!
 //! **Versions.** A version-1 file is read as a version-2 file without meshes, either as a version-3
-//! file without constraints, any before 4 as a version-4 file without groups, and any as a version-5
-//! file whose groups are lit in the world and edge every slot: the version says which reader a file
+//! file without constraints, any before 4 as a version-4 file without groups, any before 5 as a
+//! version-5 file whose groups are lit in the world and edge every slot, and any as a version-6 file
+//! whose ik constraints neither compress nor stretch one bone: the version says which reader a file
 //! needs, so a reader of an older version refuses a file that may hold what it lacks by its version, not
 //! by a field it does not know.
 //!
@@ -101,7 +104,7 @@ const Rig = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig";
-pub const format_version = 5;
+pub const format_version = 6;
 /// The oldest version read, as a file of this version without what later ones added.
 pub const oldest_format_version = 1;
 
@@ -297,9 +300,19 @@ pub const Constraint = struct {
         bend: Bend = .positive,
         /// From 0 (the bones as posed) to 1 (reaching the target).
         mix: f32 = 1,
-        /// Whether a chain stretches along its bones to reach a target past its length, rather than
-        /// pointing straight at it.
+        /// Whether the bones stretch along themselves to reach a target past their length, rather than
+        /// pointing straight at it: one bone by its x scale, a chain by its parent's x scale, the child
+        /// with it.
         stretch: bool = false,
+        /// Whether the bones shorten along themselves to land on a target nearer than they reach as
+        /// posed, rather than bending further. One bone is aimed and shortened by its x scale. A chain
+        /// keeps the bend its clip and the game posed and shortens both bones alike — its joint and end
+        /// drawn to its start by one factor, each bone as long across as it was — so a chain posed
+        /// straight stays straight, the parent turned onto the line to the target; past its posed
+        /// reach it bends as without. A leg seen from in front bending its knee toward the camera,
+        /// which on screen is a straight leg growing shorter. With `stretch` too the end lands on any
+        /// target. A softness eases the distance first and the chain shortens to what it eased to.
+        compress: bool = false,
         /// How far short of its full length, in the rig's pixels, a chain starts easing toward straight,
         /// so it never snaps straight as the target moves away. 0 straightens only at full reach.
         softness: f32 = 0,
@@ -494,7 +507,7 @@ pub const ValidateError = error{
     /// A constraint's target, or a bone above it, moved by a constraint after it: it would read its
     /// target before the target is where it ends up.
     RigConstraintOrderInvalid,
-    /// A one-bone ik that stretches or is soft, or a chain both: what the solver does not do.
+    /// A one-bone ik that is soft, or a chain both stretching and soft: what the solver does not do.
     RigConstraintIkOptionUnsupported,
     /// More groups than `max_groups`.
     RigGroupCountUnsupported,
@@ -676,9 +689,9 @@ fn validateConstraint(self: Rig, constraint: Constraint) ValidateError!void {
         try checkMixes(&.{ik.mix});
         try checkFinite(&.{ik.softness});
         if (ik.softness < 0) return error.RigConstraintSoftnessInvalid;
-        // A stretch and a softness are a chain's, and a stretching chain is not soft: the solver would
-        // drop what it cannot honor, so the file may not say it.
-        if (ik.bones.len == 1 and (ik.stretch or ik.softness > 0)) return error.RigConstraintIkOptionUnsupported;
+        // A softness is a chain's, and a stretching chain is not soft: the solver would drop what it
+        // cannot honor, so the file may not say it.
+        if (ik.bones.len == 1 and ik.softness > 0) return error.RigConstraintIkOptionUnsupported;
         if (ik.stretch and ik.softness > 0) return error.RigConstraintIkOptionUnsupported;
     }
     if (self.findConstraintTarget(constraint)) |target| {
@@ -845,7 +858,7 @@ test "a rig that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigFileUnrecognized, .json = "{\"format\": \"egg9.tilemap\", \"version\": 1}" },
-        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 6, \"bones\": []}" },
+        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 7, \"bones\": []}" },
         .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 0, \"bones\": []}" },
         .{ .error_name = error.RigBonesEmpty, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": []}" },
         .{ .error_name = error.RigPixelsPerUnitInvalid, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"pixels_per_unit\": 0, \"bones\": [{\"name\": \"a\"}]}" },
@@ -872,11 +885,11 @@ test "a rig that is not whole is refused by name" {
     try std.testing.expectError(error.RigNameNotUtf8, (Rig{ .bones = &bad_name }).validate());
 }
 
-test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, any before 4 without groups and any before 5 lit in the world" {
+test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, any before 4 without groups, any before 5 lit in the world and any before 6 compressing nothing" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const head = "\"bones\": [{\"name\": \"a\"}], \"attachments\": [{\"name\": \"x\", \"atlas\": \"" ++ test_atlas ++ "\", \"sprite\": \"x\"}]}";
-    for ([_][]const u8{ "1", "2", "3", "4", "5" }) |version| {
+    for ([_][]const u8{ "1", "2", "3", "4", "5", "6" }) |version| {
         const rig = try parse(arena.allocator(), try std.mem.concat(arena.allocator(), u8, &.{ "{\"format\": \"egg9.rig\", \"version\": ", version, ", ", head }));
         try std.testing.expectEqual(@as(?Mesh, null), rig.attachments[0].mesh);
         try std.testing.expectEqual(@as(usize, 0), rig.constraints.len);
@@ -886,6 +899,10 @@ test "a version-1 rig is read without meshes, a version-1 or 2 rig without const
         "\"groups\": [{\"name\": \"g\", \"slots\": [{\"slot\": \"s\"}]}]}");
     try std.testing.expectEqual(LightSpace.world, v4.groups[0].light_space);
     try std.testing.expect(v4.groups[0].slots[0].edge);
+    const v5 = try parse(arena.allocator(), "{\"format\": \"egg9.rig\", \"version\": 5, \"bones\": [{\"name\": \"a\", \"length\": 1}], " ++
+        "\"constraints\": [{\"name\": \"c\", \"ik\": {\"bones\": [\"a\"]}}]}");
+    try std.testing.expect(!v5.constraints[0].ik.?.compress);
+    try std.testing.expect(!v5.constraints[0].ik.?.stretch);
 }
 
 /// The bones the constraint tests name: a chain `upper` → `lower` under `root`, a `helper` and a
@@ -906,9 +923,10 @@ test "a rig's constraints are read with their defaults, each of one kind, and fo
         \\ {"name": "reach", "ik": {"bones": ["upper", "lower"], "target": "target", "bend": "negative", "mix": 0.75, "softness": 4}},
         \\ {"name": "elbow", "transform": {"bone": "helper", "target": "lower", "space": "world", "translate": 1, "scale": 0.25, "shear": 1,
         \\                                 "offset": {"rotation": 90, "x": 3, "y": -2, "scale_x": 0.5, "scale_y": 1, "shear_y": 10}}},
-        \\ {"name": "point", "ik": {"bones": ["cape"]}}]}
+        \\ {"name": "point", "ik": {"bones": ["cape"]}},
+        \\ {"name": "shorten", "ik": {"bones": ["helper"], "compress": true, "stretch": true}}]}
     );
-    try std.testing.expectEqual(@as(usize, 4), rig.constraints.len);
+    try std.testing.expectEqual(@as(usize, 5), rig.constraints.len);
     const follow = rig.constraints[0];
     try std.testing.expectEqual(Constraint.Kind.transform, follow.kind());
     try std.testing.expectEqual(Constraint.Space.local, follow.transform.?.space);
@@ -924,13 +942,18 @@ test "a rig's constraints are read with their defaults, each of one kind, and fo
     try std.testing.expectEqual(Constraint.Bend.negative, reach.ik.?.bend);
     try std.testing.expectEqual(@as(f32, 0.75), reach.ik.?.mix);
     try std.testing.expect(!reach.ik.?.stretch);
+    try std.testing.expect(!reach.ik.?.compress);
     try std.testing.expectEqual(@as(f32, 4), reach.ik.?.softness);
     const point = rig.constraints[3].ik.?;
     try std.testing.expectEqual(@as(?[]const u8, null), point.target);
     try std.testing.expectEqual(Constraint.Bend.positive, point.bend);
     try std.testing.expectEqual(@as(f32, 1), point.mix);
     try std.testing.expect(!point.stretch);
+    try std.testing.expect(!point.compress);
     try std.testing.expectEqual(@as(f32, 0), point.softness);
+    // One bone compressing and stretching, as a chain may.
+    const shorten = rig.constraints[4].ik.?;
+    try std.testing.expect(shorten.compress and shorten.stretch);
     try std.testing.expectEqual(@as(?usize, 1), rig.findConstraint("reach"));
     try std.testing.expectEqual(@as(?usize, null), rig.findConstraint("grip"));
 }
@@ -976,7 +999,6 @@ test "a constraint that is not whole is refused by name" {
         .{ .error_name = error.RigConstraintOrderInvalid, .constraints = "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"lower\"}}, {\"name\": \"b\", \"ik\": {\"bones\": [\"upper\", \"lower\"], \"target\": \"target\"}}]" },
         // The constraint moving the target not the next but one after it.
         .{ .error_name = error.RigConstraintOrderInvalid, .constraints = "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"target\"}}, {\"name\": \"b\", \"ik\": {\"bones\": [\"cape\"]}}, {\"name\": \"c\", \"ik\": {\"bones\": [\"target\"], \"target\": \"upper\"}}]" },
-        .{ .error_name = error.RigConstraintIkOptionUnsupported, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\"], \"stretch\": true}}]" },
         .{ .error_name = error.RigConstraintIkOptionUnsupported, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\"], \"softness\": 2}}]" },
         .{ .error_name = error.RigConstraintIkOptionUnsupported, .constraints = "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\", \"lower\"], \"stretch\": true, \"softness\": 2}}]" },
         .{ .error_name = error.UnknownField, .constraints = "[{\"name\": \"c\", \"transform\": {\"bone\": \"helper\", \"target\": \"target\", \"mix\": 1}}]" },
@@ -990,6 +1012,8 @@ test "a constraint that is not whole is refused by name" {
     // a target under the bone it moves is no cycle, and one under a bone a later constraint moves is in
     // order.
     _ = try parse(allocator, constraint_test_head ++ "[{\"name\": \"a\", \"transform\": {\"bone\": \"upper\", \"target\": \"lower\"}}]}");
+    // A compressing chain may be soft: it shortens to the distance the softness eased to.
+    _ = try parse(allocator, constraint_test_head ++ "[{\"name\": \"c\", \"ik\": {\"bones\": [\"upper\", \"lower\"], \"compress\": true, \"softness\": 2}}]}");
     _ = try parse(allocator, constraint_test_head ++ "[{\"name\": \"a\", \"transform\": {\"bone\": \"helper\", \"target\": \"lower\"}}, {\"name\": \"b\", \"transform\": {\"bone\": \"upper\", \"target\": \"root\"}}]}");
     // Values no JSON number spells, when a rig is made in code.
     const bones = [_]Bone{ .{ .name = "a" }, .{ .name = "b" } };

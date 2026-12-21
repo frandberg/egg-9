@@ -14,8 +14,10 @@
 //! frame (`bendChain`), the joint to the left of the line to the target in the rig for a positive bend.
 //! Past the chain's reach it points straight at the target, or the parent stretches along its x axis to
 //! reach it (`stretch`); a softness eases the chain toward straight from that far short of its reach
-//! (`soften`), at most the reach. Each bone's rotation, and a stretch, is eased by the mix from where it
-//! was posed.
+//! (`soften`), at most the reach. Nearer than the chain reaches at the bend it was posed with, it may
+//! keep that bend and shorten both bones alike to land on the target (`compress`, `compressChild`). One
+//! bone stretches and compresses by its x scale. Each bone's rotation, a stretch and a compression are
+//! eased by the mix from where they were posed.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -50,17 +52,7 @@ fn applyTransform(skeleton: *const Skeleton, transform: Skeleton.Constraint.Tran
             var placed = decompose(worlds[transform.bone], 0);
             easeToward(&placed, decompose(worlds[transform.target], 0), transform.offset, mixes);
             const local = &locals[transform.bone];
-            var next = decompose(math.Matrix.mulMat(parent_inverse, placed.mat4()), local.shear_x);
-            // The same matrix taken apart nearest the bone's own transform: a mirrored bone keeps its
-            // negative x scale, as the clips and constraints after it read it, rather than turning half
-            // round with its y scale negated; and its rotation keeps on from where it was.
-            if ((next.scale_x < 0) != (local.scale_x < 0)) {
-                next.scale_x = -next.scale_x;
-                next.scale_y = -next.scale_y;
-                next.rotation += 180;
-            }
-            next.rotation = local.rotation + wrapDegrees(next.rotation - local.rotation);
-            local.* = next;
+            local.* = decomposeNear(math.Matrix.mulMat(parent_inverse, placed.mat4()), local.*);
         },
     }
 }
@@ -74,6 +66,21 @@ fn easeToward(bone: *Skeleton.Local, target: Skeleton.Local, offset: asset.Rig.C
     bone.scale_x += mixes.scale * (target.scale_x + offset.scale_x - bone.scale_x);
     bone.scale_y += mixes.scale * (target.scale_y + offset.scale_y - bone.scale_y);
     bone.shear_y += mixes.shear * wrapDegrees(target.shear_y + offset.shear_y - bone.shear_y);
+}
+
+/// The transform whose matrix is `matrix`, taken apart nearest `local`, the bone's own transform: its x
+/// axis's shear kept; a mirrored bone keeping its negative x scale, as the clips and constraints after
+/// it read it, rather than turning half round with its y scale negated; and its rotation keeping on
+/// from where it was.
+fn decomposeNear(matrix: math.Mat4f, local: Skeleton.Local) Skeleton.Local {
+    var next = decompose(matrix, local.shear_x);
+    if ((next.scale_x < 0) != (local.scale_x < 0)) {
+        next.scale_x = -next.scale_x;
+        next.scale_y = -next.scale_y;
+        next.rotation += 180;
+    }
+    next.rotation = local.rotation + wrapDegrees(next.rotation - local.rotation);
+    return next;
 }
 
 /// The transform whose matrix (`Skeleton.Local.mat4`) is `matrix`, its x axis's shear `shear_x`: the
@@ -103,11 +110,30 @@ fn applyIk(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, mixes: Skeleto
     const target = game_target orelse findOrigin(worlds[ik.target orelse return]);
     const child = ik.child orelse {
         const local = &locals[ik.parent];
-        const aim = findAim(skeleton, ik.parent, findParentWorld(skeleton, worlds, ik.parent), local.*, findOrigin(worlds[ik.parent]), target) orelse return;
+        const parent_world = findParentWorld(skeleton, worlds, ik.parent);
+        const origin = findOrigin(worlds[ik.parent]);
+        const aim = findAim(skeleton, ik.parent, parent_world, local.*, origin, target) orelse return;
+        const scale = findBoneScale(skeleton, ik, parent_world, local.*, origin, target);
         local.rotation += mixes.mix * wrapDegrees(aim - local.rotation);
+        local.scale_x *= (scale - 1) * mixes.mix + 1;
         return;
     };
     bendChain(skeleton, ik, child, mixes, target, locals, worlds);
+}
+
+/// How much one bone, posed as `local` under `parent_world` from `origin`, scales its x axis so its end
+/// lands on `target` once aimed at it: in the frame it inherits, where its end is its length times its
+/// x scale along its turned x axis — 1 when it does not stretch to a target past its end or compress to
+/// one before it, or has no length.
+fn findBoneScale(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, parent_world: math.Mat4f, local: Skeleton.Local, origin: math.Vec2f, target: math.Vec2f) f32 {
+    if (!ik.stretch and !ik.compress) return 1;
+    const inverse = Skeleton.invertAffine(Skeleton.composeInherited(parent_world, identity, skeleton.bones[ik.parent].inherit)) orelse return 1;
+    const distance = measureLength(applyLinear(inverse, .{ .x = target.x - origin.x, .y = target.y - origin.y }));
+    const reach = @abs(local.scale_x) * skeleton.rig.bones[ik.parent].length;
+    if (reach == 0) return 1;
+    const scale = distance / reach;
+    if ((scale > 1 and !ik.stretch) or (scale < 1 and !ik.compress)) return 1;
+    return scale;
 }
 
 /// A two-bone chain bent so its end reaches `target`, solved in its parent's inherited frame — what the
@@ -117,7 +143,9 @@ fn applyIk(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, mixes: Skeleto
 /// law of cosines answers it; under one squashed or sheared it is an ellipse, so the child's turn is
 /// found as the reach equal to the distance — bracketed by sampling the turn, refined by halving — and
 /// the parent's turn then lays that reach along the line to the target. A negative scale is in `M` and
-/// the child's reach like any other, so a mirrored bone bends the right way.
+/// the child's reach like any other, so a mirrored bone bends the right way. A compressing chain nearer
+/// than its posed reach keeps its posed bend, the end scaled onto the target by one factor, which the
+/// parent's x scale and the child's transform carry (`compressChild`).
 fn bendChain(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, child: u16, mixes: Skeleton.Mixes, target: math.Vec2f, locals: []Skeleton.Local, worlds: []const math.Mat4f) void {
     const parent = ik.parent;
     const start = findOrigin(worlds[parent]);
@@ -141,6 +169,7 @@ fn bendChain(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, child: u16, 
     // The child's turn, in radians, and how much the parent stretches along its x axis.
     var stretch: f64 = 1;
     var bend: f64 = std.math.degreesToRadians(@as(f64, child_local.rotation));
+    const posed_bend = bend;
     const extent = chain.findExtent();
     // A softness eases the end toward the farthest reach from that far short of it (`soften`), which it
     // gets to only that far past; a stretching chain is not soft (`asset.Rig.Constraint.Ik`).
@@ -148,7 +177,12 @@ fn bendChain(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, child: u16, 
         soften(@floatCast(distance), @floatCast(extent.most), @min(ik.softness, @as(f32, @floatCast(extent.most))))
     else
         distance;
-    if (reached >= extent.most) {
+    // How much a compressing chain shortens: the end at its posed bend drawn onto what is reached.
+    var compress: f64 = 1;
+    const posed_reach = chain.findDistance(posed_bend);
+    if (ik.compress and reached < posed_reach) {
+        compress = reached / posed_reach;
+    } else if (reached >= extent.most) {
         if (ik.stretch and extent.most > 0) {
             stretch = chain.findStretch(distance);
             chain.stretch = stretch;
@@ -168,8 +202,22 @@ fn bendChain(skeleton: *const Skeleton, ik: Skeleton.Constraint.Ik, child: u16, 
     const turn_degrees: f32 = @floatCast(std.math.radiansToDegrees(turn));
     const bend_degrees: f32 = @floatCast(std.math.radiansToDegrees(bend));
     locals[parent].rotation += mix * wrapDegrees(turn_degrees - parent_local.rotation);
-    locals[parent].scale_x *= (@as(f32, @floatCast(stretch)) - 1) * mix + 1;
+    locals[parent].scale_x *= (@as(f32, @floatCast(stretch * compress)) - 1) * mix + 1;
     locals[child].rotation += mix * wrapDegrees(bend_degrees - child_local.rotation);
+    if (compress != 1) locals[child] = compressChild(locals[child], (@as(f32, @floatCast(compress)) - 1) * mix + 1);
+}
+
+/// The child's transform once its parent's x scale is multiplied by `factor`, drawn as the child was
+/// with its offset and its own length both `factor` as long and nothing turned: the parent's scale is
+/// its matrix times `D = diag(factor, 1)` on the right, so the child's linear part becomes `D⁻¹ L D` —
+/// its x axis scaled, then the parent's stretch undone — and its offset `D⁻¹ · factor · offset`, its y
+/// `factor` as far. Its y axis, across the bone, is then as long in the rig as it was.
+fn compressChild(local: Skeleton.Local, factor: f32) Skeleton.Local {
+    var matrix = local.mat4();
+    matrix[0][1] *= factor;
+    matrix[1][0] /= factor;
+    matrix[3][1] *= factor;
+    return decomposeNear(matrix, local);
 }
 
 /// A two-bone chain in its parent's inherited frame, before the parent turns — in `f64`: near the
@@ -673,11 +721,16 @@ test "constraints apply in order, each reading the bones as the ones before it l
     try expectAngle(95, findAxisAngle(fixture.worlds[bones.cap]));
 }
 
-/// The constraint rig with `old` replaced by `new`, at rest with every constraint applied.
+/// The constraint rig with `old` replaced by `new`.
 fn initVariant(fixture: *Fixture, arena: std.mem.Allocator, old: []const u8, new: []const u8) !void {
-    const json = try std.mem.replaceOwned(u8, arena, Skeleton.testing.constraint_rig_json, old, new);
-    try std.testing.expect(!std.mem.eql(u8, json, Skeleton.testing.constraint_rig_json));
-    try fixture.init(json);
+    try initVariantOf(fixture, arena, Skeleton.testing.constraint_rig_json, old, new);
+}
+
+/// The rig `json` with `old` replaced by `new`, which must be in it.
+fn initVariantOf(fixture: *Fixture, arena: std.mem.Allocator, json: []const u8, old: []const u8, new: []const u8) !void {
+    const changed = try std.mem.replaceOwned(u8, arena, json, old, new);
+    try std.testing.expect(!std.mem.eql(u8, changed, json));
+    try fixture.init(changed);
 }
 
 /// Whether the joint at `joint` is counterclockwise of the line from the origin to `target`.
@@ -811,4 +864,240 @@ test "three constraints apply in order, the last reading what the first two left
     try expectAngle(30, fixture.pose.locals[1].rotation);
     try expectAngle(60, fixture.pose.locals[2].rotation);
     try expectAngle(90, fixture.pose.locals[3].rotation);
+}
+
+/// A rig of one bone of length 10 at the origin with a `tip` at its end, aimed by `options`, under a
+/// root as `root` says.
+fn initOneBone(fixture: *Fixture, arena: std.mem.Allocator, root: []const u8, options: []const u8) !void {
+    try fixture.init(try std.mem.concat(arena, u8, &.{
+        "{\"format\": \"egg9.rig\", \"version\": 6, \"bones\": [",                                                                   root,    ", {\"name\": \"arm\", \"parent\": \"root\", \"length\": 10}, ",
+        "{\"name\": \"tip\", \"parent\": \"arm\", \"x\": 10}], \"constraints\": [{\"name\": \"aim\", \"ik\": {\"bones\": [\"arm\"]", options, "}}]}",
+    }));
+}
+
+test "one bone compresses along itself onto a nearer target and stretches onto a farther one, each only when it says" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var both: Fixture = undefined;
+    try initOneBone(&both, arena.allocator(), "{\"name\": \"root\"}", ", \"compress\": true, \"stretch\": true");
+    defer both.deinit();
+    // 6 straight up of a bone of 10: turned a quarter, 6/10 as long, the tip on the target.
+    both.applyReaching(.{ .x = 0, .y = 6 });
+    try expectAngle(90, both.pose.locals[1].rotation);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), both.pose.locals[1].scale_x, 1e-5);
+    try expectVec(.{ 0, 6 }, both.findStart(2));
+    // 15 up: 15/10 as long.
+    both.applyReaching(.{ .x = 0, .y = 15 });
+    try std.testing.expectApproxEqAbs(@as(f32, 1.5), both.pose.locals[1].scale_x, 1e-5);
+    try expectVec(.{ 0, 15 }, both.findStart(2));
+    // At half its mix, half way: turned 45, 0.8 as long.
+    both.pose.reset(&both.skeleton);
+    both.pose.mixes[0].mix = 0.5;
+    var targets: [1]?math.Vec2f = .{.{ .x = 0, .y = 6 }};
+    apply(&both.skeleton, &both.pose, &targets, both.worlds);
+    try expectAngle(45, both.pose.locals[1].rotation);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.8), both.pose.locals[1].scale_x, 1e-5);
+
+    // Compressing only: a farther target is pointed at, the bone kept at its length.
+    var compressing: Fixture = undefined;
+    try initOneBone(&compressing, arena.allocator(), "{\"name\": \"root\"}", ", \"compress\": true");
+    defer compressing.deinit();
+    compressing.applyReaching(.{ .x = 0, .y = 15 });
+    try std.testing.expectEqual(@as(f32, 1), compressing.pose.locals[1].scale_x);
+    try expectVec(.{ 0, 10 }, compressing.findStart(2));
+    // Stretching only: a nearer one is pointed at, the tip past it.
+    var stretching: Fixture = undefined;
+    try initOneBone(&stretching, arena.allocator(), "{\"name\": \"root\"}", ", \"stretch\": true");
+    defer stretching.deinit();
+    stretching.applyReaching(.{ .x = 0, .y = 6 });
+    try std.testing.expectEqual(@as(f32, 1), stretching.pose.locals[1].scale_x);
+    try expectVec(.{ 0, 10 }, stretching.findStart(2));
+}
+
+test "one bone under a squashed, sheared or mirrored parent compresses onto its target exactly" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    // A root twice as tall: the target (2, 6) is (2, 3) in the frame the bone inherits, so √13/10 as
+    // long, and that frame carries the tip back to (2, 6). Mirrored, it is (-2, 6), √40/10. Sheared, it
+    // lands the same.
+    const roots = [_][]const u8{ "{\"name\": \"root\", \"scale_y\": 2}", "{\"name\": \"root\", \"scale_x\": -1}", "{\"name\": \"root\", \"shear_y\": 30}" };
+    const scales = [_]?f32{ @sqrt(13.0) / 10.0, @sqrt(40.0) / 10.0, null };
+    for (roots, scales) |root, scale| {
+        var fixture: Fixture = undefined;
+        try initOneBone(&fixture, arena.allocator(), root, ", \"compress\": true");
+        defer fixture.deinit();
+        fixture.applyReaching(.{ .x = 2, .y = 6 });
+        try expectVec(.{ 2, 6 }, fixture.findStart(2));
+        if (scale) |expected| try std.testing.expectApproxEqAbs(expected, fixture.pose.locals[1].scale_x, 1e-5);
+    }
+}
+
+/// The length of a matrix's x or y axis.
+fn measureAxis(axis: @Vector(4, f32)) f32 {
+    return @sqrt(axis[0] * axis[0] + axis[1] * axis[1]);
+}
+
+test "a compressing chain posed straight shortens straight onto a nearer target, by its mix" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var fixture: Fixture = undefined;
+    try initVariant(&fixture, arena.allocator(), "\"target\": \"goal\"}", "\"target\": \"goal\", \"compress\": true}");
+    defer fixture.deinit();
+    // At rest both bones lie along x, 20 long. 12 straight up: turned a quarter, still straight, both
+    // 12/20 as long — the joint at 6 and the hand on the target.
+    fixture.applyReaching(.{ .x = 0, .y = 12 });
+    try expectAngle(90, fixture.pose.locals[bones.upper].rotation);
+    try expectAngle(0, fixture.pose.locals[bones.lower].rotation);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), fixture.pose.locals[bones.upper].scale_x, 1e-5);
+    try expectVec(.{ 0, 6 }, fixture.findStart(bones.lower));
+    try expectVec(.{ 0, 12 }, fixture.findStart(bones.hand));
+    // Each bone as thick as it was.
+    try std.testing.expectApproxEqAbs(@as(f32, 1), measureAxis(fixture.worlds[bones.upper][1]), 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), measureAxis(fixture.worlds[bones.lower][1]), 1e-5);
+    // At half its mix: turned 45, 0.8 as long, still straight.
+    fixture.pose.reset(&fixture.skeleton);
+    fixture.pose.mixes[0].mix = 0.5;
+    var targets: [2]?math.Vec2f = .{ .{ .x = 0, .y = 12 }, null };
+    apply(&fixture.skeleton, &fixture.pose, &targets, fixture.worlds);
+    try expectAngle(45, fixture.pose.locals[bones.upper].rotation);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.8), fixture.pose.locals[bones.upper].scale_x, 1e-5);
+    try expectAngle(0, fixture.pose.locals[bones.lower].rotation);
+    // Past its posed reach of 20 it does as without: straight at its full length.
+    fixture.applyReaching(.{ .x = 0, .y = 30 });
+    try std.testing.expectEqual(@as(f32, 1), fixture.pose.locals[bones.upper].scale_x);
+    try expectVec(.{ 0, 20 }, fixture.findStart(bones.hand));
+}
+
+test "a compressing chain posed bent keeps its angle and shortens both bones alike" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var fixture: Fixture = undefined;
+    const json = try std.mem.replaceOwned(u8, arena.allocator(), Skeleton.testing.constraint_rig_json, "\"x\": 10, \"length\": 10},", "\"x\": 10, \"length\": 10, \"rotation\": 90},");
+    try initVariantOf(&fixture, arena.allocator(), json, "\"target\": \"goal\"}", "\"target\": \"goal\", \"compress\": true}");
+    defer fixture.deinit();
+    // Posed bent a quarter, its end at (10, 10), √200 away at 45. A target 10 straight up: shortened by
+    // 10/√200 = 1/√2, the chain turned 45 onto it — the joint 10/√2 along 45, at (5, 5), the lower bone
+    // still a quarter past the upper, at 135 in the rig, each bone 1/√2 as long and as thick as it was,
+    // square to itself.
+    fixture.applyReaching(.{ .x = 0, .y = 10 });
+    const factor = 1 / @sqrt(@as(f32, 2));
+    try expectVec(.{ 5, 5 }, fixture.findStart(bones.lower));
+    try expectVec(.{ 0, 10 }, fixture.findStart(bones.hand));
+    try expectAngle(45, findAxisAngle(fixture.worlds[bones.upper]));
+    try expectAngle(135, findAxisAngle(fixture.worlds[bones.lower]));
+    for ([_]u16{ bones.upper, bones.lower }) |bone| {
+        const world = fixture.worlds[bone];
+        try std.testing.expectApproxEqAbs(factor, measureAxis(world[0]), 1e-5);
+        try std.testing.expectApproxEqAbs(@as(f32, 1), measureAxis(world[1]), 1e-5);
+        try std.testing.expectApproxEqAbs(@as(f32, 0), world[0][0] * world[1][0] + world[0][1] * world[1][1], 1e-5);
+    }
+}
+
+test "a chain compressing and stretching lands on every target, posed straight or bent" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const bent = try std.mem.replaceOwned(u8, arena.allocator(), Skeleton.testing.constraint_rig_json, "\"x\": 10, \"length\": 10},", "\"x\": 10, \"length\": 10, \"rotation\": 60},");
+    for ([_][]const u8{ Skeleton.testing.constraint_rig_json, bent }) |json| {
+        var fixture: Fixture = undefined;
+        try initVariantOf(&fixture, arena.allocator(), json, "\"target\": \"goal\"}", "\"target\": \"goal\", \"compress\": true, \"stretch\": true}");
+        defer fixture.deinit();
+        var distance: f32 = 0.5;
+        while (distance <= 40) : (distance += 0.5) {
+            const target: math.Vec2f = .{ .x = -0.6 * distance, .y = 0.8 * distance };
+            fixture.applyReaching(target);
+            const hand = fixture.findStart(bones.hand);
+            try std.testing.expectApproxEqAbs(target.x, hand.x, 1e-3);
+            try std.testing.expectApproxEqAbs(target.y, hand.y, 1e-3);
+        }
+    }
+}
+
+test "a soft compressing chain shortens to the distance its softness eased to, straight" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var fixture: Fixture = undefined;
+    try initVariant(&fixture, arena.allocator(), "\"target\": \"goal\"}", "\"target\": \"goal\", \"compress\": true, \"softness\": 4}");
+    defer fixture.deinit();
+    // At the reach, 20, eased to 19 (as a soft chain alone): shortened to 19/20, not bent.
+    fixture.applyReaching(.{ .x = 0, .y = 20 });
+    try expectVec(.{ 0, 19 }, fixture.findStart(bones.hand));
+    try expectAngle(0, fixture.pose.locals[bones.lower].rotation);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.95), fixture.pose.locals[bones.upper].scale_x, 1e-5);
+    // Below the softness, on the target.
+    fixture.applyReaching(.{ .x = 0, .y = 10 });
+    try expectVec(.{ 0, 10 }, fixture.findStart(bones.hand));
+    try expectAngle(0, fixture.pose.locals[bones.lower].rotation);
+}
+
+/// Whether `point` lies on the line through `a` and `b`.
+fn isOnLine(a: math.Vec2f, b: math.Vec2f, point: math.Vec2f) bool {
+    return @abs((b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)) < 1e-3;
+}
+
+test "a compressing chain under a squashed, sheared or mirrored parent or grandparent lands on its target, straight" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const upper = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10}";
+    const lower = "{\"name\": \"lower\", \"parent\": \"upper\", \"x\": 10, \"length\": 10}";
+    const root = "{\"name\": \"root\"}";
+    const Variant = struct { old: []const u8, new: []const u8 };
+    const variants = [_]Variant{
+        .{ .old = upper, .new = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"scale_y\": 2}" },
+        .{ .old = upper, .new = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"shear_y\": 30}" },
+        .{ .old = root, .new = "{\"name\": \"root\", \"scale_y\": 2}" },
+        .{ .old = root, .new = "{\"name\": \"root\", \"shear_y\": 30}" },
+        .{ .old = upper, .new = "{\"name\": \"upper\", \"parent\": \"root\", \"length\": 10, \"scale_x\": -1}" },
+        // Mirrored and turned half round, the lower bone still points on along the upper.
+        .{ .old = lower, .new = "{\"name\": \"lower\", \"parent\": \"upper\", \"x\": 10, \"length\": 10, \"scale_x\": -1, \"rotation\": 180}" },
+        .{ .old = root, .new = "{\"name\": \"root\", \"scale_x\": -1}" },
+    };
+    for (variants) |variant| {
+        const json = try std.mem.replaceOwned(u8, arena.allocator(), Skeleton.testing.constraint_rig_json, variant.old, variant.new);
+        var fixture: Fixture = undefined;
+        try initVariantOf(&fixture, arena.allocator(), json, "\"target\": \"goal\"}", "\"target\": \"goal\", \"compress\": true}");
+        defer fixture.deinit();
+        // Each posed straight, whatever its frame: a target a few units away is landed on, the joint on
+        // the line from the start to it.
+        const target: math.Vec2f = .{ .x = 2, .y = 3 };
+        fixture.applyReaching(target);
+        const hand = fixture.findStart(bones.hand);
+        try std.testing.expectApproxEqAbs(target.x, hand.x, 1e-3);
+        try std.testing.expectApproxEqAbs(target.y, hand.y, 1e-3);
+        try std.testing.expect(isOnLine(.{ .x = 0, .y = 0 }, target, fixture.findStart(bones.lower)));
+    }
+}
+
+test "a compressing chain or bone of no reach and a target at the start move nothing to NaN" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const chains = [_][]const u8{
+        try std.mem.replaceOwned(u8, arena.allocator(), Skeleton.testing.constraint_rig_json, "\"parent\": \"upper\", \"x\": 10, \"length\": 10", "\"parent\": \"upper\", \"length\": 0"),
+        try std.mem.replaceOwned(u8, arena.allocator(), Skeleton.testing.constraint_rig_json, "\"x\": 10, \"length\": 10}", "\"x\": 10, \"length\": 0}"),
+        Skeleton.testing.constraint_rig_json,
+    };
+    for (chains) |json| {
+        var fixture: Fixture = undefined;
+        try initVariantOf(&fixture, arena.allocator(), json, "\"target\": \"goal\"}", "\"target\": \"goal\", \"compress\": true, \"stretch\": true}");
+        defer fixture.deinit();
+        for ([_]math.Vec2f{ .{ .x = 5, .y = 5 }, .{ .x = 0, .y = 0 }, .{ .x = 1e-6, .y = 0 } }) |target| {
+            fixture.applyReaching(target);
+            try expectFinite(&fixture);
+        }
+    }
+    var bone: Fixture = undefined;
+    try bone.init(
+        \\{"format": "egg9.rig", "version": 6, "bones": [{"name": "root"}, {"name": "arm", "parent": "root"}],
+        \\ "constraints": [{"name": "aim", "ik": {"bones": ["arm"], "compress": true, "stretch": true}}]}
+    );
+    defer bone.deinit();
+    for ([_]math.Vec2f{ .{ .x = 5, .y = 5 }, .{ .x = 0, .y = 0 } }) |target| {
+        bone.applyReaching(target);
+        try expectFinite(&bone);
+        try std.testing.expectEqual(@as(f32, 1), bone.pose.locals[1].scale_x);
+    }
+}
+
+fn expectFinite(fixture: *const Fixture) !void {
+    for (fixture.pose.locals) |local| inline for (@typeInfo(Skeleton.Local).@"struct".field_names) |name| try std.testing.expect(std.math.isFinite(@field(local, name)));
+    for (fixture.worlds) |world| for (world) |column| for (@as([4]f32, column)) |value| try std.testing.expect(std.math.isFinite(value));
 }
