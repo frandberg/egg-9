@@ -1,15 +1,22 @@
-//! The rigs that run: each a skeleton posed by the clip it plays — cross-faded from the last when asked —
-//! with its bones overridden and its slots' parts swapped by the game, then its constraints applied,
-//! placed in the world as a whole, reached by a handle. Its results are where each bone is
+//! The rigs that run: each a skeleton posed by the clips it plays on its layers — each cross-faded from
+//! the last when asked — with its bones overridden and its slots' parts swapped by the game, then its
+//! constraints applied, placed in the world as a whole, reached by a handle. Its results are where each bone is
 //! (`boneTransform`, `findPoint`), what each slot draws (`listDraws`) and the events playback passed
 //! (`update`), which whoever owns a renderer hands on; the set names no renderer.
 //!
 //! **Stepped, never clocked**: `update` advances every rig by the step it is handed, so playback is the
 //! same headless as on screen, run after run, and an event is reported in the step that passes it.
 //!
-//! **A pose is made in one order**: the rig's rest, its clips and their fade, the game's overrides, then
-//! the rig's constraints in its order (`constraints.zig`), then the bones' matrices and the meshes'
-//! vertices. Overrides come before constraints, so a constraint reads an overridden target — a foot planted on a
+//! **Clips play on layers** (`max_layers`, `PlayOptions.layer`), laid over the rest in turn from layer 0,
+//! the base: each layer counts for its weight, takes only what its clip keys — of its mask's bones and
+//! the slots on them, with one (`PlayOptions.mask`) — and replaces what is under it or adds to it
+//! (`Pose.Blend`). A layer fades on its own, its clip crossing to the next it plays and out when it is
+//! stopped, and keeps its own clock; what steps — an attachment, a slot's place in the draw order, a
+//! bend, a group's switch — is the highest layer's that keys it and counts for half or more.
+//!
+//! **A pose is made in one order**: the rig's rest, its layers in order and their fades, the game's
+//! overrides, then the rig's constraints in its order (`constraints.zig`), then the bones' matrices and
+//! the meshes' vertices. Overrides come before constraints, so a constraint reads an overridden target — a foot planted on a
 //! target bone the game moves — and moves the bones it moves even where the game overrides them.
 
 const std = @import("std");
@@ -27,12 +34,18 @@ pub const Handle = utils.SlotHandle(.rig);
 /// What a call naming a rig fails with: a handle whose rig was removed, or one this set never issued.
 pub const HandleError = error{ HandleStale, HandleInvalid };
 
-/// An event playback passed: its rig, the clip it is in, and its id among the clip's names.
+/// An event playback passed: its rig, the layer that played it, the clip it is in, and its id among the
+/// clip's names.
 pub const Event = struct {
     rig: Handle,
+    layer: u8,
     clip: *const Clip,
     id: u16,
 };
+
+/// How many layers a rig plays clips on: what a figure's base, its upper body, an aim and an additive
+/// breath or two take, with room.
+pub const max_layers = 8;
 
 /// A part to draw: an attachment, its slot's color, and where it is in the rig's frame — the rig's
 /// pixels scaled to world units but not yet placed, so whatever draws it places the rig as a whole. In
@@ -58,30 +71,91 @@ pub const Draw = struct {
     };
 };
 
-pub const PlayOptions = struct {
-    /// Back to the start at the end, or held on the last pose.
-    loop: bool = true,
-    /// How fast: 1 at the clip's own pace.
-    speed: f32 = 1,
-    /// Where to start, in the clip's seconds.
-    start: f32 = 0,
-    /// The seconds the whole clip takes, in place of `speed`: a clip fitted to a phase of the game's.
-    duration: ?f32 = null,
-    /// Seconds over which the clip fades in over what played; 0 cuts to it.
+/// How a clip plays (`play`), its mask named by `Mask`: an index into the skeleton's masks here, an id
+/// a world checks against its rig there (`World2D.playRig`).
+pub fn PlayOptions(comptime Mask: type) type {
+    return struct {
+        /// The layer it plays on, from 0 — the base, laid over the rest first — to `max_layers - 1`:
+        /// each layer laid over the ones below it. Playing on a layer replaces what that layer plays.
+        layer: u8 = 0,
+        /// The rig's mask the layer's clip is limited to: only what it keys of the mask's bones, of the
+        /// slots on them and of the groups with a slot among them. None, everything it keys.
+        mask: ?Mask = null,
+        /// How much the layer counts from now on, from 0 to 1 (`setLayerWeight`); none keeps the
+        /// layer's, 1 until it is set.
+        weight: ?f32 = null,
+        /// Whether the clip replaces what is under it, by the layer's weight, or adds its moves to it.
+        blend: Pose.Blend = .replace,
+        /// Back to the start at the end, or held on the last pose.
+        loop: bool = true,
+        /// How fast: 1 at the clip's own pace.
+        speed: f32 = 1,
+        /// Where to start, in the clip's seconds.
+        start: f32 = 0,
+        /// The seconds the whole clip takes, in place of `speed`: a clip fitted to a phase of the game's.
+        duration: ?f32 = null,
+        /// Seconds over which the clip fades in over what its layer plays — or what is under the layer, when
+        /// it plays nothing; 0 cuts to it.
+        fade: f32 = 0,
+    };
+}
+
+/// What a call naming a layer refuses beside `HandleError`: a layer from `max_layers` on.
+pub const LayerError = HandleError || error{RigLayerOutOfRange};
+
+/// What `play` refuses: a layer from `max_layers` on, a weight not from 0 to 1, a speed, a duration or a
+/// fade not finite or a duration not positive, a speed or a fade below 0, and a start outside the clip.
+pub const PlayError = LayerError || error{ RigLayerWeightInvalid, PlaySpeedInvalid, PlayDurationInvalid, PlayFadeInvalid, PlayStartOutOfRange };
+
+/// How a layer stops (`stop`).
+pub const StopOptions = struct {
+    layer: u8 = 0,
+    /// Seconds over which what it plays fades out to what is under it; 0 stops it at once.
     fade: f32 = 0,
 };
-
-/// What `play` refuses: a speed, a duration or a fade not finite or a duration not positive, a speed or
-/// a fade below 0, and a start outside the clip.
-pub const PlayError = HandleError || error{ PlaySpeedInvalid, PlayDurationInvalid, PlayFadeInvalid, PlayStartOutOfRange };
 
 const Playing = struct {
     clip: *const Clip,
     time: f32,
     speed: f32,
     loop: bool,
+    /// An index into the skeleton's masks.
+    mask: ?u16,
+    blend: Pose.Blend,
     /// A clip played once that reached its end, holding its last pose.
     ended: bool = false,
+};
+
+/// What one layer plays, and how much it counts.
+const Layer = struct {
+    current: ?Playing = null,
+    /// Fading out under `current`, or to what is under the layer when `current` is none, until the fade
+    /// ends.
+    previous: ?Playing = null,
+    /// A fade runs while `fade_elapsed` is short of `fade_duration`: `current` fading in, over `previous`
+    /// or what is under the layer, or `previous` fading out.
+    fade_elapsed: f32 = 0,
+    fade_duration: f32 = 0,
+    weight: f32 = 1,
+
+    /// Lays what the layer plays over `pose`: the clip fading in by how far through the fade it is, over
+    /// the one fading out, the two counting together for the layer's weight. With both keying a value it
+    /// lands at the weight's share of the two mixed by the fade; the one fading out alone counts less as
+    /// the fade goes on, and nothing at its end.
+    fn apply(layer: Layer, skeleton: *const Skeleton, pose: *Pose) void {
+        const weight = layer.weight;
+        const through: f32 = if (layer.fade_elapsed < layer.fade_duration) layer.fade_elapsed / layer.fade_duration else 1;
+        if (layer.previous) |previous| {
+            // Mixing the previous by `w(1 - t) / (1 - wt)` and the current over it by `wt` lands a value
+            // both key at `w((1 - t)P + tC)` over what is under the layer: at a weight of 1, all of the
+            // previous until the fade ends, the current mixed over it by the fade.
+            const fading_in = if (layer.current != null) weight * through else 0;
+            const under = 1 - fading_in;
+            const previous_alpha = if (layer.current == null) weight * (1 - through) else if (under > 0) weight * (1 - through) / under else weight;
+            pose.apply(skeleton, previous.clip, previous.time, previous_alpha, .{ .mask = previous.mask, .blend = previous.blend });
+        }
+        if (layer.current) |current| pose.apply(skeleton, current.clip, current.time, weight * through, .{ .mask = current.mask, .blend = current.blend });
+    }
 };
 
 const Instance = struct {
@@ -108,11 +182,8 @@ const Instance = struct {
     ik_targets: []?math.Vec2f,
     /// `ik_targets` in the rig's space, as the last pose took them.
     rig_targets: []?math.Vec2f,
-    current: ?Playing = null,
-    /// Fading out under `current` while `fade_elapsed` is short of `fade_duration`.
-    previous: ?Playing = null,
-    fade_elapsed: f32 = 0,
-    fade_duration: f32 = 0,
+    /// What it plays, layer by layer from the base.
+    layers: [max_layers]Layer = @splat(.{}),
     /// Where the rig is in the world.
     placement: math.Mat4f = math.Matrix.identity(4, f32),
 
@@ -214,12 +285,16 @@ pub fn remove(self: *RigSet, handle: Handle) void {
     self.advanced.shrinkRetainingCapacity(kept);
 }
 
-/// Play `clip` on the rig as `options` say, from the next `update` — fading in over what plays, or
-/// cutting to it. `clip` must have been resolved against the rig's skeleton and stay where it is while
-/// it plays.
-pub fn play(self: *RigSet, handle: Handle, clip: *const Clip, options: PlayOptions) PlayError!void {
+/// Play `clip` on the rig's layer as `options` say, from the next `update` — fading in over what the layer
+/// plays, or what is under the layer when it plays nothing, or cutting to it — limited to a mask of the skeleton's and laid over the layers below it by
+/// the layer's weight, replacing or adding. `clip` must have been resolved against the rig's skeleton and
+/// stay where it is while it plays.
+pub fn play(self: *RigSet, handle: Handle, clip: *const Clip, options: PlayOptions(u16)) PlayError!void {
     const instance = try self.rigs.validate(handle);
     std.debug.assert(clip.bones.len == 0 or clip.bones[clip.bones.len - 1].bone < instance.skeleton.bones.len);
+    if (options.mask) |mask| std.debug.assert(mask < instance.skeleton.masks.len);
+    const layer = try findLayer(instance, options.layer);
+    if (options.weight) |weight| try checkWeight(weight);
     if (!std.math.isFinite(options.speed) or options.speed < 0) return error.PlaySpeedInvalid;
     if (!std.math.isFinite(options.fade) or options.fade < 0) return error.PlayFadeInvalid;
     if (!std.math.isFinite(options.start) or options.start < 0 or options.start > clip.duration) return error.PlayStartOutOfRange;
@@ -227,41 +302,74 @@ pub fn play(self: *RigSet, handle: Handle, clip: *const Clip, options: PlayOptio
         if (!std.math.isFinite(seconds) or seconds <= 0) return error.PlayDurationInvalid;
         break :speed clip.duration / seconds;
     } else options.speed;
-    instance.previous = if (options.fade > 0) instance.current else null;
-    instance.fade_elapsed = 0;
-    instance.fade_duration = options.fade;
-    instance.current = .{ .clip = clip, .time = options.start, .speed = speed, .loop = options.loop };
+    if (options.weight) |weight| layer.weight = weight;
+    layer.previous = if (options.fade > 0) layer.current else null;
+    layer.fade_elapsed = 0;
+    layer.fade_duration = options.fade;
+    layer.current = .{ .clip = clip, .time = options.start, .speed = speed, .loop = options.loop, .mask = options.mask, .blend = options.blend };
 }
 
-/// Stop what the rig plays: from the next `update` it stands at rest, its overrides and swaps kept.
-pub fn stop(self: *RigSet, handle: Handle) HandleError!void {
-    const instance = try self.rigs.validate(handle);
-    instance.current = null;
-    instance.previous = null;
+/// The rig's layer at `index`, or `error.RigLayerOutOfRange` from `max_layers` on.
+fn findLayer(instance: *Instance, index: u8) error{RigLayerOutOfRange}!*Layer {
+    if (index >= max_layers) return error.RigLayerOutOfRange;
+    return &instance.layers[index];
 }
 
-/// What `setSpeed`, `setTime` and `advance` refuse beside `HandleError`: a rig playing no clip.
-pub const PlaybackError = HandleError || error{PlaybackMissing};
+fn checkWeight(weight: f32) error{RigLayerWeightInvalid}!void {
+    // Not finite is outside 0 to 1 too: NaN compares false.
+    if (!(weight >= 0 and weight <= 1)) return error.RigLayerWeightInvalid;
+}
 
-/// The rig's clip played at `speed` from now on — 1 its own pace — where it is, with no restart and any
-/// fade kept: during a fade, the clip fading in. A clip played fitted to a duration takes `speed` in place
-/// of the speed that fitted it (`PlayOptions.duration`). A speed not finite or below 0 is refused as
-/// `play`'s is (`error.PlaySpeedInvalid`).
-pub fn setSpeed(self: *RigSet, handle: Handle, speed: f32) (PlaybackError || error{PlaySpeedInvalid})!void {
+/// Stop what the rig's layer plays from the next `update`, at once or fading out over what is under it as
+/// `options` say: with every layer stopped it stands at rest, its overrides and swaps kept. A layer
+/// stopped while it fades from one clip to another fades out from the one fading in. A fade not finite
+/// or below 0 is refused as `play`'s is (`error.PlayFadeInvalid`).
+pub fn stop(self: *RigSet, handle: Handle, options: StopOptions) (LayerError || error{PlayFadeInvalid})!void {
     const instance = try self.rigs.validate(handle);
-    const current = &(instance.current orelse return error.PlaybackMissing);
+    const layer = try findLayer(instance, options.layer);
+    if (!std.math.isFinite(options.fade) or options.fade < 0) return error.PlayFadeInvalid;
+    if (options.fade == 0) {
+        layer.previous = null;
+        layer.fade_duration = 0;
+    } else if (layer.current != null) {
+        layer.previous = layer.current;
+        layer.fade_elapsed = 0;
+        layer.fade_duration = options.fade;
+    }
+    layer.current = null;
+}
+
+/// How much the rig's layer counts from the next `update`, from 0 (none of it) to 1 (all of it), whatever
+/// it plays then or later; anything else is `error.RigLayerWeightInvalid`.
+pub fn setLayerWeight(self: *RigSet, handle: Handle, layer: u8, weight: f32) (LayerError || error{RigLayerWeightInvalid})!void {
+    const instance = try self.rigs.validate(handle);
+    const found = try findLayer(instance, layer);
+    try checkWeight(weight);
+    found.weight = weight;
+}
+
+/// What `setSpeed`, `setTime` and `advance` refuse beside `LayerError`: a layer playing no clip.
+pub const PlaybackError = LayerError || error{PlaybackMissing};
+
+/// The clip on the rig's layer played at `speed` from now on — 1 its own pace — where it is, with no
+/// restart and any fade kept: during a fade, the clip fading in. A clip played fitted to a duration takes
+/// `speed` in place of the speed that fitted it (`PlayOptions.duration`). A speed not finite or below 0
+/// is refused as `play`'s is (`error.PlaySpeedInvalid`). Each layer keeps its own clock.
+pub fn setSpeed(self: *RigSet, handle: Handle, layer: u8, speed: f32) (PlaybackError || error{PlaySpeedInvalid})!void {
+    const instance = try self.rigs.validate(handle);
+    const current = &((try findLayer(instance, layer)).current orelse return error.PlaybackMissing);
     if (!std.math.isFinite(speed) or speed < 0) return error.PlaySpeedInvalid;
     current.speed = speed;
 }
 
-/// The rig's clip moved to `seconds` of it, seen from the next `update`, with no restart and any fade
-/// kept: during a fade, the clip fading in. A looped clip wraps any finite time into its length; a clip
+/// The clip on the rig's layer moved to `seconds` of it, seen from the next `update`, with no restart and
+/// any fade kept: during a fade, the clip fading in. A looped clip wraps any finite time into its length; a clip
 /// played once takes a time from 0 to its duration — its end holding its last pose — and refuses another
 /// as `play` refuses a start outside it (`error.PlayStartOutOfRange`), as it does a time not finite. A
 /// jump passes nothing: no event between the old time and the new is reported.
-pub fn setTime(self: *RigSet, handle: Handle, seconds: f32) (PlaybackError || error{PlayStartOutOfRange})!void {
+pub fn setTime(self: *RigSet, handle: Handle, layer: u8, seconds: f32) (PlaybackError || error{PlayStartOutOfRange})!void {
     const instance = try self.rigs.validate(handle);
-    const current = &(instance.current orelse return error.PlaybackMissing);
+    const current = &((try findLayer(instance, layer)).current orelse return error.PlaybackMissing);
     if (!std.math.isFinite(seconds)) return error.PlayStartOutOfRange;
     const duration = current.clip.duration;
     if (current.loop) {
@@ -276,21 +384,22 @@ pub fn setTime(self: *RigSet, handle: Handle, seconds: f32) (PlaybackError || er
     }
 }
 
-/// The rig's clip moved on by `seconds` of its own time — not scaled by its speed, so a walk matched to
-/// distance advances by the distance over its stride — seen from the next `update`, which reports the
-/// events it passed, first and in order, exactly as a step's: round a loop as often as it wraps, and at
+/// The clip on the rig's layer moved on by `seconds` of its own time — not scaled by its speed, so a walk
+/// matched to distance advances by the distance over its stride — while every other layer keeps its own
+/// clock, seen from the next `update`, which reports the events it passed, first and in order, exactly as
+/// a step's: round a loop as often as it wraps, and at
 /// the end of a clip played once, which then holds. Any fade keeps its own time, driven by `update`
 /// alone: during a fade, the clip fading in is moved and the one fading out is not. Seconds not finite or
 /// below 0 are `error.PlayAdvanceInvalid`. Whole or not at all: out of memory moves nothing.
-pub fn advance(self: *RigSet, handle: Handle, seconds: f32) (PlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
+pub fn advance(self: *RigSet, handle: Handle, layer: u8, seconds: f32) (PlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
     const instance = try self.rigs.validate(handle);
-    const current = &(instance.current orelse return error.PlaybackMissing);
+    const current = &((try findLayer(instance, layer)).current orelse return error.PlaybackMissing);
     if (!std.math.isFinite(seconds) or seconds < 0) return error.PlayAdvanceInvalid;
     var own_pace = current.*;
     own_pace.speed = 1;
     // Collected as a step's are, into the list the next step reports first.
     const pending = self.advanced.items.len;
-    self.collectEvents(&self.advanced, handle, own_pace, seconds) catch |err| {
+    self.collectEvents(&self.advanced, handle, layer, own_pace, seconds) catch |err| {
         self.advanced.shrinkRetainingCapacity(pending);
         return err;
     };
@@ -300,10 +409,12 @@ pub fn advance(self: *RigSet, handle: Handle, seconds: f32) (PlaybackError || st
     current.ended = moved.ended;
 }
 
-/// Where the rig's clip is, in its seconds, and whether a clip played once has ended; `null` with none.
-pub fn playback(self: *const RigSet, handle: Handle) HandleError!?struct { time: f32, ended: bool } {
+/// Where the clip on the rig's layer is, in its seconds — the clip fading in, during a fade — and whether
+/// a clip played once has ended; `null` with none.
+pub fn playback(self: *const RigSet, handle: Handle, layer: u8) LayerError!?struct { time: f32, ended: bool } {
     const instance = try self.rigs.validate(handle);
-    const current = instance.current orelse return null;
+    if (layer >= max_layers) return error.RigLayerOutOfRange;
+    const current = instance.layers[layer].current orelse return null;
     return .{ .time = current.time, .ended = current.ended };
 }
 
@@ -376,9 +487,9 @@ pub fn addAttachment(self: *RigSet, handle: Handle, attachment: Skeleton.Attachm
     return @intCast(instance.skeleton.attachments.len + instance.extra.items.len - 1);
 }
 
-/// Every rig advanced by `dt` seconds and posed: its clips, its fade, the game's overrides, then its
-/// constraints, and its meshes' vertices placed. The events playback passed, in rig order and time order
-/// within a rig, valid until the next `update`. Whole or not at all: out of memory leaves every rig as it
+/// Every rig advanced by `dt` seconds and posed: its layers' clips and fades, the game's overrides, then
+/// its constraints, and its meshes' vertices placed. The events playback passed on every layer, in rig
+/// order, layer order within a rig and time order within a layer, valid until the next `update`. Whole or not at all: out of memory leaves every rig as it
 /// was and reports no event, so a later step passes them again.
 pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
     self.events.clearRetainingCapacity();
@@ -389,25 +500,28 @@ pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
     var it = self.rigs.iterator();
     while (it.next()) |entry| try entry.value.vertices.ensureTotalCapacity(self.allocator, entry.value.countVertexCapacity());
     it = self.rigs.iterator();
-    while (it.next()) |entry| {
-        if (entry.value.current) |current| self.collectEvents(&self.events, entry.handle, current, dt) catch |err| {
+    while (it.next()) |entry| for (entry.value.layers, 0..) |layer, index| {
+        if (layer.current) |current| self.collectEvents(&self.events, entry.handle, @intCast(index), current, dt) catch |err| {
             self.events.clearRetainingCapacity();
             return err;
         };
-    }
+    };
     it = self.rigs.iterator();
     while (it.next()) |entry| {
         const instance = entry.value;
-        if (instance.current) |*current| if (!current.ended) {
-            const moved = advanceTime(current.*, dt);
-            current.time = moved.time;
-            current.ended = moved.ended;
-        };
-        if (instance.previous) |*previous| {
-            // A clip fading out keeps its pace but reports nothing: its events are the one replacing it's.
-            previous.time = advanceTime(previous.*, dt).time;
-            instance.fade_elapsed += dt;
-            if (instance.fade_elapsed >= instance.fade_duration) instance.previous = null;
+        for (&instance.layers) |*layer| {
+            if (layer.current) |*current| if (!current.ended) {
+                const moved = advanceTime(current.*, dt);
+                current.time = moved.time;
+                current.ended = moved.ended;
+            };
+            // A clip fading out keeps its pace but reports nothing: its events are the one replacing it's, or
+            // none once its layer is stopped.
+            if (layer.previous) |*previous| previous.time = advanceTime(previous.*, dt).time;
+            if (layer.fade_elapsed < layer.fade_duration) {
+                layer.fade_elapsed += dt;
+                if (layer.fade_elapsed >= layer.fade_duration) layer.previous = null;
+            }
         }
         posePlaying(instance);
     }
@@ -416,23 +530,24 @@ pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
 }
 
 /// The events `playing` passes moving on by `dt`, collected into `into`; nothing of it changed.
-fn collectEvents(self: *RigSet, into: *std.ArrayList(Event), rig: Handle, playing: Playing, dt: f32) std.mem.Allocator.Error!void {
+fn collectEvents(self: *RigSet, into: *std.ArrayList(Event), rig: Handle, layer: u8, playing: Playing, dt: f32) std.mem.Allocator.Error!void {
     if (playing.ended) return;
     const moved = advanceTime(playing, dt);
     const Collect = struct {
         into: *std.ArrayList(Event),
         allocator: std.mem.Allocator,
         rig: Handle,
+        layer: u8,
         clip: *const Clip,
         failed: *bool,
         fn add(collect: @This(), event: Clip.Event) void {
-            collect.into.append(collect.allocator, .{ .rig = collect.rig, .clip = collect.clip, .id = event.id }) catch {
+            collect.into.append(collect.allocator, .{ .rig = collect.rig, .layer = collect.layer, .clip = collect.clip, .id = event.id }) catch {
                 collect.failed.* = true;
             };
         }
     };
     var failed = false;
-    const collect: Collect = .{ .into = into, .allocator = self.allocator, .rig = rig, .clip = playing.clip, .failed = &failed };
+    const collect: Collect = .{ .into = into, .allocator = self.allocator, .rig = rig, .layer = layer, .clip = playing.clip, .failed = &failed };
     const clip = playing.clip;
     if (moved.wraps == 0) {
         clip.findEvents(playing.time, moved.time, moved.ended, collect, Collect.add);
@@ -459,12 +574,7 @@ fn posePlaying(instance: *Instance) void {
     const pose = &instance.pose;
     pose.reset(instance.skeleton);
     @memcpy(pose.attachments, instance.base_attachments);
-    if (instance.current) |current| {
-        if (instance.previous) |previous| {
-            pose.apply(instance.skeleton, previous.clip, previous.time, 1);
-            pose.apply(instance.skeleton, current.clip, current.time, @min(instance.fade_elapsed / instance.fade_duration, 1));
-        } else pose.apply(instance.skeleton, current.clip, current.time, 1);
-    }
+    for (instance.layers) |layer| layer.apply(instance.skeleton, pose);
     for (pose.locals, instance.overrides) |*local, override| if (override) |own| {
         local.* = own;
     };
@@ -600,7 +710,7 @@ test "a rig plays its clip at the step's pace, placed and scaled into the world"
     // Half way the arm has turned 45 degrees: the hand is 0.5 units along it from the arm's start.
     const half = std.math.sqrt1_2 * 0.5;
     try expectOrigin(.{ 101 + half, half }, try set.boneTransform(rig, 2));
-    try std.testing.expectApproxEqAbs(@as(f32, 0.5), (try set.playback(rig)).?.time, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), (try set.playback(rig, 0)).?.time, 1e-6);
 }
 
 test "events are reported once each in the step that passes them, round a loop and at a clip's end" {
@@ -629,8 +739,8 @@ test "events are reported once each in the step that passes them, round a loop a
     try set.play(rig, &fixture.clip, .{ .loop = false, .start = 0.9 });
     events = try set.update(0.5);
     try std.testing.expectEqual(@as(usize, 0), events.len);
-    try std.testing.expect((try set.playback(rig)).?.ended);
-    try std.testing.expectEqual(@as(f32, 1), (try set.playback(rig)).?.time);
+    try std.testing.expect((try set.playback(rig, 0)).?.ended);
+    try std.testing.expectEqual(@as(f32, 1), (try set.playback(rig, 0)).?.time);
 }
 
 test "a clip fitted to a duration plays the whole of it in that time, and a bad option is refused by name" {
@@ -641,7 +751,7 @@ test "a clip fitted to a duration plays the whole of it in that time, and a bad 
     const rig = try set.add(&fixture.skeleton);
     try set.play(rig, &fixture.clip, .{ .duration = 0.25, .loop = false });
     _ = try set.update(0.125);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.5), (try set.playback(rig)).?.time, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), (try set.playback(rig, 0)).?.time, 1e-6);
     try std.testing.expectError(error.PlayDurationInvalid, set.play(rig, &fixture.clip, .{ .duration = 0 }));
     try std.testing.expectError(error.PlaySpeedInvalid, set.play(rig, &fixture.clip, .{ .speed = -1 }));
     try std.testing.expectError(error.PlayFadeInvalid, set.play(rig, &fixture.clip, .{ .fade = std.math.nan(f32) }));
@@ -666,7 +776,7 @@ test "a fade mixes the new clip in over the old by how far through it is" {
     // Past the fade, the new clip alone.
     _ = try set.update(1);
     try std.testing.expectApproxEqAbs(@as(f32, 0), fixture.set.rigs.get(rig).?.pose.locals[1].rotation, 1e-3);
-    try std.testing.expectEqual(@as(?Playing, null), fixture.set.rigs.get(rig).?.previous);
+    try std.testing.expectEqual(@as(?Playing, null), fixture.set.rigs.get(rig).?.layers[0].previous);
 }
 
 test "the game's override stands over the clip, and a swapped part is drawn with its points where it is" {
@@ -851,12 +961,12 @@ test "an update that runs out of memory moves no rig and loses no event: the nex
     var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 0 });
     set.allocator = failing.allocator();
     try std.testing.expectError(error.OutOfMemory, set.update(0.2));
-    try std.testing.expectEqual(@as(f32, 0.4), (try set.playback(rig)).?.time);
+    try std.testing.expectEqual(@as(f32, 0.4), (try set.playback(rig, 0)).?.time);
     set.allocator = std.testing.allocator;
     const events = try set.update(0.2);
     try std.testing.expectEqual(@as(usize, 1), events.len);
     try std.testing.expectEqual(@as(u16, 1), events[0].id);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.6), (try set.playback(rig)).?.time, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), (try set.playback(rig, 0)).?.time, 1e-6);
 }
 
 /// The test rig of constraints, made into a skeleton (`Skeleton.testing.constraint_rig_json`): a tenth of
@@ -980,36 +1090,36 @@ test "a playing clip's speed and time are changed where it is, with no restart a
     const set = &fixture.set;
     const rig = try set.add(&fixture.skeleton);
     // Nothing playing: nothing to change.
-    try std.testing.expectError(error.PlaybackMissing, set.setSpeed(rig, 1));
-    try std.testing.expectError(error.PlaybackMissing, set.setTime(rig, 0));
-    try std.testing.expectError(error.PlaybackMissing, set.advance(rig, 0));
+    try std.testing.expectError(error.PlaybackMissing, set.setSpeed(rig, 0, 1));
+    try std.testing.expectError(error.PlaybackMissing, set.setTime(rig, 0, 0));
+    try std.testing.expectError(error.PlaybackMissing, set.advance(rig, 0, 0));
 
     // Played fitted to half a second — twice its pace — then set back to its own: from where it got.
     try set.play(rig, &fixture.clip, .{ .duration = 0.5 });
     _ = try set.update(0.1);
-    try set.setSpeed(rig, 1);
+    try set.setSpeed(rig, 0, 1);
     _ = try set.update(0.1);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.3), (try set.playback(rig)).?.time, 1e-6);
-    try std.testing.expectError(error.PlaySpeedInvalid, set.setSpeed(rig, -1));
-    try std.testing.expectError(error.PlaySpeedInvalid, set.setSpeed(rig, std.math.nan(f32)));
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), (try set.playback(rig, 0)).?.time, 1e-6);
+    try std.testing.expectError(error.PlaySpeedInvalid, set.setSpeed(rig, 0, -1));
+    try std.testing.expectError(error.PlaySpeedInvalid, set.setSpeed(rig, 0, std.math.nan(f32)));
 
     // A looped clip wraps any time into its length, either way; the jump passes no event, `hit` at 0.5
     // and `start` at 0 among them.
-    try set.setTime(rig, 1.25);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try set.playback(rig)).?.time, 1e-6);
-    try set.setTime(rig, -0.25);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.75), (try set.playback(rig)).?.time, 1e-6);
+    try set.setTime(rig, 0, 1.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try set.playback(rig, 0)).?.time, 1e-6);
+    try set.setTime(rig, 0, -0.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), (try set.playback(rig, 0)).?.time, 1e-6);
     try std.testing.expectEqual(@as(usize, 0), (try set.update(0)).len);
-    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, std.math.inf(f32)));
+    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, 0, std.math.inf(f32)));
 
     // Played once: a time from 0 to its end, the end held; another refused.
     try set.play(rig, &fixture.clip, .{ .loop = false });
-    try set.setTime(rig, 1);
-    try std.testing.expect((try set.playback(rig)).?.ended);
-    try set.setTime(rig, 0.5);
-    try std.testing.expect(!(try set.playback(rig)).?.ended);
-    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, 1.5));
-    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, -0.1));
+    try set.setTime(rig, 0, 1);
+    try std.testing.expect((try set.playback(rig, 0)).?.ended);
+    try set.setTime(rig, 0, 0.5);
+    try std.testing.expect(!(try set.playback(rig, 0)).?.ended);
+    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, 0, 1.5));
+    try std.testing.expectError(error.PlayStartOutOfRange, set.setTime(rig, 0, -0.1));
 
     // Fading in over a held clip: each acts on the clip fading in, and the fade keeps its own time — a
     // quarter through, 67.5 of the 90 the held clip turns the arm.
@@ -1017,12 +1127,12 @@ test "a playing clip's speed and time are changed where it is, with no restart a
     _ = try set.update(0);
     try set.play(rig, &fixture.clip, .{ .start = 0, .speed = 0, .fade = 1 });
     _ = try set.update(0.25);
-    try set.setSpeed(rig, 0);
-    try set.setTime(rig, 0);
-    try set.advance(rig, 0);
+    try set.setSpeed(rig, 0, 0);
+    try set.setTime(rig, 0, 0);
+    try set.advance(rig, 0, 0);
     const instance = set.rigs.get(rig).?;
-    try std.testing.expectEqual(@as(f32, 0.25), instance.fade_elapsed);
-    try std.testing.expectEqual(@as(f32, 1), instance.previous.?.time);
+    try std.testing.expectEqual(@as(f32, 0.25), instance.layers[0].fade_elapsed);
+    try std.testing.expectEqual(@as(f32, 1), instance.layers[0].previous.?.time);
     _ = try set.update(0);
     try std.testing.expectApproxEqAbs(@as(f32, 67.5), instance.pose.locals[1].rotation, 1e-3);
 }
@@ -1037,35 +1147,35 @@ test "a playing clip advanced by an amount reports each event it passes once, ro
     try set.play(rig, &fixture.clip, .{ .start = 0.75, .speed = 0 });
     _ = try set.update(0);
     // Across the seam, 0.75 to 0.25: `start` alone, reported by the next step and no other.
-    try set.advance(rig, 0.5);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try set.playback(rig)).?.time, 1e-6);
+    try set.advance(rig, 0, 0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try set.playback(rig, 0)).?.time, 1e-6);
     const first = try set.update(1.0 / 60.0);
     try std.testing.expectEqual(@as(usize, 1), first.len);
     try std.testing.expectEqual(@as(u16, 0), first[0].id);
     try std.testing.expectEqual(@as(usize, 0), (try set.update(1.0 / 60.0)).len);
     // Once round from 0.25: `hit`, then `start`, each once, in order — and not scaled by the speed of 0.
-    try set.advance(rig, 1);
-    try set.advance(rig, 0);
+    try set.advance(rig, 0, 1);
+    try set.advance(rig, 0, 0);
     const round = try set.update(0);
     try std.testing.expectEqual(@as(usize, 2), round.len);
     try std.testing.expectEqual(@as(u16, 1), round[0].id);
     try std.testing.expectEqual(@as(u16, 0), round[1].id);
-    try std.testing.expectError(error.PlayAdvanceInvalid, set.advance(rig, -0.1));
-    try std.testing.expectError(error.PlayAdvanceInvalid, set.advance(rig, std.math.nan(f32)));
+    try std.testing.expectError(error.PlayAdvanceInvalid, set.advance(rig, 0, -0.1));
+    try std.testing.expectError(error.PlayAdvanceInvalid, set.advance(rig, 0, std.math.nan(f32)));
 
     // Played once from 0.25: to its end, passing `hit`, and held there; on from there, nothing.
     try set.play(rig, &fixture.clip, .{ .start = 0.25, .speed = 0, .loop = false });
-    try set.advance(rig, 2);
-    try std.testing.expect((try set.playback(rig)).?.ended);
-    try std.testing.expectEqual(@as(f32, 1), (try set.playback(rig)).?.time);
-    try set.advance(rig, 1);
+    try set.advance(rig, 0, 2);
+    try std.testing.expect((try set.playback(rig, 0)).?.ended);
+    try std.testing.expectEqual(@as(f32, 1), (try set.playback(rig, 0)).?.time);
+    try set.advance(rig, 0, 1);
     const ended = try set.update(0);
     try std.testing.expectEqual(@as(usize, 1), ended.len);
     try std.testing.expectEqual(@as(u16, 1), ended[0].id);
 
     // What a removed rig passed goes with it.
     try set.play(rig, &fixture.clip, .{ .start = 0.25, .speed = 0 });
-    try set.advance(rig, 0.5);
+    try set.advance(rig, 0, 0.5);
     set.remove(rig);
     try std.testing.expectEqual(@as(usize, 0), (try set.update(0)).len);
 }
@@ -1080,13 +1190,244 @@ test "an advance that runs out of memory moves nothing, and the advance after re
     var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 0 });
     const allocator = fixture.set.allocator;
     fixture.set.allocator = failing.allocator();
-    const failed = fixture.set.advance(rig, 0.5);
+    const failed = fixture.set.advance(rig, 0, 0.5);
     fixture.set.allocator = allocator;
     try std.testing.expectError(error.OutOfMemory, failed);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try fixture.set.playback(rig)).?.time, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), (try fixture.set.playback(rig, 0)).?.time, 1e-6);
     try std.testing.expectEqual(@as(usize, 0), (try fixture.set.update(0)).len);
-    try fixture.set.advance(rig, 0.5);
+    try fixture.set.advance(rig, 0, 0.5);
     const reported = try fixture.set.update(0);
     try std.testing.expectEqual(@as(usize, 1), reported.len);
     try std.testing.expectEqual(@as(u16, 1), reported[0].id);
+}
+
+/// The layer rig (`Skeleton.testing.layer_rig_json`) and its two clips in a set: bones torso 1, arm 2,
+/// back leg 3, front leg 4; masks `legs` 0 and `upper` 1.
+const LayerFixture = struct {
+    arena: std.heap.ArenaAllocator,
+    skeleton: Skeleton,
+    legs: Clip,
+    upper: Clip,
+    set: RigSet,
+
+    const torso = 1;
+    const arm = 2;
+    const leg_back = 3;
+    const leg_front = 4;
+    const legs_mask = 0;
+
+    fn init(fixture: *LayerFixture) !void {
+        const asset = @import("asset");
+        fixture.arena = .init(std.testing.allocator);
+        errdefer fixture.arena.deinit();
+        const allocator = fixture.arena.allocator();
+        const rig = try allocator.create(asset.Rig);
+        rig.* = try asset.Rig.parse(allocator, Skeleton.testing.layer_rig_json);
+        fixture.skeleton = try Skeleton.init(std.testing.allocator, rig, &Skeleton.testing.sizes, null);
+        errdefer fixture.skeleton.deinit();
+        const legs = try allocator.create(asset.RigClip);
+        legs.* = try asset.RigClip.parse(allocator, Clip.testing.legs_clip_json);
+        fixture.legs = try Clip.init(std.testing.allocator, &fixture.skeleton, legs);
+        errdefer fixture.legs.deinit();
+        const upper = try allocator.create(asset.RigClip);
+        upper.* = try asset.RigClip.parse(allocator, Clip.testing.upper_clip_json);
+        fixture.upper = try Clip.init(std.testing.allocator, &fixture.skeleton, upper);
+        fixture.set = .init(std.testing.allocator);
+    }
+
+    fn deinit(fixture: *LayerFixture) void {
+        fixture.set.deinit();
+        fixture.upper.deinit();
+        fixture.legs.deinit();
+        fixture.skeleton.deinit();
+        fixture.arena.deinit();
+    }
+
+    fn rotation(fixture: *LayerFixture, rig: Handle, bone: usize) f32 {
+        return fixture.set.rigs.get(rig).?.pose.locals[bone].rotation;
+    }
+
+    fn weapon(fixture: *LayerFixture, rig: Handle) ?u16 {
+        return fixture.set.rigs.get(rig).?.pose.attachments[0];
+    }
+};
+
+test "a layer replaces what is under it by its weight or adds to it, leaving what it does not key to the layers below" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // The legs' clip on the base: the torso at 40, the back leg at 20, the sword shown. The upper body's
+    // over it at half: the arm half way to its 90 and the front leg half way to its -30, which nothing
+    // under them keys; the torso and the back leg, which it does not key, as the base leaves them; and
+    // the axe, its layer counting for half, in place of the sword.
+    try set.play(rig, &fixture.legs, .{ .speed = 0 });
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .weight = 0.5, .speed = 0 });
+    _ = try set.update(0);
+    try std.testing.expectEqual(@as(f32, 40), fixture.rotation(rig, LayerFixture.torso));
+    try std.testing.expectEqual(@as(f32, 20), fixture.rotation(rig, LayerFixture.leg_back));
+    try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, -15), fixture.rotation(rig, LayerFixture.leg_front), 1e-4);
+    try std.testing.expectEqual(@as(?u16, 1), fixture.weapon(rig));
+    // Its weight turned down live, short of half: the arm at 36, and the sword of the base again.
+    try set.setLayerWeight(rig, 1, 0.4);
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 36), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    try std.testing.expectEqual(@as(?u16, 0), fixture.weapon(rig));
+    // Played again limited to the legs, at all of it: the front leg's turn alone — not the arm, nor the
+    // weapon on it, which the base shows.
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .weight = 1, .mask = LayerFixture.legs_mask, .speed = 0 });
+    _ = try set.update(0);
+    try std.testing.expectEqual(@as(f32, 0), fixture.rotation(rig, LayerFixture.arm));
+    try std.testing.expectEqual(@as(f32, -30), fixture.rotation(rig, LayerFixture.leg_front));
+    try std.testing.expectEqual(@as(?u16, 0), fixture.weapon(rig));
+    // The legs' clip added on a third layer at half: half its turns on top — the torso 40 + 20, the back
+    // leg 20 + 10.
+    try set.play(rig, &fixture.legs, .{ .layer = 2, .weight = 0.5, .blend = .add, .speed = 0 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 60), fixture.rotation(rig, LayerFixture.torso), 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 30), fixture.rotation(rig, LayerFixture.leg_back), 1e-4);
+
+    try std.testing.expectError(error.RigLayerOutOfRange, set.play(rig, &fixture.upper, .{ .layer = max_layers }));
+    try std.testing.expectError(error.RigLayerWeightInvalid, set.play(rig, &fixture.upper, .{ .layer = 1, .weight = 1.5 }));
+    try std.testing.expectError(error.RigLayerWeightInvalid, set.setLayerWeight(rig, 1, std.math.nan(f32)));
+    try std.testing.expectError(error.RigLayerWeightInvalid, set.setLayerWeight(rig, 1, -0.1));
+    try std.testing.expectError(error.RigLayerOutOfRange, set.setLayerWeight(rig, max_layers, 1));
+}
+
+test "each layer fades on its own: in over the layers below, across to its next clip and out when stopped" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    try set.play(rig, &fixture.legs, .{ .speed = 0 });
+    // The upper body fading in over a second on a layer that played nothing: a quarter through, a quarter
+    // of the arm's 90; the base's torso its own.
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .speed = 0, .fade = 1 });
+    _ = try set.update(0.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 22.5), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    try std.testing.expectEqual(@as(f32, 40), fixture.rotation(rig, LayerFixture.torso));
+    // At half its weight, crossing to the legs' clip over a second: a quarter through, the torso — which
+    // only the clip fading in keys there — a quarter of half of the way from 40 to 80, at 45; the arm —
+    // which only the clip fading out keys — at half of 90 by `w(1 - t) / (1 - wt)` = 0.375 / 0.875 of
+    // it, over the base's nothing: 90 * 3/7.
+    _ = try set.update(1);
+    try set.setLayerWeight(rig, 1, 0.5);
+    try set.play(rig, &fixture.legs, .{ .layer = 1, .speed = 0, .fade = 1, .blend = .add });
+    _ = try set.update(0.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.torso), 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 90.0 * 3.0 / 7.0), fixture.rotation(rig, LayerFixture.arm), 1e-3);
+    // Stopped over half a second: half way out, half of half of the legs' turns added; past it, nothing
+    // of the layer, and the base as it was.
+    _ = try set.update(1);
+    try set.stop(rig, .{ .layer = 1, .fade = 0.5 });
+    try std.testing.expect(try set.playback(rig, 1) == null);
+    _ = try set.update(0.25);
+    try std.testing.expectApproxEqAbs(@as(f32, 50), fixture.rotation(rig, LayerFixture.torso), 1e-4);
+    _ = try set.update(0.25);
+    try std.testing.expectEqual(@as(f32, 40), fixture.rotation(rig, LayerFixture.torso));
+    try std.testing.expectEqual(@as(f32, 0), fixture.rotation(rig, LayerFixture.arm));
+    try std.testing.expectEqual(@as(?Playing, null), set.rigs.get(rig).?.layers[1].previous);
+    // Stopped at once, the base too: the rig at rest.
+    try set.stop(rig, .{});
+    _ = try set.update(0);
+    try std.testing.expectEqual(@as(f32, 0), fixture.rotation(rig, LayerFixture.torso));
+    try std.testing.expectError(error.PlayFadeInvalid, set.stop(rig, .{ .fade = -1 }));
+    try std.testing.expectError(error.RigLayerOutOfRange, set.stop(rig, .{ .layer = max_layers }));
+}
+
+test "each layer keeps its own clock, and reports the events it passes with its layer" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // The legs held on the base, advanced by the game; the upper body playing on its own over it.
+    try set.play(rig, &fixture.legs, .{ .speed = 0 });
+    try set.play(rig, &fixture.upper, .{ .layer = 1 });
+    // Past `step` at a quarter on the base, reported by the next step first; that step takes the upper
+    // body past `swing` at half a second, and the base nowhere.
+    try set.advance(rig, 0, 0.3);
+    const events = try set.update(0.6);
+    try std.testing.expectEqual(@as(usize, 2), events.len);
+    try std.testing.expectEqual(@as(u8, 0), events[0].layer);
+    try std.testing.expectEqual(@as(*const Clip, &fixture.legs), events[0].clip);
+    try std.testing.expectEqual(@as(u8, 1), events[1].layer);
+    try std.testing.expectEqual(@as(*const Clip, &fixture.upper), events[1].clip);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), (try set.playback(rig, 0)).?.time, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), (try set.playback(rig, 1)).?.time, 1e-6);
+    // Each layer's speed and time its own.
+    try set.setSpeed(rig, 1, 0);
+    try set.setSpeed(rig, 0, 1);
+    try set.setTime(rig, 1, 1.5);
+    _ = try set.update(0.1);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.4), (try set.playback(rig, 0)).?.time, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.5), (try set.playback(rig, 1)).?.time, 1e-6);
+    // A layer playing nothing has no clock; one past the rig's, none at all.
+    try std.testing.expect(try set.playback(rig, 2) == null);
+    try std.testing.expectError(error.PlaybackMissing, set.setSpeed(rig, 2, 1));
+    try std.testing.expectError(error.RigLayerOutOfRange, set.setSpeed(rig, max_layers, 1));
+    try std.testing.expectError(error.RigLayerOutOfRange, set.setTime(rig, max_layers, 0));
+    try std.testing.expectError(error.RigLayerOutOfRange, set.advance(rig, max_layers, 0));
+    try std.testing.expectError(error.RigLayerOutOfRange, set.playback(rig, max_layers));
+}
+
+test "constraints run once, after every layer is laid over the rest" {
+    var fixture: ConstraintFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const asset = @import("asset");
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 5, \"rig\": \"00000000-0000-4000-8000-0000000000a1\", \"duration\": 1, ";
+    // The base moves the goal from (10, 10) down to (10, -10); a layer adds 10 to the left of that.
+    const down = try asset.RigClip.parse(arena.allocator(), head ++ "\"bones\": [{\"bone\": \"goal\", \"translate\": [{\"time\": 0, \"x\": 0, \"y\": -20}]}]}");
+    const left = try asset.RigClip.parse(arena.allocator(), head ++ "\"bones\": [{\"bone\": \"goal\", \"translate\": [{\"time\": 0, \"x\": -10, \"y\": 0}]}]}");
+    var down_clip = try Clip.init(std.testing.allocator, &fixture.skeleton, &down);
+    defer down_clip.deinit();
+    var left_clip = try Clip.init(std.testing.allocator, &fixture.skeleton, &left);
+    defer left_clip.deinit();
+    var set: RigSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const rig = try set.add(&fixture.skeleton);
+    try set.play(rig, &down_clip, .{});
+    try set.play(rig, &left_clip, .{ .layer = 1, .blend = .add });
+    _ = try set.update(0);
+    // The chain reaches where both put the goal, (0, -10) pixels, a tenth of a unit each.
+    try expectOrigin(.{ 0, -1 }, try set.boneTransform(rig, ConstraintFixture.hand));
+}
+
+test "a rig of layers runs out of memory at every allocation, each layer's clock and events whole or not at all" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var set: RigSet = .init(failing.allocator());
+        defer set.deinit();
+        const rig = set.add(&fixture.skeleton) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        try set.play(rig, &fixture.legs, .{ .speed = 0 });
+        try set.play(rig, &fixture.upper, .{ .layer = 1 });
+        // Past `step` on the base by an advance, and `swing` on the upper body by the step.
+        const advanced = if (set.advance(rig, 0, 0.3)) |_| true else |err| advanced: {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            break :advanced false;
+        };
+        try std.testing.expectApproxEqAbs(@as(f32, if (advanced) 0.3 else 0), (try set.playback(rig, 0)).?.time, 1e-6);
+        const events = set.update(0.6) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            // Nothing moved: the upper body where it was.
+            try std.testing.expectEqual(@as(f32, 0), (try set.playback(rig, 1)).?.time);
+            continue;
+        };
+        try std.testing.expectEqual(@as(usize, if (advanced) 2 else 1), events.len);
+        try std.testing.expectEqual(@as(u8, 1), events[events.len - 1].layer);
+        if (!failing.has_induced_failure) break;
+    }
 }

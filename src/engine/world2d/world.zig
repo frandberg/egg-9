@@ -716,12 +716,12 @@ pub fn World(comptime GameComponents: type) type {
         /// What `playRig` fails with: the entity, loading the clip and its rig's skeleton
         /// (`RigAssets.FindClipError`), a clip of another rig, one naming what the rig lacks or deforming
         /// a part that is no mesh, or of another count of vertices, and an option `RigSet.play` refuses.
-        pub const PlayRigError = RigError || RigAssets.FindClipError || error{ PlaySpeedInvalid, PlayDurationInvalid, PlayFadeInvalid, PlayStartOutOfRange };
+        pub const PlayRigError = RigError || RigAssets.FindClipError || error{ RigLayerOutOfRange, RigLayerWeightInvalid, PlaySpeedInvalid, PlayDurationInvalid, PlayFadeInvalid, PlayStartOutOfRange };
 
         /// `id`'s rig playing `clip` from the next step, as `options` say — looped or once, at a speed or
         /// fitted to a duration, from a time, faded in over what played (`rig2d.RigSet.PlayOptions`). The clip
         /// is loaded the first time and kept. A clip of another rig is `error.RigClipOfAnotherRig`.
-        pub fn playRig(self: *World2D, id: Id, clip: asset.RigClipHandle, options: rig2d.RigSet.PlayOptions) PlayRigError!void {
+        pub fn playRig(self: *World2D, id: Id, clip: asset.RigClipHandle, options: rig2d.RigSet.PlayOptions(u16)) PlayRigError!void {
             const rig = try self.findRig(id);
             const resolved = try self.rig_assets.findClip(&self.assets, rig.asset, clip);
             self.rigs.play(rig.played, resolved, options) catch |err| switch (err) {
@@ -738,8 +738,9 @@ pub fn World(comptime GameComponents: type) type {
         /// (`rig2d.RigSet.setSpeed`). Not finite or below 0 is `error.PlaySpeedInvalid`.
         pub fn setRigSpeed(self: *World2D, id: Id, speed: f32) (RigPlaybackError || error{PlaySpeedInvalid})!void {
             const rig = try self.findRig(id);
-            self.rigs.setSpeed(rig.played, speed) catch |err| switch (err) {
-                error.HandleStale, error.HandleInvalid => unreachable,
+            self.rigs.setSpeed(rig.played, 0, speed) catch |err| switch (err) {
+                // Layer 0 is every rig's.
+                error.HandleStale, error.HandleInvalid, error.RigLayerOutOfRange => unreachable,
                 else => |e| return e,
             };
         }
@@ -748,7 +749,7 @@ pub fn World(comptime GameComponents: type) type {
         /// none playing.
         pub fn rigTime(self: *const World2D, id: Id) RigError!?f32 {
             const rig = try self.findRig(id);
-            const playback = self.rigs.playback(rig.played) catch unreachable orelse return null;
+            const playback = self.rigs.playback(rig.played, 0) catch unreachable orelse return null;
             return playback.time;
         }
 
@@ -757,8 +758,9 @@ pub fn World(comptime GameComponents: type) type {
         /// to its duration refused for a clip played once, as not finite is (`error.PlayStartOutOfRange`).
         pub fn setRigTime(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || error{PlayStartOutOfRange})!void {
             const rig = try self.findRig(id);
-            self.rigs.setTime(rig.played, seconds) catch |err| switch (err) {
-                error.HandleStale, error.HandleInvalid => unreachable,
+            self.rigs.setTime(rig.played, 0, seconds) catch |err| switch (err) {
+                // Layer 0 is every rig's.
+                error.HandleStale, error.HandleInvalid, error.RigLayerOutOfRange => unreachable,
                 else => |e| return e,
             };
         }
@@ -769,8 +771,9 @@ pub fn World(comptime GameComponents: type) type {
         /// `error.PlayAdvanceInvalid`.
         pub fn advanceRig(self: *World2D, id: Id, seconds: f32) (RigPlaybackError || std.mem.Allocator.Error || error{PlayAdvanceInvalid})!void {
             const rig = try self.findRig(id);
-            self.rigs.advance(rig.played, seconds) catch |err| switch (err) {
-                error.HandleStale, error.HandleInvalid => unreachable,
+            self.rigs.advance(rig.played, 0, seconds) catch |err| switch (err) {
+                // Layer 0 is every rig's.
+                error.HandleStale, error.HandleInvalid, error.RigLayerOutOfRange => unreachable,
                 else => |e| return e,
             };
         }
@@ -778,7 +781,7 @@ pub fn World(comptime GameComponents: type) type {
         /// `id`'s rig back at rest from the next step: nothing playing, its overrides and swaps kept.
         pub fn stopRig(self: *World2D, id: Id) RigError!void {
             const rig = try self.findRig(id);
-            self.rigs.stop(rig.played) catch unreachable;
+            self.rigs.stop(rig.played, .{}) catch unreachable;
         }
 
         /// Where `bone` of `id`'s rig is in the world, as the last step posed it: its origin where the bone

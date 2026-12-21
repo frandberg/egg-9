@@ -15,6 +15,9 @@
 //!
 //! **A constraint moves bones toward where another says** (`Constraint`), resolved here by index in the
 //! rig's order — the order they are applied in (`constraints.zig`) — with the mixes a pose starts from.
+//!
+//! **A mask is what a clip layer limited to it may set** (`Mask`): the bones it holds, and from them the
+//! slots on those bones and the groups with a slot among them, each a flag by index.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -173,6 +176,18 @@ pub const Constraint = struct {
     };
 };
 
+/// A mask of the rig (`asset.Rig.Mask`) as flags by index: what a clip layer limited to it may set.
+pub const Mask = struct {
+    /// The bones it holds — named by it, or under one it names with `children` — by bone index: the
+    /// bones whose channels it sets, and the constraints moving them from their first.
+    bones: []const bool,
+    /// By slot index, the slots on its bones: their attachments, colors, deforms, looks and places in
+    /// the draw order.
+    slots: []const bool,
+    /// By group index, the groups with a slot of its: their light.
+    groups: []const bool,
+};
+
 /// What everything here is in, the rig's copy included.
 arena: std.heap.ArenaAllocator,
 /// The rig file, its own copy.
@@ -196,6 +211,8 @@ deform_starts: []u32,
 deform_count: u32,
 /// The most vertices any of its meshes has.
 max_mesh_vertices: u32,
+/// The rig's masks, in its order.
+masks: []Mask,
 
 /// What `init` fails with beside out of memory: a mesh vertex outside its sprite, and a mesh weighted
 /// to a bone, or laid out on one, scaled to nothing at rest, which no vertex could be moved from.
@@ -241,6 +258,7 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
         .deform_starts = try arena.alloc(u32, rig.attachments.len),
         .deform_count = 0,
         .max_mesh_vertices = 0,
+        .masks = try arena.alloc(Mask, rig.masks.len),
     };
     const rests = try arena.alloc(Local, bones.len);
     for (rests, bones) |*rest, bone| rest.* = bone.rest;
@@ -313,6 +331,18 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
             };
         },
     };
+    for (rig.masks, skeleton.masks) |mask, *made| {
+        const held = try arena.alloc(bool, bones.len);
+        for (held, 0..) |*bone, index| bone.* = rig.isInMask(mask, index);
+        const slots_held = try arena.alloc(bool, slots.len);
+        for (slots_held, slots) |*slot, made_slot| slot.* = held[made_slot.bone];
+        const groups_held = try arena.alloc(bool, rig.groups.len);
+        @memset(groups_held, false);
+        for (slots_held, slots) |slot_held, made_slot| if (slot_held) if (made_slot.group) |group| {
+            groups_held[group.group] = true;
+        };
+        made.* = .{ .bones = held, .slots = slots_held, .groups = groups_held };
+    }
     skeleton.arena = arena_state;
     return skeleton;
 }
@@ -584,10 +614,6 @@ pub const testing = struct {
     ;
     pub const mesh_sizes = [_][2]f32{ .{ 20, 20 }, .{ 20, 20 }, .{ 8, 4 } };
 
-    /// A chain of two bones ten pixels long along x from the origin — `upper`, then `lower` at its end —
-    /// with a hand at the chain's end, a goal at (10, 10), and a cap at the origin; an ik constraint
-    /// reaching the chain for the goal, then a world-space transform constraint easing the cap toward the
-    /// lower bone, at no mix. No parts.
     /// A rig of one bone and three slots, `limb` and `body` in a group lit from 90°: `limb` toned 0.5,
     /// drawing no inner edge, with an edge fade and a shadow; `body` as the group's defaults.
     pub const group_rig_json =
@@ -597,6 +623,26 @@ pub const testing = struct {
         \\             "slots": [{"slot": "limb", "tone": 0.5, "edge": false, "edge_fade": {"bone": "root", "far": 2}, "shadow": {"offset": 1}}, {"slot": "body"}]}]}
     ;
 
+    /// A figure for clip layers: a torso on the root with an arm on it, and two legs on the root; four
+    /// slots drawn weapon (on the arm, empty at rest), back leg, torso, front leg, first behind, the torso
+    /// and the back leg in a group; a sword and an axe, quads of `sizes`; masks of the legs and of the
+    /// torso with everything under it.
+    pub const layer_rig_json =
+        \\{"format": "egg9.rig", "version": 7, "pixels_per_unit": 10,
+        \\ "bones": [{"name": "root"}, {"name": "torso", "parent": "root", "y": 10, "length": 10}, {"name": "arm", "parent": "torso", "x": 10},
+        \\           {"name": "leg_back", "parent": "root"}, {"name": "leg_front", "parent": "root"}],
+        \\ "slots": [{"name": "weapon", "bone": "arm"}, {"name": "back", "bone": "leg_back"}, {"name": "body", "bone": "torso"}, {"name": "front", "bone": "leg_front"}],
+        \\ "attachments": [{"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"},
+        \\                 {"name": "axe", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "axe"}],
+        \\ "groups": [{"name": "figure", "slots": [{"slot": "body"}, {"slot": "back"}]}],
+        \\ "masks": [{"name": "legs", "bones": [{"bone": "leg_back"}, {"bone": "leg_front"}]},
+        \\           {"name": "upper", "bones": [{"bone": "torso", "children": true}]}]}
+    ;
+
+    /// A chain of two bones ten pixels long along x from the origin — `upper`, then `lower` at its end —
+    /// with a hand at the chain's end, a goal at (10, 10), and a cap at the origin; an ik constraint
+    /// reaching the chain for the goal, then a world-space transform constraint easing the cap toward the
+    /// lower bone, at no mix. No parts.
     pub const constraint_rig_json =
         \\{"format": "egg9.rig", "version": 3, "pixels_per_unit": 10,
         \\ "bones": [{"name": "root"}, {"name": "upper", "parent": "root", "length": 10}, {"name": "lower", "parent": "upper", "x": 10, "length": 10},
@@ -997,4 +1043,43 @@ test "a group's slots know their group, their place in it and the bones their fa
     try std.testing.expectEqual(@as(?GroupSlot, null), skeleton.slots[0].group);
     try std.testing.expectEqual(GroupSlot{ .group = 0, .member = 1 }, skeleton.slots[1].group.?);
     try std.testing.expectEqual(GroupSlot{ .group = 0, .member = 0, .tone_bone = 1, .edge_bone = 0 }, skeleton.slots[2].group.?);
+}
+
+test "a mask holds its bones, the slots on them and the groups with a slot among them" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.layer_rig_json);
+    var skeleton = try init(std.testing.allocator, &rig, &testing.sizes, null);
+    defer skeleton.deinit();
+    try std.testing.expectEqual(@as(usize, 2), skeleton.masks.len);
+    // `legs`: the two legs, the back and front slots on them, and the group the back leg is in.
+    const legs = skeleton.masks[0];
+    try std.testing.expectEqualSlices(bool, &.{ false, false, false, true, true }, legs.bones);
+    try std.testing.expectEqualSlices(bool, &.{ false, true, false, true }, legs.slots);
+    try std.testing.expectEqualSlices(bool, &.{true}, legs.groups);
+    // `upper`: the torso and the arm under it, the weapon and the body on them.
+    const upper = skeleton.masks[1];
+    try std.testing.expectEqualSlices(bool, &.{ false, true, true, false, false }, upper.bones);
+    try std.testing.expectEqualSlices(bool, &.{ true, false, true, false }, upper.slots);
+    // A rig of a version before masks has none.
+    const old = try asset.Rig.parse(arena.allocator(), testing.rig_json);
+    var old_skeleton = try init(std.testing.allocator, &old, &testing.sizes, null);
+    defer old_skeleton.deinit();
+    try std.testing.expectEqual(@as(usize, 0), old_skeleton.masks.len);
+}
+
+test "a skeleton of masks runs out of memory at every allocation, leaving nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.layer_rig_json);
+    var index: usize = 0;
+    while (true) : (index += 1) {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        var skeleton = init(failing.allocator(), &rig, &testing.sizes, null) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        skeleton.deinit();
+        if (!failing.has_induced_failure) break;
+    }
 }
