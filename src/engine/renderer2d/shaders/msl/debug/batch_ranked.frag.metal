@@ -315,8 +315,9 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         _491 = 0.0;
     }
     float coverage = _491;
-    out.frag_rank = float4(rank, 0.0, 0.0, float(color.w >= 0.0039215688593685626983642578125));
-    out.frag_shown = float4(rank, 0.0, 0.0, float((color.w > 0.0) && (coverage >= 0.5)));
+    bool covers = color.w >= 0.0039215688593685626983642578125;
+    out.frag_rank = float4(rank, 0.0, 0.0, float(covers));
+    out.frag_shown = float4(rank, 0.0, 0.0, float(covers && (coverage >= 0.5)));
     return out;
 }
 

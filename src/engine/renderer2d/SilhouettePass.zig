@@ -302,21 +302,11 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     if (self.regions.items.len == 0) return null;
     const images = try self.fitImages(.{ .width = self.packer.width, .height = self.packer.bottom });
 
-    // The records first: the flat pass tones each slot by its own, and the effect pass reads both. Written
-    // into the frame's slot of each buffer through any of its command buffers, which run in the order
-    // they are vended — so the effect pass's is vended after the flat pass's.
+    // Room for the records before the flat pass names their buffer: the flat pass tones each slot by its
+    // own, the effect pass reads both.
     const count = self.regions.items.len;
     try self.region_records.reserve(self.gpu, @intCast(count));
     try self.member_records.reserve(self.gpu, @intCast(self.members.items.len));
-    const writer = try frame.commandBuffer();
-    inline for (.{ .{ self.region_records.handle, self.regions.items }, .{ self.member_records.handle, self.members.items } }) |pair| {
-        const bytes = std.mem.sliceAsBytes(pair[1]);
-        const write = try writer.beginBufferWrite(pair[0], 0, bytes.len);
-        errdefer writer.cancelBufferWrite(write);
-        @memcpy(write.bytes[0..bytes.len], bytes);
-        try writer.endBufferWrite(write);
-    }
-    const members_address = try writer.gpuAddress(self.member_records.handle);
 
     // One pixel of the images a unit, y down from their top-left, clip space's -1 at the top row.
     const width: f32 = @floatFromInt(images.size.width);
@@ -325,11 +315,21 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     try self.flat.render(frame, view_projection, .{
         .color = .{ .offscreen = images.flat },
         .color_format = image_format,
-        .ranked = .{ .ranks = .{ .offscreen = images.ranks }, .shown = .{ .offscreen = images.shown }, .members = members_address },
+        .ranked = .{ .ranks = .{ .offscreen = images.ranks }, .shown = .{ .offscreen = images.shown }, .members = self.member_records.handle },
         .size = images.size,
     });
 
+    // Vended after the flat pass's, so it runs after it — the images it reads are drawn by then. The
+    // records are written through it all the same: a frame-scoped write lands in the frame slot's mapped
+    // memory as it is made, read by every pass of the frame once it runs.
     const cmd_buffer = try frame.commandBuffer();
+    inline for (.{ .{ self.region_records.handle, self.regions.items }, .{ self.member_records.handle, self.members.items } }) |pair| {
+        const bytes = std.mem.sliceAsBytes(pair[1]);
+        const write = try cmd_buffer.beginBufferWrite(pair[0], 0, bytes.len);
+        errdefer cmd_buffer.cancelBufferWrite(write);
+        @memcpy(write.bytes[0..bytes.len], bytes);
+        try cmd_buffer.endBufferWrite(write);
+    }
     try cmd_buffer.beginRenderPass(.{
         .color_attachments = &.{.{ .target = .{ .offscreen = images.effect }, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } }},
         .depth_stencil_attachment = null,
@@ -342,7 +342,7 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     const constants: PushConstants = .{
         .size = .{ width, height },
         .regions = try cmd_buffer.gpuAddress(self.region_records.handle),
-        .members = members_address,
+        .members = try cmd_buffer.gpuAddress(self.member_records.handle),
         .flat_index = try cmd_buffer.offscreenTextureIndex(images.flat),
         .ranks_index = try cmd_buffer.offscreenTextureIndex(images.ranks),
         .shown_index = try cmd_buffer.offscreenTextureIndex(images.shown),

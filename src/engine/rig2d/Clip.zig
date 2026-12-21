@@ -119,8 +119,8 @@ draw_orders: []DrawOrder,
 events: []Event,
 
 /// What `init` fails with: what the clip names that the skeleton's rig lacks, a deform its rig's part
-/// cannot take, a constraint keyed with the other kind's values and a group slot's effect switched where
-/// it has none — logged by the caller, who knows the clip's name — and out of memory.
+/// cannot take, a constraint keyed with the other kind's values and a group's effect keyed where it has
+/// none — logged by the caller, who knows the clip's name — and out of memory.
 pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigClipDeformMismatched, RigClipConstraintKeyMismatched, RigClipGroupEffectMissing };
 
 /// `file` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot, an
@@ -129,7 +129,8 @@ pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigC
 /// or by offsets not one per vertex of its mesh; `error.RigClipConstraintKeyMismatched` when it keys a
 /// transform constraint with `mix` or `bend`, or an ik constraint with a transform's mixes;
 /// `error.RigClipGroupEffectMissing` when it switches a group slot's edge, edge fade or shadow where the
-/// rig gives it none (`RigClip.checkAgainst` says which).
+/// rig gives it none, or keys a group's light where nothing of the group falls away from one
+/// (`RigClip.checkAgainst` says which).
 pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *const RigClip) InitError!Clip {
     const rig = &skeleton.rig;
     if (file.checkAgainst(rig.*)) |mismatch| return switch (mismatch.what) {

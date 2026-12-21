@@ -431,9 +431,10 @@ pub const Mismatch = struct {
         group,
         /// A slot keyed under a group it is not in; `name` the slot.
         group_slot,
-        /// A group slot's effect switched where it has none to switch — its edge where its group draws no
-        /// inner edge, its edge's fade where it has no `edge_fade`, its shadow where it has no `shadow`;
-        /// `name` the slot.
+        /// A group's effect keyed where it has none to key — a slot's edge where its group draws no inner
+        /// edge, its edge's fade where it has no `edge_fade`, its shadow where it has no `shadow`, `name`
+        /// the slot; the group's light where nothing of it falls away from a light — no shade and no
+        /// slot's shadow — `name` the group.
         group_effect_missing,
     };
 };
@@ -442,8 +443,8 @@ pub const Mismatch = struct {
 /// group, a slot of a group — a draw order that does not name each of its slots once (`what` =
 /// `draw_order`, `name` the slot left out or named twice, or not the rig's), a deform of an attachment
 /// that is no mesh or of another number of vertices, a constraint keyed with a value its kind lacks, or a
-/// group slot's effect switched where it has none. A value, not an error, so a caller names the clip and
-/// the name.
+/// group's effect keyed where it has none — a slot's switch, or a light nothing falls away from. A value,
+/// not an error, so a caller names the clip and the name.
 pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
     for (self.bones) |tracks| if (rig.findBone(tracks.bone) == null) return .{ .what = .bone, .name = tracks.bone };
     for (self.slots) |tracks| {
@@ -481,6 +482,11 @@ pub fn checkAgainst(self: RigClip, rig: Rig) ?Mismatch {
     }
     for (self.groups) |track| {
         const group = rig.groups[rig.findGroup(track.group) orelse return .{ .what = .group, .name = track.group }];
+        if (track.light.len > 0 and group.shade == null) {
+            for (group.slots) |member| {
+                if (member.shadow != null) break;
+            } else return .{ .what = .group_effect_missing, .name = track.group };
+        }
         for (track.slots) |keyed| {
             const slot = for (group.slots) |member| {
                 if (std.mem.eql(u8, member.slot, keyed.slot)) break member;
@@ -768,16 +774,16 @@ test "a group track that is not whole is refused by name" {
     try std.testing.expectError(error.RigClipValueNotFinite, (RigClip{ .rig = test_rig_uuid, .duration = 1, .groups = &toned }).validate());
 }
 
-test "a clip's group tracks are checked against its rig: each group its rig's, each slot its group's, each switch an effect the slot has" {
+test "a clip's group tracks are checked against its rig: each group its rig's, each slot its group's, each switch an effect the slot has, a light one the group has" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    // `body` edges and holds `arm`, fading its edge and casting a shadow, and `leg`, neither; `plain`
-    // draws no inner edge and holds `hat`; `tail` is in no group.
+    // `body` edges, shades and holds `arm`, fading its edge and casting a shadow, and `leg`, neither;
+    // `plain` draws no inner edge, shades nothing and holds `hat`, casting none; `tail` is in no group.
     const rig = try Rig.parse(allocator,
         \\{"format": "egg9.rig", "version": 5, "bones": [{"name": "root"}],
         \\ "slots": [{"name": "arm", "bone": "root"}, {"name": "leg", "bone": "root"}, {"name": "hat", "bone": "root"}, {"name": "tail", "bone": "root"}],
-        \\ "groups": [{"name": "body", "inner_edge": {"width": 1},
+        \\ "groups": [{"name": "body", "inner_edge": {"width": 1}, "shade": {"offset": 1},
         \\             "slots": [{"slot": "arm", "edge_fade": {"bone": "root", "far": 2}, "shadow": {"offset": 1}}, {"slot": "leg"}]},
         \\            {"name": "plain", "slots": [{"slot": "hat"}]}]}
     );
@@ -798,6 +804,8 @@ test "a clip's group tracks are checked against its rig: each group its rig's, e
         .{ .what = .group_effect_missing, .name = "hat", .tracks = "[{\"group\": \"plain\", \"slots\": [{\"slot\": \"hat\", \"edge\": [{\"time\": 0, \"on\": true}]}]}]" },
         .{ .what = .group_effect_missing, .name = "leg", .tracks = "[{\"group\": \"body\", \"slots\": [{\"slot\": \"leg\", \"edge_fade\": [{\"time\": 0, \"on\": true}]}]}]" },
         .{ .what = .group_effect_missing, .name = "leg", .tracks = "[{\"group\": \"body\", \"slots\": [{\"slot\": \"leg\", \"shadow\": [{\"time\": 0, \"on\": true}]}]}]" },
+        // `plain` has no shade and no slot casting a shadow: its light falls on nothing.
+        .{ .what = .group_effect_missing, .name = "plain", .tracks = "[{\"group\": \"plain\", \"light\": [{\"time\": 0, \"angle\": 0}]}]" },
     };
     for (cases) |case| {
         const json = try std.mem.concat(allocator, u8, &.{ head, case.tracks, "}" });

@@ -1571,6 +1571,8 @@ const RigPiece = struct {
     member: ?u8 = null,
     tone: f32 = 1,
     edge: bool = true,
+    /// Its tint's alpha: how far it is faded.
+    alpha: f32 = 1,
     tone_from: math.Vec2f = .{ .x = 0, .y = 0 },
     edge_from: math.Vec2f = .{ .x = 0, .y = 0 },
 };
@@ -1609,6 +1611,7 @@ fn renderRigPlaced(backend: anytype, camera: engine.camera.Camera, silhouette: e
         part.* = .{ .atlas = RigAtlas.handle, .sprite = piece.sprite };
         pose.* = .{
             .part = @intCast(index),
+            .tint = .{ .r = 1, .g = 1, .b = 1, .a = piece.alpha },
             .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = piece.x, .y = piece.y, .z = 0 }, .scale = .{ .x = piece.scale[0], .y = piece.scale[1] }, .rotation = 0 }).mat4() },
             .silhouette = if (piece.member) |member| .{ .silhouette = 0, .member = member, .tone = piece.tone, .edge = piece.edge, .tone_from = piece.tone_from, .edge_from = piece.edge_from } else null,
         };
@@ -1791,6 +1794,20 @@ test "a slot's soft edge too faint to be half its pixel leaves the earlier slot'
         .{ .column = 30, .row = 15, .rgba = Fixtures.red, .what = "no shadow from the faint edge" },
         .{ .column = 31, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "the shadow of the later slot's half" },
     });
+}
+
+test "a slot faded past covering any of its pixels shows nowhere, so it draws no inner edge" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // The inner edge's scene, blue faded below a byte's first step, 1/255: its shape covers its
+    // pixels whole, but at an alpha of 0.0001 it covers none of any, so it is no slot a pixel shows and
+    // red's column 31, a pixel from it, stays red. Shown by its shape alone, it would edge column 31
+    // black.
+    try renderRig(backend, pixel_camera, .{ .inner_edge = .{ .width = 1, .color = .black }, .members = &.{ .{}, .{} } }, &.{
+        .{ .sprite = "red", .x = 0, .member = 0 },
+        .{ .sprite = "blue", .x = 4, .member = 1, .alpha = 0.0001 },
+    }, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 31, .row = 15, .rgba = Fixtures.red, .what = "no edge from a slot faded to nothing" }});
 }
 
 test "a slot that draws no inner edge leaves the earlier slot under it unedged" {

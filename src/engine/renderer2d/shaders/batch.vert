@@ -24,8 +24,8 @@ struct Quad {
   float field_range;
   // An ellipse's hole (`Quad.Ellipse.hole`); 0 and unread for any other quad.
   float ellipse_hole;
-  // A draw into the silhouette images, its slot's rank; a group's composite, its rank image's index
-  // (`GpuQuad.extra`).
+  // A draw into the silhouette images, its slot's rank in the low byte and its slot's record above it; a
+  // group's composite, its rank image's index (`GpuQuad.extra`).
   uint extra;
 };
 

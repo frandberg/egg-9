@@ -363,10 +363,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
       its shadow, which step — what a rig drawn in views needs to light and edge each view. Each key's
       value is in place of the rig's, as a constraint key's is, since a look is not a pose to move from.
       Keyed by name under the group, as the rig's file lists them, so a track reads as the group does.
-      **A switch of an effect the slot has none of is refused** (`checkAgainst`,
+      **A key of an effect the group has none of is refused** (`checkAgainst`,
       `Mismatch.What.group_effect_missing`) — an edge where its group draws no inner edge, a fade or a
-      shadow where the slot has none — rather than read and meaning nothing, as a constraint keyed with
-      the other kind's values is.
+      shadow where the slot has none, a light where nothing falls away from it, no shade and no slot's
+      shadow — rather than read and meaning nothing, as a constraint keyed with the other kind's values
+      is.
     - **No ids are generated for groups**: nothing a game calls names one yet. A game setting a group's
       look per instance — a team's outline — is the first call that would, and the id comes with it.
     - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`) **and
@@ -382,8 +383,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,
     attachment, constraint and group it names is its rig's, each slot keyed under a group is that
     group's, each draw order names each slot once, each deform names a mesh of as many vertices as its
-    offsets, each constraint key names its kind's values, and each group switch an effect its slot
-    has), which the format
+    offsets, each constraint key names its kind's values, and each group key an effect its group
+    draws), which the format
     alone cannot: it needs the rig the uuid names, and the build never handles a uuid, so it is
     `asset_registry names`' (`src/tools/asset_registry/CLAUDE.md`), which already reads both files to
     name their parts. A clip naming no registered rig, or an asset of another kind, fails the step the

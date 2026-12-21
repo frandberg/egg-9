@@ -795,6 +795,42 @@ test "a mesh part's vertices are copied, and a part added to the rig draws as a 
     try std.testing.expectEqual(math.Vec2f{ .x = 0.75, .y = 0.75 }, drawn[0].triangle.texcoords[2]);
 }
 
+test "a mesh member's triangles are drawn into its silhouette's region by its rank and its slot's record" {
+    OneAtlas.atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .linear };
+    var context: u8 = 0;
+    var assets: AssetSet = .init(std.testing.allocator, .{ .ctx = &context, .vtab = &OneAtlas.vtab });
+    defer assets.deinit();
+    var set = init(std.testing.allocator);
+    defer set.deinit();
+    const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
+    const handle = try set.add(&assets, group, &.{
+        .{ .atlas = test_atlas, .sprite = "skin" },
+        .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &skin_uvs, .triangles = &skin_triangles } },
+    }, &.{.{ .members = &.{ .{}, .{} } }}, math.Matrix.identity(4, f32));
+    // The region first, member 0; the mesh after it, member 1.
+    const vertices = [_]math.Vec2f{ .{ .x = -1, .y = 0.5 }, .{ .x = -1, .y = -0.5 }, .{ .x = 1, .y = -0.5 }, .{ .x = 1, .y = 0.5 } };
+    try set.pose(handle, &.{
+        .{ .part = 0, .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1.0 / 16.0, .y = 1.0 / 16.0 } }).mat4() }, .silhouette = .{ .silhouette = 0, .member = 0 } },
+        .{ .part = 1, .shape = .{ .vertices = &vertices }, .silhouette = .{ .silhouette = 0, .member = 1 } },
+    }, &.{.{}});
+
+    var world = testPass();
+    defer world.draws.deinit(std.testing.allocator);
+    var pass = testSilhouettePass();
+    defer testSilhouettePassDeinit(&pass);
+    try set.draw(group, &world, &pass, test_view);
+    // Drawn flat: the region's quad, rank 1 and the region's first record; the mesh's two triangles,
+    // rank 2 and its second.
+    const flat = pass.flat.draws.items(.shape);
+    try std.testing.expectEqual(@as(usize, 3), flat.len);
+    try std.testing.expectEqual(@as(u8, 1), flat[0].quad.rank);
+    try std.testing.expectEqual(@as(u32, 0), flat[0].quad.member);
+    for (flat[1..]) |shape| {
+        try std.testing.expectEqual(@as(u8, 2), shape.triangle.rank);
+        try std.testing.expectEqual(@as(u32, 1), shape.triangle.member);
+    }
+}
+
 test "a mesh part of a trimmed or a rotated sprite is refused by name, and the rig is not added" {
     OneAtlas.atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .linear };
     var context: u8 = 0;

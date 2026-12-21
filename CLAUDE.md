@@ -48,11 +48,11 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name, its light in the world or the rig's frame and a slot drawing no inner edge — versions 1 to 4 read as 5 — rig-clip — its deforms, constraint keys and group keys checked against their rig, a group slot's edge, fade or shadow switched where it has none refused by name — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name, its light in the world or the rig's frame and a slot drawing no inner edge — versions 1 to 4 read as 5 — rig-clip — its deforms, constraint keys and group keys checked against their rig, a group slot's edge, fade or shadow switched where it has none, and a group's light keyed where nothing falls away from it, refused by name — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
-    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind, a rig's bones, slots, parts and constraints and a rig clip's events as ids, a clip's rig found by its uuid — a rig, another kind or none,
+    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind, a rig's bones, slots, parts and constraints and a rig clip's events as ids, a clip's rig found by its uuid — a rig, another kind or none, the sentence the build fails a clip with for each thing it names that its rig lacks,
     the registry's operations failing with an error and a sentence and writing nothing; a game's components described, each field's default written as the JSON the game reads;
     the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
     frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
@@ -173,7 +173,7 @@ At the root:
     out of memory everywhere it allocates, a grouped slot resolved to its group, its place and its fades' bones; a pose's group
     members split into runs — another group's member ending one — the map from the world to the
     output's pixels and back, a group's lengths in pixels — in the figure's units, in points, held to
-    eight — its regions packed in rows and its slots' records, a silhouette's light and its members' tones and switches its pose's, a figure's group drawn flat by rank and its slot's record into
+    eight — its regions packed in rows and its slots' records, a silhouette's light and its members' tones and switches its pose's, a mesh member's triangles drawn flat by its rank and record, a figure's group drawn flat by rank and its slot's record into
     its region and composited where its outline and each run are drawn, none wholly off the output and
     its parts as themselves where the images have no room, logged once; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
@@ -467,7 +467,7 @@ At the root:
   outline at its width in figure units at two zooms and in points, a later run covering a slot drawn
   before it and a slot drawn after covering the group and its outline, against
   `references/silhouettes.png` and its own probes, the shade away from its light, a tone and its fade
-  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, a fringe too faint to be half its pixel leaving the inner edge and a shadow on the slot under it, a slot drawing no inner edge, a light in the figure's frame shading a mirrored figure on its mirrored side, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
+  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, a fringe too faint to be half its pixel leaving the inner edge and a shadow on the slot under it, a slot drawing no inner edge, a slot faded past covering any pixel drawing none either, a light in the figure's frame shading a mirrored figure on its mirrored side, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
   group crossing the output's edge shaded only where it is, and a mesh member drawn frame after frame
   on one renderer as the images grow for a taller pose and shrink back; and lines for one
   frame — as wide as asked and their color exact through either output, an edge inside a pixel

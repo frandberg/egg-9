@@ -64,9 +64,9 @@ pub const Ranked = struct {
     /// Which slot of its group is topmost covering at least half of each pixel (`ranks_format`): what the
     /// pixel shows, which the group's effects are decided by.
     shown: rendering.RenderTarget,
-    /// `CommandBuffer.gpuAddress` of this frame's slots' records (`SilhouettePass`), each draw's named
-    /// by its `QuadData.member`: what it is toned by.
-    members: u64,
+    /// The slots' records (`SilhouettePass`), each draw's named by its `QuadData.member`: what it is
+    /// toned by. A dynamic storage buffer, its frame slot's address resolved on the pass's own recorder.
+    members: Gpu.Buffer.Handle,
 };
 
 /// The images a frame's rig groups are composited from (`SilhouettePass`): each pixel's color, its
@@ -562,7 +562,7 @@ const GpuTriangle = extern struct {
     normal_index: u32,
     /// A draw into the silhouette images, its rank and member as a quad's `extra` holds them
     /// (`packRanked`); 0 otherwise, unread.
-    rank: u32 = 0,
+    extra: u32 = 0,
     tint: [4]f32,
     /// Where the image's x and its up lie in the world, each unit length or zero — what a quad's
     /// normalized axes are to `batch.vert`, worked out from how the triangle lays its texture
@@ -577,7 +577,7 @@ const GpuTriangle = extern struct {
         std.debug.assert(@offsetOf(GpuTriangle, "texture_and_flags") == 28);
         std.debug.assert(@offsetOf(GpuTriangle, "texcoords") == 32);
         std.debug.assert(@offsetOf(GpuTriangle, "normal_index") == 56);
-        std.debug.assert(@offsetOf(GpuTriangle, "rank") == 60);
+        std.debug.assert(@offsetOf(GpuTriangle, "extra") == 60);
         std.debug.assert(@offsetOf(GpuTriangle, "tint") == 64);
         std.debug.assert(@offsetOf(GpuTriangle, "axes") == 80);
     }
@@ -840,7 +840,7 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
         .linear_sampler = try self.gpu.samplerIndex(self.linear_sampler),
         .nearest_sampler = try self.gpu.samplerIndex(self.nearest_sampler),
         .encode_srgb = @intFromBool(target.encode_srgb),
-        .members = if (target.ranked) |ranked| ranked.members else 0,
+        .members = if (target.ranked) |ranked| try cmd_buffer.gpuAddress(ranked.members) else 0,
     };
     // One draw per run of one kind and one clip in the draw order, each under its scissor, and no
     // buffers bound: each vertex shader derives its record and its corner from `gl_VertexIndex`. A run
@@ -1020,7 +1020,7 @@ fn packTriangle(triangle: TriangleData, texture_index: ?u32, normal_index: ?u32)
             (if (triangle.unlit) GpuQuad.unlit_bit else 0),
         .texcoords = undefined,
         .normal_index = normal_index orelse GpuQuad.no_normal_map,
-        .rank = packRanked(triangle.rank, triangle.member),
+        .extra = packRanked(triangle.rank, triangle.member),
         .tint = triangle.tint.toArray(),
         .axes = imageAxes(triangle.corners, triangle.texcoords),
     };
@@ -1063,7 +1063,7 @@ fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target)
         .{ .target = lit.normals, .clear_value = .{ .float = flat_normal } },
     };
     // No slot of a group anywhere until one is drawn.
-    const ranks: Ranked = target.ranked orelse .{ .ranks = target.color, .shown = target.color, .members = 0 };
+    const ranks: Ranked = target.ranked orelse .{ .ranks = target.color, .shown = target.color, .members = undefined };
     const ranked = [_]rendering.RenderPass.ColorAttachment{
         .{ .target = target.color, .clear_value = self.clear_color },
         .{ .target = ranks.ranks, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
@@ -1446,7 +1446,7 @@ test "a group's composite sets its own bit and no solid one, and carries its win
     try std.testing.expectEqual(@as(u32, 3), ranked.texture_and_flags);
     try std.testing.expectEqual(@as(u32, 7 + 300 * 256), ranked.extra);
     const triangle = packTriangle(.{ .corners = .{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 1 } }, .depth = 0, .texcoords = @splat(.{ .x = 0, .y = 0 }), .tint = .white, .filter = .linear, .unlit = false, .rank = 9, .member = 2 }, 3, null);
-    try std.testing.expectEqual(@as(u32, 9 + 2 * 256), triangle.rank);
+    try std.testing.expectEqual(@as(u32, 9 + 2 * 256), triangle.extra);
 }
 
 test "a distance-field quad sets its own bit, apart from the index and every other flag, and carries its range" {

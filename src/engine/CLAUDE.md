@@ -528,9 +528,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     by the first, a later member's faintest fringe would claim the pixel, the edge would fall a pixel
     outside where its member is seen and jump wherever the fringe's alpha crosses a byte's first step —
     a ragged, speckled line. A pixel no member covers half of — a fringe over nothing — shows its topmost.
-  - **A member is toned as it is drawn flat**, by its record — the region's records are written before
-    the flat pass, each draw naming its own beside its rank (`QuadData.member`) — not by the effect pass
-    after. A pixel of the flat color already mixes every member covering it, and a rank names one: toned
+  - **A member is toned as it is drawn flat**, by its record — each draw names its own beside its rank
+    (`QuadData.member`), the flat pass reading the records' buffer the effect pass writes, a frame-scoped
+    write landing in mapped memory before any of the frame runs — not by the effect pass after. A pixel of the flat color already mixes every member covering it, and a rank names one: toned
     by the topmost, a later member's soft edge would tone the earlier member under it too, a dark or
     bright fringe wherever a toned limb crosses the body. Toned before the blend, the edge mixes the two
     as each would draw toned by itself.
@@ -571,8 +571,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   between them — against `references/silhouettes.png` too — the shade, and no false shade where a
   figure crosses the output's edge, a tone and its fade, a member's soft edge over an earlier one mixed
   as each would draw toned, a fringe too faint to be half its pixel leaving the edge and the shadow to
-  the member under it, an inner edge far from its point and not near it, a member drawing none, a
-  light in the figure's frame shading a mirrored figure on its mirrored side, a shadow on the earlier
+  the member under it, an inner edge far from its point and not near it, a member drawing none, one faded past covering any pixel showing nowhere, in the figure's frame shading a mirrored figure on its mirrored side, a shadow on the earlier
   member alone, and a mesh member drawn over frames on one renderer as the
   images grow for a taller pose and shrink back.
 
