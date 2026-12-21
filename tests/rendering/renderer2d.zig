@@ -1538,16 +1538,26 @@ const RigAtlas = struct {
     const handle: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
 };
 
-/// Four 8 x 8 sprites on a 16 x 16 page, laid out as `Fixtures.quadrants` is: red, green / blue, white.
+/// Six 8 x 8 sprites on a 32 x 16 page: red, green / blue, white laid out as `Fixtures.quadrants` is,
+/// and right of them blue at half coverage — alpha 128, 128/255 of it — and at a quarter, alpha 64.
 const rig_layout: asset.AtlasLayout = .{
     .frames = &.{
         .{ .filename = "red", .frame = .{ .x = 0, .y = 0, .w = 8, .h = 8 } },
         .{ .filename = "green", .frame = .{ .x = 8, .y = 0, .w = 8, .h = 8 } },
         .{ .filename = "blue", .frame = .{ .x = 0, .y = 8, .w = 8, .h = 8 } },
         .{ .filename = "white", .frame = .{ .x = 8, .y = 8, .w = 8, .h = 8 } },
+        .{ .filename = "half_blue", .frame = .{ .x = 16, .y = 0, .w = 8, .h = 8 } },
+        .{ .filename = "faint_blue", .frame = .{ .x = 24, .y = 0, .w = 8, .h = 8 } },
     },
-    .meta = .{ .image = "rig.png", .size = .{ .w = 16, .h = 16 } },
+    .meta = .{ .image = "rig.png", .size = .{ .w = 32, .h = 16 } },
 };
+
+/// The rig page's texel at (`x`, `y`): `rig_layout`'s sprites.
+fn rigTexel(x: usize, y: usize) [4]u8 {
+    if (x < 16) return Fixtures.quadrant(x, y, 8, .{ Fixtures.red, Fixtures.green, Fixtures.blue, Fixtures.white });
+    if (y >= 8) return .{ 0, 0, 0, 0 };
+    return .{ 0, 0, 255, if (x < 24) 128 else 64 };
+}
 
 /// A rig's part, posed: its sprite's square — a pixel a unit — centered on (`x`, `y`) and stretched by
 /// `scale`, in silhouette 0 as `member`, or in none.
@@ -1566,11 +1576,7 @@ const RigPiece = struct {
 fn renderRig(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, pieces: []const RigPiece, clear: math.Color, pixels: []u8) !void {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
-    const page = try Fixtures.texture(gpu, 16, 16, struct {
-        fn at(x: usize, y: usize) [4]u8 {
-            return Fixtures.quadrant(x, y, 8, .{ Fixtures.red, Fixtures.green, Fixtures.blue, Fixtures.white });
-        }
-    }.at);
+    const page = try Fixtures.texture(gpu, 32, 16, rigTexel);
     defer gpu.destroyTexture(page);
     try Fixtures.waitForUploads(gpu);
     RigAtlas.atlas = .{ .page = page, .layout = &rig_layout, .pixels_per_unit = 1, .filter = .nearest };
@@ -1701,6 +1707,27 @@ test "a silhouette is shaded on the side away from its light, and each slot tone
     });
 }
 
+test "a slot's soft edge over an earlier slot mixes the two as they would be drawn toned, each by itself" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // Red first on columns 28..35, blue at half coverage after it on 32..39: column 33 is blue at
+    // a = 128/255 over red, each pixel `(1 − a) × red + a × blue` drawn as two sprites. Untoned: red
+    // 0.498, blue 0.502 — encoded 187 and 188.
+    const pieces = [_]RigPiece{ .{ .sprite = "red", .x = 0, .member = 0 }, .{ .sprite = "half_blue", .x = 4, .member = 1 } };
+    try renderRig(backend, pixel_camera, .{ .members = &.{ .{}, .{} } }, &pieces, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 33, .row = 15, .rgba = .{ 187, 0, 188, 255 }, .what = "the plain mix, untoned" }});
+    // The later slot toned 0.5: its blue a × 0.5 = 0.251, encoded 137, over red untouched — 187. Toning
+    // the pixel by its topmost slot would darken red's half too, to 137.
+    try renderRig(backend, pixel_camera, .{ .members = &.{ .{}, .{ .tone = 0.5 } } }, &pieces, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 33, .row = 15, .rgba = .{ 187, 0, 137, 255 }, .what = "the later slot toned, the earlier one under it not" },
+        .{ .column = 37, .row = 15, .rgba = .{ 0, 0, 137, 255 }, .what = "the later slot toned over the clear" },
+    });
+    // The earlier slot toned 0.5 under it: red 0.5 × (1 − a) = 0.249, encoded 137, blue untouched.
+    try renderRig(backend, pixel_camera, .{ .members = &.{ .{ .tone = 0.5 }, .{} } }, &pieces, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 33, .row = 15, .rgba = .{ 137, 0, 188, 255 }, .what = "the earlier slot toned under the later one" }});
+}
+
 test "an inner edge lines an earlier slot where a later one lies over it, faded near the later slot's bone" {
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
@@ -1767,11 +1794,7 @@ test "a mesh member is drawn frame after frame on one renderer, the images growi
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
-    const page = try Fixtures.texture(gpu, 16, 16, struct {
-        fn at(x: usize, y: usize) [4]u8 {
-            return Fixtures.quadrant(x, y, 8, .{ Fixtures.red, Fixtures.green, Fixtures.blue, Fixtures.white });
-        }
-    }.at);
+    const page = try Fixtures.texture(gpu, 32, 16, rigTexel);
     defer gpu.destroyTexture(page);
     try Fixtures.waitForUploads(gpu);
     RigAtlas.atlas = .{ .page = page, .layout = &rig_layout, .pixels_per_unit = 1, .filter = .nearest };

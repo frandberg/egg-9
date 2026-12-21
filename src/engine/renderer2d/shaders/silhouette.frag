@@ -1,9 +1,10 @@
 #version 450
-// A region's effects over its flat color, premultiplied, onto the silhouette images' effect color: each
-// slot's tone, faded in from its bone; the shade, where the silhouette moved toward the light leaves it;
-// the shadow a later slot casts away from the light onto this pixel's slot; the inner edge, where a later
-// slot lies within its width of this pixel's earlier one, faded near the later slot's bone; and under
-// whatever of the silhouette does not cover the pixel whole, the outline, as far out as its width.
+// A region's effects over its flat color, premultiplied — each slot toned as it was drawn flat
+// (`batch_ranked.frag`) — onto the silhouette images' effect color: the shade, where the silhouette
+// moved toward the light leaves it; the shadow a later slot casts away from the light onto this pixel's
+// slot; the inner edge, where a later slot lies within its width of this pixel's earlier one, faded near
+// the later slot's bone; and under whatever of the silhouette does not cover the pixel whole, the
+// outline, as far out as its width.
 #extension GL_ARB_shading_language_include : require
 #include "bindless.glsl"
 #include "silhouette.glsl"
@@ -74,11 +75,6 @@ void main() {
   }
 
   if (rank > 0u) {
-    Member member = findMember(rank);
-    float tone = member.tone;
-    if ((member.flags & tone_gradient_bit) != 0u) tone = mix(1.0, member.tone, clamp(length(center - member.tone_from) / member.tone_distance, 0.0, 1.0));
-    color.rgb *= tone;
-
     if (region.shade_darkness > 0.0) {
       // Where the silhouette moved toward the light leaves this pixel: what lies away from the light of
       // it is outside.

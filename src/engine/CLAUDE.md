@@ -509,10 +509,16 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     once, which would remake them each time a crowd comes and goes. Three images: the flat color, premultiplied, and
   beside it each pixel's **rank** — which member of its silhouette is on top, by its place in the draw
   order from 1, 0 for none (`ranks_format`, r8) — drawn by a sprite pass of the silhouette pass's own
-  (`Target.ranks`, `batch_ranked.frag`) with every member clipped to its region; then the effect color,
+  (`Target.ranked`, `batch_ranked.frag`) with every member clipped to its region; then the effect color,
   a quad per region (`silhouette.vert`, `silhouette.frag`) reading the other two by texel. A rank is
   written whole wherever a member covers any of the pixel (alpha 1 or 0 under the blend), so the
-  topmost member's is exact. A composite then samples the effect color and the rank by texel — its
+  topmost member's is exact.
+  - **A member is toned as it is drawn flat**, by its record — the region's records are written before
+    the flat pass, each draw naming its own beside its rank (`QuadData.member`) — not by the effect pass
+    after. A pixel of the flat color already mixes every member covering it, and a rank names one: toned
+    by the topmost, a later member's soft edge would tone the earlier member under it too, a dark or
+    bright fringe wherever a toned limb crosses the body. Toned before the blend, the edge mixes the two
+    as each would draw toned by itself. A composite then samples the effect color and the rank by texel — its
   texture coordinates are the images' pixels, so they never move when the images grow — and keeps the
   pixel when its rank is in the composite's window.
   - **Ranks, not member indices**: what each effect asks is which member is *later*, and a rank says

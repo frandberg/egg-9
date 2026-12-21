@@ -159,6 +159,8 @@ const SilhouetteState = union(enum) {
     drawn: struct {
         rect: math.Recti,
         origin: [2]u32,
+        /// Its first member's record among the frame's (`SilhouettePass.Placement`).
+        first_member: u32,
         /// The world into the images' pixels, the depth taken to 0.
         to_images: SpritePass.Affine,
         /// The output's pixels into the world.
@@ -471,18 +473,19 @@ fn drawWithSilhouettes(self: *PartSet, rig: *Entry, world: *SpritePass, pass: *S
                 }
                 const clip: math.Recti = .{ .origin = .{ .x = @intCast(drawn.origin[0]), .y = @intCast(drawn.origin[1]) }, .size = drawn.rect.size };
                 const rank = self.ranks.items[index];
+                const member = drawn.first_member + rank - 1;
                 for (shapes) |shape| switch (shape) {
                     .quad => |quad| {
                         var flat = quad.placeBy(drawn.to_images);
                         flat.clip = clip;
-                        try pass.flat.drawRanked(flat, rank);
+                        try pass.flat.drawRanked(flat, rank, member);
                     },
                     .triangle => |triangle| {
                         var flat = triangle;
                         for (&flat.corners) |*corner| corner.* = drawn.to_images.apply(corner.*);
                         flat.depth = 0;
                         flat.clip = clip;
-                        try pass.flat.drawRankedTriangle(flat, rank);
+                        try pass.flat.drawRankedTriangle(flat, rank, member);
                     },
                 };
             },
@@ -577,7 +580,7 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
         }
         try self.member_looks.append(self.allocator, member_look);
     }
-    const origin = try pass.addRegion(rect, look, self.member_looks.items) orelse {
+    const region = try pass.addRegion(rect, look, self.member_looks.items) orelse {
         if (!rig.fallback_logged) {
             rig.fallback_logged = true;
             log.warn("a rig's silhouette of {}x{} pixels finds no room in the silhouette images; its parts are drawn without it", .{ rect.size.width, rect.size.height });
@@ -585,8 +588,9 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
         return .plain;
     };
     var to_images = screen_map;
+    const origin = region.origin;
     to_images.origin = .{ screen_map.origin[0] + @as(f32, @floatFromInt(origin[0])) - left, screen_map.origin[1] + @as(f32, @floatFromInt(origin[1])) - top, -placement.depth() };
-    return .{ .drawn = .{ .rect = rect, .origin = origin, .to_images = to_images, .to_world = to_world } };
+    return .{ .drawn = .{ .rect = rect, .origin = origin, .first_member = region.first_member, .to_images = to_images, .to_world = to_world } };
 }
 
 /// A silhouette's composite quad: its region of the images over its rectangle of the output, taken back
@@ -892,6 +896,9 @@ test "a silhouette's members are drawn into its region by rank, and composited w
     try std.testing.expectEqual(@as(usize, 2), flat.len);
     try std.testing.expectEqual(@as(u8, 1), flat[0].quad.rank);
     try std.testing.expectEqual(@as(u8, 2), flat[1].quad.rank);
+    // Each toned by its slot's record: the region's first, ranks 1 and 2 its records 0 and 1.
+    try std.testing.expectEqual(@as(u32, 0), flat[0].quad.member);
+    try std.testing.expectEqual(@as(u32, 1), flat[1].quad.member);
     for ([_]f32{ 5, 5, 0 }, flat[0].quad.affine.origin) |expected, at| try std.testing.expectApproxEqAbs(expected, at, 1e-4);
     for ([_]f32{ 4, 0, 0, -4 }, flat[0].quad.affine.axes) |expected, axis| try std.testing.expectApproxEqAbs(expected, axis, 1e-4);
     try std.testing.expectEqual(math.Recti{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 18, .height = 10 } }, pass.flat.draws.items(.clip)[0].?);

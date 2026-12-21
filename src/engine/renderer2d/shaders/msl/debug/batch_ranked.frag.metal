@@ -63,12 +63,49 @@ struct spvDescriptorArray
     const device T* ptr;
 };
 
+struct Members;
+struct Member_1;
+
+struct Member
+{
+    float2 tone_from;
+    float tone;
+    float tone_distance;
+    float2 edge_from;
+    float edge_near;
+    float edge_far;
+    float shadow_offset;
+    float shadow_darkness;
+    uint flags;
+    uint padding;
+};
+
 struct PushConstants
 {
     char _m0_pad[72];
     uint linear_sampler;
     uint nearest_sampler;
     uint encode_srgb;
+    device Members* members;
+};
+
+struct Member_1
+{
+    float2 tone_from;
+    float tone;
+    float tone_distance;
+    float2 edge_from;
+    float edge_near;
+    float edge_far;
+    float shadow_offset;
+    float shadow_darkness;
+    uint flags;
+    uint padding;
+};
+
+struct Members
+{
+    Member_1 members[1];
 };
 
 struct spvDescriptorSetBuffer0
@@ -81,7 +118,7 @@ struct spvDescriptorSetBuffer1
     spvDescriptor<sampler> u_samplers [[id(0)]][1] /* unsized array hack */;
 };
 
-constant spvUnsafeArray<float2, 4> _176 = spvUnsafeArray<float2, 4>({ float2(-1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0) });
+constant spvUnsafeArray<float2, 4> _214 = spvUnsafeArray<float2, 4>({ float2(-1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0) });
 
 struct main0_out
 {
@@ -105,49 +142,49 @@ static inline __attribute__((always_inline))
 float4 compositeSilhouette(constant PushConstants& push_constants, thread float2& v_tex_coords, const spvDescriptorArray<texture2d<float>> u_textures, thread uint& v_tex_index, const spvDescriptorArray<sampler> u_samplers, thread float& v_field_range, thread float& v_ellipse_hole, thread uint& v_extra)
 {
     int2 texel = int2(floor(v_tex_coords));
-    uint _273 = v_extra;
-    float rank = floor((u_textures[_273].read(uint2(texel), 0).x * 255.0) + 0.5);
-    bool _291 = rank < v_field_range;
-    bool _298;
-    if (!_291)
+    uint _310 = v_extra;
+    float rank = floor((u_textures[_310].read(uint2(texel), 0).x * 255.0) + 0.5);
+    bool _328 = rank < v_field_range;
+    bool _335;
+    if (!_328)
     {
-        _298 = rank > v_ellipse_hole;
+        _335 = rank > v_ellipse_hole;
     }
     else
     {
-        _298 = _291;
+        _335 = _328;
     }
-    if (_298)
+    if (_335)
     {
         return float4(0.0);
     }
-    uint _306 = v_tex_index;
-    float4 color = u_textures[_306].read(uint2(texel), 0);
-    float4 _321;
+    uint _343 = v_tex_index;
+    float4 color = u_textures[_343].read(uint2(texel), 0);
+    float4 _358;
     if (color.w > 0.0)
     {
-        _321 = float4(color.xyz / float3(color.w), color.w);
+        _358 = float4(color.xyz / float3(color.w), color.w);
     }
     else
     {
-        _321 = float4(0.0);
+        _358 = float4(0.0);
     }
-    return _321;
+    return _358;
 }
 
 static inline __attribute__((always_inline))
 uint findSamplerIndex(thread uint& v_flags, constant PushConstants& push_constants)
 {
-    uint _40;
+    uint _82;
     if ((v_flags & 536870912u) != 0u)
     {
-        _40 = push_constants.nearest_sampler;
+        _82 = push_constants.nearest_sampler;
     }
     else
     {
-        _40 = push_constants.linear_sampler;
+        _82 = push_constants.linear_sampler;
     }
-    return _40;
+    return _82;
 }
 
 static inline __attribute__((always_inline))
@@ -155,15 +192,15 @@ float coverDistance(thread const uint& sampler_index, thread float2& v_tex_coord
 {
     float2 across_x = dfdx(v_tex_coords);
     float2 across_y = dfdy(v_tex_coords);
-    uint _75 = v_tex_index;
-    uint _84 = sampler_index;
-    float2 size = float2(int2(u_textures[_75].get_width(), u_textures[_75].get_height()));
+    uint _116 = v_tex_index;
+    uint _125 = sampler_index;
+    float2 size = float2(int2(u_textures[_116].get_width(), u_textures[_116].get_height()));
     float texels = fast::max(length(across_x * size), length(across_y * size));
     if (texels <= 1.0)
     {
-        uint _112 = v_tex_index;
-        uint _116 = sampler_index;
-        float _distance = u_textures[_112].sample(u_samplers[_116], v_tex_coords).x;
+        uint _151 = v_tex_index;
+        uint _155 = sampler_index;
+        float _distance = u_textures[_151].sample(u_samplers[_155], v_tex_coords).x;
         float width = fast::max(0.5 * length(float2(dfdx(_distance), dfdy(_distance))), 9.9999997473787516355514526367188e-05);
         return smoothstep(0.5 - width, 0.5 + width, _distance);
     }
@@ -173,10 +210,10 @@ float coverDistance(thread const uint& sampler_index, thread float2& v_tex_coord
     float coverage = 0.0;
     for (int i = 0; i < 4; i++)
     {
-        float2 at = v_tex_coords + (((quarter_x * _176[i].x) + (quarter_y * _176[i].y)) * 0.5);
-        uint _196 = v_tex_index;
-        uint _200 = sampler_index;
-        float _distance_1 = u_textures[_196].sample(u_samplers[_200], at, gradient2d(quarter_x, quarter_y)).x;
+        float2 at = v_tex_coords + (((quarter_x * _214[i].x) + (quarter_y * _214[i].y)) * 0.5);
+        uint _233 = v_tex_index;
+        uint _237 = sampler_index;
+        float _distance_1 = u_textures[_233].sample(u_samplers[_237], at, gradient2d(quarter_x, quarter_y)).x;
         coverage += fast::clamp(((_distance_1 - 0.5) / span) + 0.5, 0.0, 1.0);
     }
     return 0.25 * coverage;
@@ -199,9 +236,9 @@ float4 findColor(thread uint& v_flags, constant PushConstants& push_constants, t
         uint param = sampler_index;
         return float4(v_color.xyz, v_color.w * coverDistance(param, v_tex_coords, u_textures, v_tex_index, u_samplers, v_field_range));
     }
-    uint _382 = v_tex_index;
-    uint _386 = sampler_index;
-    float4 texel = u_textures[_382].sample(u_samplers[_386], v_tex_coords);
+    uint _419 = v_tex_index;
+    uint _423 = sampler_index;
+    float4 texel = u_textures[_419].sample(u_samplers[_423], v_tex_coords);
     return texel * v_color;
 }
 
@@ -229,15 +266,44 @@ float4 shadeSprite(thread uint& v_flags, constant PushConstants& push_constants,
     return color;
 }
 
-fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], const device spvDescriptorSetBuffer1& spvDescriptorSet1 [[buffer(1)]], constant PushConstants& push_constants [[buffer(2)]])
+static inline __attribute__((always_inline))
+float findTone(thread const Member& member, thread const float2& center)
+{
+    if ((member.flags & 1u) == 0u)
+    {
+        return member.tone;
+    }
+    return mix(1.0, member.tone, fast::clamp(length(center - member.tone_from) / member.tone_distance, 0.0, 1.0));
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], const device spvDescriptorSetBuffer1& spvDescriptorSet1 [[buffer(1)]], constant PushConstants& push_constants [[buffer(2)]], float4 gl_FragCoord [[position]])
 {
     spvDescriptorArray<texture2d<float>> u_textures {spvDescriptorSet0.u_textures};
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
     main0_out out = {};
     float4 color = shadeSprite(in.v_flags, push_constants, in.v_tex_coords, u_textures, in.v_tex_index, u_samplers, in.v_field_range, in.v_local, in.v_ellipse_hole, in.v_extra, in.v_color);
+    uint _457 = in.v_extra >> uint(8);
+    Member _463;
+    _463.tone_from = push_constants.members->members[_457].tone_from;
+    _463.tone = push_constants.members->members[_457].tone;
+    _463.tone_distance = push_constants.members->members[_457].tone_distance;
+    _463.edge_from = push_constants.members->members[_457].edge_from;
+    _463.edge_near = push_constants.members->members[_457].edge_near;
+    _463.edge_far = push_constants.members->members[_457].edge_far;
+    _463.shadow_offset = push_constants.members->members[_457].shadow_offset;
+    _463.shadow_darkness = push_constants.members->members[_457].shadow_darkness;
+    _463.flags = push_constants.members->members[_457].flags;
+    _463.padding = push_constants.members->members[_457].padding;
+    Member param = _463;
+    float2 param_1 = gl_FragCoord.xy;
+    float4 _468 = color;
+    float3 _470 = _468.xyz * findTone(param, param_1);
+    color.x = _470.x;
+    color.y = _470.y;
+    color.z = _470.z;
     out.frag_color = color;
-    out.frag_rank = float4(float(in.v_extra) / 255.0, 0.0, 0.0, float(color.w >= 0.0039215688593685626983642578125));
+    out.frag_rank = float4(float(in.v_extra & 255u) / 255.0, 0.0, 0.0, float(color.w >= 0.0039215688593685626983642578125));
     return out;
 }
 

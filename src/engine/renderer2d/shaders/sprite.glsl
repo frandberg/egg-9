@@ -27,6 +27,10 @@ layout(push_constant) uniform PushConstants {
   // Non-zero when drawing onto a display-referred output whose format is not sRGB, which therefore
   // does not encode on write: the color is encoded here instead. Zero for the linear scene.
   uint encode_srgb;
+#ifdef SPRITE_RANKED
+  // The silhouette images' slots' records (`silhouette_member.glsl`), which a draw into them names.
+  layout(offset = 88) Members members;
+#endif
 } push_constants;
 
 vec4 encoded(vec4 color) {

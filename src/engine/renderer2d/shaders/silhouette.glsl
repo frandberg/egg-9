@@ -1,6 +1,7 @@
 // What the silhouette pass's shaders share: a region and a slot of one, pulled from storage buffers by
 // their GPU addresses, and the push constants naming them.
 #extension GL_EXT_buffer_reference : require
+#include "silhouette_member.glsl"
 
 // Must match `GpuRegion` in `SilhouettePass.zig`, whose comptime asserts pin its std430 layout.
 struct Region {
@@ -21,30 +22,8 @@ struct Region {
   uint member_count;
 };
 
-// Must match `GpuMember` in `SilhouettePass.zig`.
-struct Member {
-  vec2 tone_from;
-  float tone;
-  float tone_distance;
-  vec2 edge_from;
-  float edge_near;
-  float edge_far;
-  float shadow_offset;
-  // 0 casts none.
-  float shadow_darkness;
-  uint flags;
-  uint padding;
-};
-
-const uint tone_gradient_bit = 1u;
-const uint edge_fade_bit = 2u;
-
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Regions {
   Region regions[];
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Members {
-  Member members[];
 };
 
 layout(push_constant) uniform PushConstants {

@@ -128,17 +128,17 @@ struct main0_in
 static inline __attribute__((always_inline))
 bool isInside(thread const int2& texel, thread Region& region)
 {
-    bool _60 = all(texel >= region.rect.xy);
-    bool _73;
-    if (_60)
+    bool _61 = all(texel >= region.rect.xy);
+    bool _74;
+    if (_61)
     {
-        _73 = all(texel < (region.rect.xy + region.rect.zw));
+        _74 = all(texel < (region.rect.xy + region.rect.zw));
     }
     else
     {
-        _73 = _60;
+        _74 = _61;
     }
-    return _73;
+    return _74;
 }
 
 static inline __attribute__((always_inline))
@@ -172,20 +172,20 @@ float coverWithin(thread const float& _distance, thread const float& width)
 static inline __attribute__((always_inline))
 Member findMember(thread const uint& rank, thread Region& region, constant PushConstants& push_constants)
 {
-    uint _164 = (region.first_member + rank) - 1u;
-    Member _169;
-    _169.tone_from = push_constants.members->members[_164].tone_from;
-    _169.tone = push_constants.members->members[_164].tone;
-    _169.tone_distance = push_constants.members->members[_164].tone_distance;
-    _169.edge_from = push_constants.members->members[_164].edge_from;
-    _169.edge_near = push_constants.members->members[_164].edge_near;
-    _169.edge_far = push_constants.members->members[_164].edge_far;
-    _169.shadow_offset = push_constants.members->members[_164].shadow_offset;
-    _169.shadow_darkness = push_constants.members->members[_164].shadow_darkness;
-    _169.flags = push_constants.members->members[_164].flags;
-    _169.padding = push_constants.members->members[_164].padding;
-    Member _168 = _169;
-    return _168;
+    uint _165 = (region.first_member + rank) - 1u;
+    Member _170;
+    _170.tone_from = push_constants.members->members[_165].tone_from;
+    _170.tone = push_constants.members->members[_165].tone;
+    _170.tone_distance = push_constants.members->members[_165].tone_distance;
+    _170.edge_from = push_constants.members->members[_165].edge_from;
+    _170.edge_near = push_constants.members->members[_165].edge_near;
+    _170.edge_far = push_constants.members->members[_165].edge_far;
+    _170.shadow_offset = push_constants.members->members[_165].shadow_offset;
+    _170.shadow_darkness = push_constants.members->members[_165].shadow_darkness;
+    _170.flags = push_constants.members->members[_165].flags;
+    _170.padding = push_constants.members->members[_165].padding;
+    Member _169 = _170;
+    return _169;
 }
 
 static inline __attribute__((always_inline))
@@ -209,42 +209,42 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
     main0_out out = {};
-    Region _231;
-    _231.rect = push_constants.regions->regions[in.v_region].rect;
-    _231.outline_color = push_constants.regions->regions[in.v_region].outline_color;
-    _231.edge_color = push_constants.regions->regions[in.v_region].edge_color;
-    _231.toward_light = push_constants.regions->regions[in.v_region].toward_light;
-    _231.outline_width = push_constants.regions->regions[in.v_region].outline_width;
-    _231.edge_width = push_constants.regions->regions[in.v_region].edge_width;
-    _231.shade_offset = push_constants.regions->regions[in.v_region].shade_offset;
-    _231.shade_darkness = push_constants.regions->regions[in.v_region].shade_darkness;
-    _231.first_member = push_constants.regions->regions[in.v_region].first_member;
-    _231.member_count = push_constants.regions->regions[in.v_region].member_count;
-    Region region = _231;
+    Region _232;
+    _232.rect = push_constants.regions->regions[in.v_region].rect;
+    _232.outline_color = push_constants.regions->regions[in.v_region].outline_color;
+    _232.edge_color = push_constants.regions->regions[in.v_region].edge_color;
+    _232.toward_light = push_constants.regions->regions[in.v_region].toward_light;
+    _232.outline_width = push_constants.regions->regions[in.v_region].outline_width;
+    _232.edge_width = push_constants.regions->regions[in.v_region].edge_width;
+    _232.shade_offset = push_constants.regions->regions[in.v_region].shade_offset;
+    _232.shade_darkness = push_constants.regions->regions[in.v_region].shade_darkness;
+    _232.first_member = push_constants.regions->regions[in.v_region].first_member;
+    _232.member_count = push_constants.regions->regions[in.v_region].member_count;
+    Region region = _232;
     int2 texel = int2(gl_FragCoord.xy);
     float2 center = float2(texel) + float2(0.5);
     int2 param = texel;
     float4 color = fetchColor(param, region, u_textures, push_constants, u_samplers);
     int2 param_1 = texel;
     uint rank = fetchRank(param_1, region, u_textures, push_constants, u_samplers);
-    float _258;
+    float _259;
     if (rank > 0u)
     {
-        _258 = region.edge_width;
+        _259 = region.edge_width;
     }
     else
     {
-        _258 = 0.0;
+        _259 = 0.0;
     }
-    float reach = fast::max(region.outline_width, _258);
+    float reach = fast::max(region.outline_width, _259);
     int radius = int(ceil(reach));
     float outline = 0.0;
     float edge = 0.0;
-    int _275 = -radius;
-    for (int y = _275; y <= radius; y++)
+    int _276 = -radius;
+    for (int y = _276; y <= radius; y++)
     {
-        int _286 = -radius;
-        for (int x = _286; x <= radius; x++)
+        int _287 = -radius;
+        for (int x = _287; x <= radius; x++)
         {
             int2 at = texel + int2(x, y);
             float _distance = length(float2(float(x), float(y)));
@@ -255,17 +255,17 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
                 float param_4 = region.outline_width;
                 outline = fast::max(outline, fetchColor(param_2, region, u_textures, push_constants, u_samplers).w * coverWithin(param_3, param_4));
             }
-            bool _328 = rank > 0u;
-            bool _334;
-            if (_328)
+            bool _329 = rank > 0u;
+            bool _335;
+            if (_329)
             {
-                _334 = region.edge_width > 0.0;
+                _335 = region.edge_width > 0.0;
             }
             else
             {
-                _334 = _328;
+                _335 = _329;
             }
-            if (_334)
+            if (_335)
             {
                 int2 param_5 = at;
                 uint other = fetchRank(param_5, region, u_textures, push_constants, u_samplers);
@@ -283,55 +283,43 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     }
     if (rank > 0u)
     {
-        uint param_11 = rank;
-        Member member = findMember(param_11, region, push_constants);
-        float tone = member.tone;
-        if ((member.flags & 1u) != 0u)
-        {
-            tone = mix(1.0, member.tone, fast::clamp(length(center - member.tone_from) / member.tone_distance, 0.0, 1.0));
-        }
-        float4 _397 = color;
-        float3 _399 = _397.xyz * tone;
-        color.x = _399.x;
-        color.y = _399.y;
-        color.z = _399.z;
         if (region.shade_darkness > 0.0)
         {
             int2 behind = int2(floor(center - (region.toward_light * region.shade_offset)));
-            int2 param_12 = behind;
-            float4 _433 = color;
-            float3 _435 = _433.xyz * (1.0 - (region.shade_darkness * (1.0 - fetchColor(param_12, region, u_textures, push_constants, u_samplers).w)));
-            color.x = _435.x;
-            color.y = _435.y;
-            color.z = _435.z;
+            int2 param_11 = behind;
+            float4 _399 = color;
+            float3 _401 = _399.xyz * (1.0 - (region.shade_darkness * (1.0 - fetchColor(param_11, region, u_textures, push_constants, u_samplers).w)));
+            color.x = _401.x;
+            color.y = _401.y;
+            color.z = _401.z;
         }
         float shadow = 0.0;
-        uint _445 = rank + 1u;
-        for (uint later = _445; later <= region.member_count; later++)
+        uint _411 = rank + 1u;
+        for (uint later = _411; later <= region.member_count; later++)
         {
-            uint param_13 = later;
-            Member caster = findMember(param_13, region, push_constants);
+            uint param_12 = later;
+            Member caster = findMember(param_12, region, push_constants);
             if (caster.shadow_darkness <= 0.0)
             {
                 continue;
             }
-            int2 param_14 = int2(floor(center + (region.toward_light * caster.shadow_offset)));
-            if (fetchRank(param_14, region, u_textures, push_constants, u_samplers) == later)
+            int2 param_13 = int2(floor(center + (region.toward_light * caster.shadow_offset)));
+            if (fetchRank(param_13, region, u_textures, push_constants, u_samplers) == later)
             {
                 shadow = fast::max(shadow, caster.shadow_darkness);
             }
         }
-        float4 _489 = color;
-        float3 _491 = _489.xyz * (1.0 - shadow);
-        color.x = _491.x;
-        color.y = _491.y;
-        color.z = _491.z;
-        float4 _498 = color;
-        float _505 = color.w;
-        float3 _512 = mix(_498.xyz, region.edge_color.xyz * _505, float3(edge * region.edge_color.w));
-        color.x = _512.x;
-        color.y = _512.y;
-        color.z = _512.z;
+        float4 _455 = color;
+        float3 _457 = _455.xyz * (1.0 - shadow);
+        color.x = _457.x;
+        color.y = _457.y;
+        color.z = _457.z;
+        float4 _464 = color;
+        float _471 = color.w;
+        float3 _478 = mix(_464.xyz, region.edge_color.xyz * _471, float3(edge * region.edge_color.w));
+        color.x = _478.x;
+        color.y = _478.y;
+        color.z = _478.z;
     }
     float outline_alpha = region.outline_color.w * outline;
     out.frag_color = color + (float4(region.outline_color.xyz * outline_alpha, outline_alpha) * (1.0 - color.w));

@@ -1,8 +1,8 @@
 //! Draws a frame's silhouettes — every rig group of the frame, each a region of one set of images at the
-//! output's resolution — before the sprites: each group's parts flat into the images' color, each pixel's
-//! slot rank beside it (a sprite pass of its own, `Target.ranks`), then each region's effects over them
-//! into the images' effect color — the outline round the whole silhouette, the shade, the inner edge, each
-//! slot's tone and cast shadow (`silhouette.vert`, `silhouette.frag`). The sprite pass then composites
+//! output's resolution — before the sprites: each group's parts flat into the images' color, each toned by
+//! its slot, each pixel's slot rank beside it (a sprite pass of its own, `Target.ranked`), then each
+//! region's effects over them into the images' effect color — the outline round the whole silhouette, the
+//! shade, the inner edge, each slot's cast shadow (`silhouette.vert`, `silhouette.frag`). The sprite pass then composites
 //! each region back among the sprites at its figure's depth, keeping each run's pixels by their rank
 //! (`SpritePass.QuadData.silhouette`). Private to the renderer (`src/engine/CLAUDE.md`, the rig's
 //! figure).
@@ -95,7 +95,8 @@ const GpuRegion = extern struct {
     }
 };
 
-/// One slot of a region as `silhouette.frag` reads it, std430.
+/// One slot of a region as `batch_ranked.frag` and `silhouette.frag` read it (`silhouette_member.glsl`),
+/// std430.
 const GpuMember = extern struct {
     tone_from: [2]f32,
     tone: f32,
@@ -251,19 +252,29 @@ pub const max_heights = 2;
 /// again at what is needed (`fitImages`).
 pub const shrink_after_frames = 120;
 
+/// Where `addRegion` put a region.
+pub const Placement = struct {
+    /// Its top-left in the images, in their pixels from their top-left.
+    origin: [2]u32,
+    /// Its first slot's record among the frame's: the slot of rank `r` is `first_member + r - 1`, which
+    /// its draw through `flat` names (`SpritePass.drawRanked`).
+    first_member: u32,
+};
+
 /// A region for a group drawn over `rect` of the output, its look, and one look per slot in rank order,
-/// their places in the output's pixels: where it is in the images, in their pixels from their top-left,
-/// or `null` where the images have no room for it — which the caller draws without its silhouette. Its
-/// parts are drawn into the region through `flat`, moved as the region is.
-pub fn addRegion(self: *SilhouettePass, rect: math.Recti, look: RegionLook, members: []const MemberLook) std.mem.Allocator.Error!?[2]u32 {
+/// their places in the output's pixels: where it is in the images, or `null` where the images have no
+/// room for it — which the caller draws without its silhouette. Its parts are drawn into the region
+/// through `flat`, moved as the region is.
+pub fn addRegion(self: *SilhouettePass, rect: math.Recti, look: RegionLook, members: []const MemberLook) std.mem.Allocator.Error!?Placement {
     std.debug.assert(members.len > 0 and members.len <= 255);
     try self.regions.ensureUnusedCapacity(self.allocator, 1);
     try self.members.ensureUnusedCapacity(self.allocator, members.len);
     const at = self.packer.place(rect.size) orelse return null;
     const shift: math.Vec2f = .{ .x = @as(f32, @floatFromInt(at[0])) - @as(f32, @floatFromInt(rect.origin.x)), .y = @as(f32, @floatFromInt(at[1])) - @as(f32, @floatFromInt(rect.origin.y)) };
-    self.regions.appendAssumeCapacity(packRegion(.{ .origin = .{ .x = @intCast(at[0]), .y = @intCast(at[1]) }, .size = rect.size }, look, @intCast(self.members.items.len), @intCast(members.len)));
+    const first_member: u32 = @intCast(self.members.items.len);
+    self.regions.appendAssumeCapacity(packRegion(.{ .origin = .{ .x = @intCast(at[0]), .y = @intCast(at[1]) }, .size = rect.size }, look, first_member, @intCast(members.len)));
     for (members) |member| self.members.appendAssumeCapacity(packMember(member, shift));
-    return at;
+    return .{ .origin = at, .first_member = first_member };
 }
 
 /// Drops this frame's regions and draws without rendering them.
@@ -284,6 +295,22 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     if (self.regions.items.len == 0) return null;
     const images = try self.fitImages(.{ .width = self.packer.width, .height = self.packer.bottom });
 
+    // The records first: the flat pass tones each slot by its own, and the effect pass reads both. Written
+    // into the frame's slot of each buffer through any of its command buffers, which run in the order
+    // they are vended — so the effect pass's is vended after the flat pass's.
+    const count = self.regions.items.len;
+    try self.region_records.reserve(self.gpu, @intCast(count));
+    try self.member_records.reserve(self.gpu, @intCast(self.members.items.len));
+    const writer = try frame.commandBuffer();
+    inline for (.{ .{ self.region_records.handle, self.regions.items }, .{ self.member_records.handle, self.members.items } }) |pair| {
+        const bytes = std.mem.sliceAsBytes(pair[1]);
+        const write = try writer.beginBufferWrite(pair[0], 0, bytes.len);
+        errdefer writer.cancelBufferWrite(write);
+        @memcpy(write.bytes[0..bytes.len], bytes);
+        try writer.endBufferWrite(write);
+    }
+    const members_address = try writer.gpuAddress(self.member_records.handle);
+
     // One pixel of the images a unit, y down from their top-left, clip space's -1 at the top row.
     const width: f32 = @floatFromInt(images.size.width);
     const height: f32 = @floatFromInt(images.size.height);
@@ -291,13 +318,10 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     try self.flat.render(frame, view_projection, .{
         .color = .{ .offscreen = images.flat },
         .color_format = image_format,
-        .ranks = .{ .offscreen = images.ranks },
+        .ranked = .{ .ranks = .{ .offscreen = images.ranks }, .members = members_address },
         .size = images.size,
     });
 
-    const count = self.regions.items.len;
-    try self.region_records.reserve(self.gpu, @intCast(count));
-    try self.member_records.reserve(self.gpu, @intCast(self.members.items.len));
     const cmd_buffer = try frame.commandBuffer();
     try cmd_buffer.beginRenderPass(.{
         .color_attachments = &.{.{ .target = .{ .offscreen = images.effect }, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } }},
@@ -308,17 +332,10 @@ pub fn render(self: *SilhouettePass, frame: Frame) rendering.CommandBuffer.Error
     });
     defer cmd_buffer.endRenderPass();
     try cmd_buffer.bindPipeline(self.pipeline);
-    inline for (.{ .{ self.region_records.handle, self.regions.items }, .{ self.member_records.handle, self.members.items } }) |pair| {
-        const bytes = std.mem.sliceAsBytes(pair[1]);
-        const write = try cmd_buffer.beginBufferWrite(pair[0], 0, bytes.len);
-        errdefer cmd_buffer.cancelBufferWrite(write);
-        @memcpy(write.bytes[0..bytes.len], bytes);
-        try cmd_buffer.endBufferWrite(write);
-    }
     const constants: PushConstants = .{
         .size = .{ width, height },
         .regions = try cmd_buffer.gpuAddress(self.region_records.handle),
-        .members = try cmd_buffer.gpuAddress(self.member_records.handle),
+        .members = members_address,
         .flat_index = try cmd_buffer.offscreenTextureIndex(images.flat),
         .ranks_index = try cmd_buffer.offscreenTextureIndex(images.ranks),
         .sampler_index = try self.gpu.samplerIndex(self.sampler),

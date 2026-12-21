@@ -173,7 +173,7 @@ At the root:
     out of memory everywhere it allocates, a grouped slot resolved to its group, its place and its fades' bones; a pose's group
     members split into runs — another group's member ending one — the map from the world to the
     output's pixels and back, a group's lengths in pixels — in the figure's units, in points, held to
-    eight — its regions packed in rows and its slots' records, a figure's group drawn flat by rank into
+    eight — its regions packed in rows and its slots' records, a figure's group drawn flat by rank and its slot's record into
     its region and composited where its outline and each run are drawn, none wholly off the output and
     its parts as themselves where the images have no room, logged once; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
@@ -467,7 +467,7 @@ At the root:
   outline at its width in figure units at two zooms and in points, a later run covering a slot drawn
   before it and a slot drawn after covering the group and its outline, against
   `references/silhouettes.png` and its own probes, the shade away from its light, a tone and its fade
-  from a bone, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
+  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
   group crossing the output's edge shaded only where it is, and a mesh member drawn frame after frame
   on one renderer as the images grow for a taller pose and shrink back; and lines for one
   frame — as wide as asked and their color exact through either output, an edge inside a pixel
