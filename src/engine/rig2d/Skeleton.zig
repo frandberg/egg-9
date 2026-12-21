@@ -167,6 +167,7 @@ pub const Constraint = struct {
         /// The bone it reaches for; none reaches only a target the game sets.
         target: ?u16,
         stretch: bool,
+        compress: bool,
         /// In the rig's pixels.
         softness: f32,
     };
@@ -306,6 +307,7 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
                     .child = if (given.bones.len == 2) @intCast(rig.findBone(given.bones[1]).?) else null,
                     .target = if (given.target) |target| @intCast(rig.findBone(target).?) else null,
                     .stretch = given.stretch,
+                    .compress = given.compress,
                     .softness = given.softness,
                 } },
             };
@@ -926,7 +928,7 @@ test "a rig's constraints are resolved by index in its order, with the mixes a p
     try std.testing.expectEqual(@as(usize, 2), skeleton.constraints.len);
     // The chain from `upper`, bone 1, to `lower`, bone 2, reaching for `goal`, bone 4, at the defaults.
     const reach = skeleton.constraints[0];
-    try std.testing.expectEqual(Constraint.Kind{ .ik = .{ .parent = 1, .child = 2, .target = 4, .stretch = false, .softness = 0 } }, reach.kind);
+    try std.testing.expectEqual(Constraint.Kind{ .ik = .{ .parent = 1, .child = 2, .target = 4, .stretch = false, .compress = false, .softness = 0 } }, reach.kind);
     try std.testing.expectEqual(@as(u16, 1), reach.first_moved);
     try std.testing.expectEqual(@as(f32, 1), reach.mixes.mix);
     try std.testing.expectEqual(asset.Rig.Constraint.Bend.positive, reach.mixes.bend);
