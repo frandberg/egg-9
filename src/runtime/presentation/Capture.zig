@@ -7,6 +7,9 @@
 //! presented it, or the offscreen target of a run with no window: copied out after everything the app
 //! drew (`copy`), read back once the frame is submitted (`finish`).
 //!
+//! Every capture's pixels are compressed, or stored as they are when the environment says so
+//! (`EGG9_CAPTURE_COMPRESSION`, `compressionFromEnviron`).
+//!
 //! A capture that cannot be made — no memory, a path not writable, a frame the copy refuses — is a
 //! warning, and the program runs on.
 
@@ -14,6 +17,7 @@ const std = @import("std");
 const core = @import("core");
 const math = @import("math");
 const application = @import("application");
+const utils = @import("utils");
 const headless = @import("../platform/headless.zig");
 
 const Gpu = core.Gpu;
@@ -26,6 +30,8 @@ allocator: std.mem.Allocator,
 asked: application.capture.Captures,
 /// The run the program's environment asks for, if it asks for one.
 run: ?Run,
+/// How every capture's pixels are stored, asked and the run's alike.
+compression: utils.png.Compression,
 /// Frames presented so far — headless, every frame, drawn or not; the frame being drawn is not yet
 /// among them.
 presented: u64 = 0,
@@ -78,12 +84,31 @@ pub const Run = struct {
     }
 };
 
+pub const compression_variable = "EGG9_CAPTURE_COMPRESSION";
+
+/// How `environ` asks captures to be stored: `EGG9_CAPTURE_COMPRESSION`, `fast` — deflate at its
+/// fastest, the default — or `none`, the pixels as they are, which a debug build writes about seven
+/// times as fast at fifty times the size. Any other value is a warning, and `fast`.
+pub fn compressionFromEnviron(environ: *const std.process.Environ.Map) utils.png.Compression {
+    const text = environ.get(compression_variable) orelse return .fast;
+    return std.meta.stringToEnum(utils.png.Compression, text) orelse {
+        log.warn("{s} is \"{s}\", not fast or none: captures are compressed fast", .{ compression_variable, text });
+        return .fast;
+    };
+}
+
 /// What `init` fails with: memory for the run's directory.
 pub const InitError = std.mem.Allocator.Error;
 
-/// Captures for a program started with `environ`, whose run, if it asks for one, starts now.
+/// Captures for a program started with `environ`, stored as it says, whose run, if it asks for one,
+/// starts now.
 pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *const std.process.Environ.Map) InitError!Capture {
-    return .{ .allocator = allocator, .asked = .{}, .run = try Run.fromEnviron(allocator, io, environ) };
+    return .{
+        .allocator = allocator,
+        .asked = .{},
+        .run = try Run.fromEnviron(allocator, io, environ),
+        .compression = compressionFromEnviron(environ),
+    };
 }
 
 /// `gpu` is the device the readback buffer was made on, idle by now; `null` when none was made.
@@ -172,13 +197,13 @@ pub fn finish(self: *Capture, io: std.Io, gpu: Gpu.Context, shown: bool) void {
 /// The presented frame `texels` — of `size`, in `format` — to every path asked for and, when it is
 /// the run's, to the run's next file.
 fn write(self: *Capture, io: std.Io, texels: []const u8, size: math.Size2Du, format: Gpu.Format.Color) void {
-    self.asked.write(self.allocator, io, texels, size, format);
+    self.asked.write(self.allocator, io, texels, size, format, self.compression);
     const run = self.run orelse return;
     if (self.presented % run.every != 0) return;
     const number = self.presented / run.every;
     const path = run.formatPath(self.allocator, number) catch return log.warn("frame {d} of the capture run not written: out of memory", .{number});
     defer self.allocator.free(path);
-    application.capture.writePng(self.allocator, io, path, texels, size, format) catch |err| log.warn("frame not captured to {s}: {t}", .{ path, err });
+    application.capture.writePng(self.allocator, io, path, texels, size, format, self.compression) catch |err| log.warn("frame not captured to {s}: {t}", .{ path, err });
 }
 
 /// What was due this frame, dropped with a warning saying `why`.
@@ -238,6 +263,28 @@ test "no capture run without both variables or with a count that is no whole num
     try expectNoRun(&.{ .{ Run.directory_variable, "shots" }, .{ Run.every_variable, "thirty" } });
 }
 
+test "captures are compressed fast unless the environment asks for none, and fast for any other value" {
+    var unset = try testEnviron(&.{});
+    defer unset.deinit();
+    try std.testing.expectEqual(utils.png.Compression.fast, compressionFromEnviron(&unset));
+    var none = try testEnviron(&.{.{ compression_variable, "none" }});
+    defer none.deinit();
+    try std.testing.expectEqual(utils.png.Compression.none, compressionFromEnviron(&none));
+    var fast = try testEnviron(&.{.{ compression_variable, "fast" }});
+    defer fast.deinit();
+    try std.testing.expectEqual(utils.png.Compression.fast, compressionFromEnviron(&fast));
+
+    // Each of these is a mistake the program warns of.
+    const log_level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = log_level;
+    for ([_][]const u8{ "None", "fastest", "", "0" }) |text| {
+        var other = try testEnviron(&.{.{ compression_variable, text }});
+        defer other.deinit();
+        try std.testing.expectEqual(utils.png.Compression.fast, compressionFromEnviron(&other));
+    }
+}
+
 // A run drawing only its captures draws the frames due and the last, and nothing between: with a run of
 // every third frame of eight, the third and the sixth, the seventh once the app asks after the sixth, and
 // the eighth as the last. Counted whether drawn or not, so the run's files keep their numbers.
@@ -262,7 +309,7 @@ test "a run drawing its captures draws the frames due and the last, and counts t
             continue;
         }
         capture.presented += 1;
-        if (capture.asked.isPending()) capture.asked.write(capture.allocator, std.testing.io, &.{ 255, 0, 0, 255 }, .{ .width = 1, .height = 1 }, .b8g8r8a8_srgb);
+        if (capture.asked.isPending()) capture.asked.write(capture.allocator, std.testing.io, &.{ 255, 0, 0, 255 }, .{ .width = 1, .height = 1 }, .b8g8r8a8_srgb, capture.compression);
         if (number == 6) capture.ask(.{ .path = asked });
     }
     try std.testing.expectEqualSlices(bool, &.{ false, false, true, false, false, true, true, true }, &drawn);

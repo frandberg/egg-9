@@ -16,11 +16,11 @@ pub const WriteError = error{CaptureFormatUnsupported} || std.mem.Allocator.Erro
 
 /// Write `texels`, a readback of `size` pixels in `format` — rows tightly packed, top row first, as
 /// `CommandBuffer.copySurfaceToBuffer` and `copyOffscreenTargetToBuffer` write them — to `path` as an
-/// 8-bit RGBA PNG, whole or not at all. A format of four 8-bit normalized channels in any order
+/// 8-bit RGBA PNG, its pixels stored as `compression` says, whole or not at all. A format of four 8-bit normalized channels in any order
 /// (`Format.Color.rgba8Order`); any other is `error.CaptureFormatUnsupported`. Its bytes are written as
 /// they are encoded: an `_srgb` output's are sRGB already, and a `_unorm` output holds what its passes
 /// encoded for the display.
-pub fn writePng(allocator: std.mem.Allocator, io: std.Io, path: []const u8, texels: []const u8, size: math.Size2Du, format: core.Gpu.Format.Color) WriteError!void {
+pub fn writePng(allocator: std.mem.Allocator, io: std.Io, path: []const u8, texels: []const u8, size: math.Size2Du, format: core.Gpu.Format.Color, compression: utils.png.Compression) WriteError!void {
     const order = format.rgba8Order() orelse return error.CaptureFormatUnsupported;
     std.debug.assert(texels.len == @as(usize, size.width) * size.height * 4);
     const rgba = try allocator.alloc(u8, texels.len);
@@ -32,7 +32,7 @@ pub fn writePng(allocator: std.mem.Allocator, io: std.Io, path: []const u8, texe
     }
     var png: std.Io.Writer.Allocating = .init(allocator);
     defer png.deinit();
-    utils.png.writeRgba8(allocator, &png.writer, size.width, size.height, rgba) catch |err| switch (err) {
+    utils.png.writeRgba8(allocator, &png.writer, size.width, size.height, rgba, compression) catch |err| switch (err) {
         // Written into memory: a write that fails is out of memory.
         error.WriteFailed => return error.OutOfMemory,
         error.OutOfMemory => |e| return e,
@@ -70,10 +70,11 @@ pub const Captures = struct {
     }
 
     /// Write the frame read back — `texels` of `size` in `format`, as `writePng` takes them — to every
-    /// path waiting, each failure a warning naming its path, and forget them all.
-    pub fn write(self: *Captures, allocator: std.mem.Allocator, io: std.Io, texels: []const u8, size: math.Size2Du, format: core.Gpu.Format.Color) void {
+    /// path waiting, stored as `compression` says, each failure a warning naming its path, and forget
+    /// them all.
+    pub fn write(self: *Captures, allocator: std.mem.Allocator, io: std.Io, texels: []const u8, size: math.Size2Du, format: core.Gpu.Format.Color, compression: utils.png.Compression) void {
         for (self.paths.items) |path| {
-            writePng(allocator, io, path, texels, size, format) catch |err| log.warn("frame not captured to {s}: {t}", .{ path, err });
+            writePng(allocator, io, path, texels, size, format, compression) catch |err| log.warn("frame not captured to {s}: {t}", .{ path, err });
         }
         self.clear(allocator);
     }
@@ -114,15 +115,15 @@ test "a readback is written as the PNG of its pixels in RGBA order, whatever its
     const rgba = [_]u8{ 188, 64, 255, 128, 255, 0, 0, 255, 30, 20, 10, 40 };
     var expected: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer expected.deinit();
-    try utils.png.writeRgba8(std.testing.allocator, &expected.writer, 3, 1, &rgba);
+    try utils.png.writeRgba8(std.testing.allocator, &expected.writer, 3, 1, &rgba, .fast);
 
-    try writePng(std.testing.allocator, std.testing.io, path, &bgra, .{ .width = 3, .height = 1 }, .b8g8r8a8_srgb);
+    try writePng(std.testing.allocator, std.testing.io, path, &bgra, .{ .width = 3, .height = 1 }, .b8g8r8a8_srgb, .fast);
     const written = try readTestFile(path);
     defer std.testing.allocator.free(written);
     try std.testing.expectEqualSlices(u8, expected.written(), written);
 
     // An RGBA readback is written as it is.
-    try writePng(std.testing.allocator, std.testing.io, path, &rgba, .{ .width = 3, .height = 1 }, .r8g8b8a8_unorm);
+    try writePng(std.testing.allocator, std.testing.io, path, &rgba, .{ .width = 3, .height = 1 }, .r8g8b8a8_unorm, .fast);
     const again = try readTestFile(path);
     defer std.testing.allocator.free(again);
     try std.testing.expectEqualSlices(u8, expected.written(), again);
@@ -134,8 +135,8 @@ test "a readback of a format with no 8-bit RGBA form is refused by name, and a p
     const missing = try testPath(tmp, "no/such/directory/frame.png");
     defer std.testing.allocator.free(missing);
     const texels: [8]u8 = @splat(0);
-    try std.testing.expectError(error.CaptureFormatUnsupported, writePng(std.testing.allocator, std.testing.io, missing, &texels, .{ .width = 1, .height = 1 }, .r16g16b16a16_sfloat));
-    try std.testing.expectError(error.FileNotFound, writePng(std.testing.allocator, std.testing.io, missing, texels[0..4], .{ .width = 1, .height = 1 }, .r8g8b8a8_srgb));
+    try std.testing.expectError(error.CaptureFormatUnsupported, writePng(std.testing.allocator, std.testing.io, missing, &texels, .{ .width = 1, .height = 1 }, .r16g16b16a16_sfloat, .fast));
+    try std.testing.expectError(error.FileNotFound, writePng(std.testing.allocator, std.testing.io, missing, texels[0..4], .{ .width = 1, .height = 1 }, .r8g8b8a8_srgb, .fast));
 }
 
 // The app's path is its own to reuse once `onUpdate` returns: the host's copy is what is written. Two
@@ -167,7 +168,7 @@ test "every capture asked for gets the next frame, from the host's own copy of i
         const log_level = std.testing.log_level;
         std.testing.log_level = .err;
         defer std.testing.log_level = log_level;
-        captures.write(std.testing.allocator, std.testing.io, &texels, .{ .width = 1, .height = 1 }, .r8g8b8a8_srgb);
+        captures.write(std.testing.allocator, std.testing.io, &texels, .{ .width = 1, .height = 1 }, .r8g8b8a8_srgb, .fast);
     }
     try std.testing.expect(!captures.isPending());
     for ([_][]const u8{ first, second }) |path| {

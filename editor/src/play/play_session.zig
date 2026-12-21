@@ -495,7 +495,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             self.capture_copied = null;
             const readback = self.capture_readback.?;
             const texels = readback.gpu.readbackBytes(readback.buffer) catch |err| return self.captures.drop(current.heap.backing, @errorName(err));
-            self.captures.write(current.heap.backing, io, texels, copied.size, copied.format);
+            self.captures.write(current.heap.backing, io, texels, copied.size, copied.format, .fast);
         }
 
         /// Hold the game still, or let it go on: its audio's bus paused or resumed with it.

@@ -82,7 +82,7 @@ test "a headless canvas is its window's size at scale 1, drawn into and captured
     for (0..size.width * size.height) |pixel| rgba[pixel * 4 ..][0..4].* = colors[1];
     var expected: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer expected.deinit();
-    try utils.png.writeRgba8(std.testing.allocator, &expected.writer, size.width, size.height, &rgba);
+    try utils.png.writeRgba8(std.testing.allocator, &expected.writer, size.width, size.height, &rgba, .fast);
     const first_path = try std.fs.path.join(std.testing.allocator, &.{ root, "frame-000001.png" });
     defer std.testing.allocator.free(first_path);
     const written = try readTestFile(first_path);
@@ -113,14 +113,14 @@ test "a headless canvas at a content scale is its window's points times it in pi
     try std.testing.expectEqual(math.Size2Du{ .width = 8, .height = 5 }, try between.canvas().framebufferSize());
 }
 
-/// The PNG of a `size` image every pixel of which is `color`, in RGBA order.
-fn expectPngOf(path: []const u8, size: math.Size2Du, color: [4]u8) !void {
+/// The PNG of a `size` image every pixel of which is `color`, in RGBA order, stored as `compression`.
+fn expectPngOf(path: []const u8, size: math.Size2Du, color: [4]u8, compression: utils.png.Compression) !void {
     const rgba = try std.testing.allocator.alloc(u8, size.width * size.height * 4);
     defer std.testing.allocator.free(rgba);
     for (0..size.width * size.height) |pixel| rgba[pixel * 4 ..][0..4].* = color;
     var expected: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer expected.deinit();
-    try utils.png.writeRgba8(std.testing.allocator, &expected.writer, size.width, size.height, rgba);
+    try utils.png.writeRgba8(std.testing.allocator, &expected.writer, size.width, size.height, rgba, compression);
     const written = try readTestFile(path);
     defer std.testing.allocator.free(written);
     try std.testing.expectEqualSlices(u8, expected.written(), written);
@@ -147,6 +147,8 @@ test "a headless run drawing its captures draws the frames captured and the last
     defer environ.deinit();
     try environ.put(Capture.Run.directory_variable, root);
     try environ.put(Capture.Run.every_variable, "3");
+    // Stored as they are: the files below are the uncompressed PNGs, asked and the run's alike.
+    try environ.put(Capture.compression_variable, "none");
     var capture = try Capture.init(std.testing.allocator, std.testing.io, &environ);
     defer capture.deinit(gpu);
     const asked = try std.fs.path.join(std.testing.allocator, &.{ root, "asked.png" });
@@ -182,7 +184,7 @@ test "a headless run drawing its captures draws the frames captured and the last
     for ([_]struct { []const u8, usize }{ .{ "frame-000001.png", 3 }, .{ "frame-000002.png", 6 }, .{ "frame-000003.png", 9 }, .{ "asked.png", 4 } }) |entry| {
         const path = try std.fs.path.join(std.testing.allocator, &.{ root, entry[0] });
         defer std.testing.allocator.free(path);
-        try expectPngOf(path, size, frameColor(entry[1]));
+        try expectPngOf(path, size, frameColor(entry[1]), .none);
     }
     // The tenth frame is drawn as the last, and no capture is due on it.
     const fourth = try std.fs.path.join(std.testing.allocator, &.{ root, "frame-000004.png" });

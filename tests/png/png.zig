@@ -6,19 +6,22 @@ const utils = @import("utils");
 const zigimg = @import("zigimg");
 
 /// `width` × `height` RGBA texels written by `utils.png` and read by zigimg, which checks the
-/// signature, each chunk's CRC-32 and the zlib stream's Adler-32 on the way.
+/// signature, each chunk's CRC-32 and the zlib stream's Adler-32 on the way — compressed and stored
+/// alike.
 fn expectRoundTrip(width: u32, height: u32, pixels: []const u8) !void {
     const allocator = std.testing.allocator;
-    var out: std.Io.Writer.Allocating = .init(allocator);
-    defer out.deinit();
-    try utils.png.writeRgba8(allocator, &out.writer, width, height, pixels);
+    for ([_]utils.png.Compression{ .fast, .none }) |compression| {
+        var out: std.Io.Writer.Allocating = .init(allocator);
+        defer out.deinit();
+        try utils.png.writeRgba8(allocator, &out.writer, width, height, pixels, compression);
 
-    var image = try zigimg.Image.fromMemory(allocator, out.written());
-    defer image.deinit(allocator);
-    try std.testing.expectEqual(@as(usize, width), image.width);
-    try std.testing.expectEqual(@as(usize, height), image.height);
-    try std.testing.expect(image.pixels == .rgba32);
-    try std.testing.expectEqualSlices(u8, pixels, std.mem.sliceAsBytes(image.pixels.rgba32));
+        var image = try zigimg.Image.fromMemory(allocator, out.written());
+        defer image.deinit(allocator);
+        try std.testing.expectEqual(@as(usize, width), image.width);
+        try std.testing.expectEqual(@as(usize, height), image.height);
+        try std.testing.expect(image.pixels == .rgba32);
+        try std.testing.expectEqualSlices(u8, pixels, std.mem.sliceAsBytes(image.pixels.rgba32));
+    }
 }
 
 // Thirteen texels a row is 52 bytes and seven rows: neither a power of two nor a multiple of the
@@ -35,8 +38,8 @@ test "a PNG written is read back with every pixel as it was" {
     try expectRoundTrip(width, height, &pixels);
 }
 
-// A frame's worth of noise, which the compressor cannot shorten: stored blocks, and an IDAT larger than
-// its window.
+// A frame's worth of noise, which the compressor cannot shorten: stored blocks either way, an IDAT
+// larger than the compressor's window, and stored three blocks long.
 test "a PNG of pixels that do not compress is read back whole" {
     const width = 301;
     const height = 113;

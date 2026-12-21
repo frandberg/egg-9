@@ -80,9 +80,9 @@ At the root:
   - **`math`, `utils`**: vectors, matrices, transforms and their composition and their blends — the
     turn the short way, a flip at once, a quaternion's arc at an even speed — the one rotation, the
     grid, boxes, an affine matrix's largest scale, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
-    an atomic write, the tracking allocator's count and its free of what was left, and a PNG's chunks
-    and out of memory while writing one — and, in `tests/png/`, the PNG read back by a decoder, every
-    pixel as it was written;
+    an atomic write, the tracking allocator's count and its free of what was left, and a PNG's chunks,
+    its pixels stored uncompressed in deflate's blocks, and out of memory while writing one — and, in
+    `tests/png/`, the PNG read back by a decoder, compressed and stored, every pixel as it was written;
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, a pad's family from its product category, and an event
     there is no memory for reported by the next poll;
@@ -264,7 +264,8 @@ At the root:
     clipboard holding its own copy and, out of memory, what it held; and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
     its directory made, none and a warning for one alone or a count that is no whole number from 1, a
     frame due every Nth presented or when the app asked, written to each, its files numbered from 1; a
-    run drawing only its captures drawing the frames due and the last and counting the rest;
+    run drawing only its captures drawing the frames due and the last and counting the rest; captures
+    compressed unless `EGG9_CAPTURE_COMPRESSION` is `none`, any other value compressed and a warning;
     and the silent output rendering a real mixer by the time passed — a one-shot ending and its slot
     coming back, exactly a step's frames a frame on a clock a step a frame, fractions of a frame added
     up, a time before the latest rendering nothing and a gap past a second rendering a second;
@@ -429,7 +430,8 @@ At the root:
   its offscreen target in a window's format, drawn into, and a capture run
   writing the frame it is due on as the PNG of what was drawn, every headless frame counted as
   presented — a run drawing only its captures drawing the frames due, the one after an ask and the
-  last and nothing between, its files numbered as a run drawing every frame numbers them — and on the
+  last and nothing between, its files numbered as a run drawing every frame numbers them, stored
+  uncompressed when the environment asks — and on the
   backend, what is destroyed and staged between frames freed with no frame begun. Always run, never cached: the device and its driver are inputs the
   cache cannot see. Never part of `test`. See `### Testing`
   below.
@@ -1439,7 +1441,8 @@ live`).
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
   worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). An app asks its host to quit
   or to write its next frame as a PNG (`Request.capture`); the runtime also captures every Nth frame
-  when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`), and runs any program
+  when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`), uncompressed when it
+  asks, for a debug build's speed (`EGG9_CAPTURE_COMPRESSION`), and runs any program
   headless when it says that — no window system, each canvas an offscreen target, at the app's pace or
   one step a frame on a simulated clock, for a count of frames, drawing every frame or only those it
   captures and its last (`EGG9_HEADLESS`, `EGG9_HEADLESS_FRAMES`, `EGG9_HEADLESS_DRAW`). The runtime is one host (`src/runtime/CLAUDE.md`), the editor another.

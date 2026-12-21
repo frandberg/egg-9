@@ -174,7 +174,10 @@ made if it is not there. From the game itself, at the moments it chooses — a s
 say — `onUpdate` returns `.{ .capture = .{ .path = "shots/menu.png" } }`, and the next frame
 presented is written there. Either is the game's first window at its size in pixels, 8-bit sRGB RGBA;
 playing in the editor, a capture the game asks for is its viewport. Only frames presented are
-captured: none while the window is off screen — minimized, or the screen locked.
+captured: none while the window is off screen — minimized, or the screen locked. Every capture is
+compressed; `EGG9_CAPTURE_COMPRESSION=none` writes the pixels as they are instead — files of four bytes
+a pixel, written about seven times as fast by a debug build, whose compression takes about a second a frame
+at 2560 × 1440.
 
 ### Running headless
 
