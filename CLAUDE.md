@@ -48,7 +48,7 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name — versions 1 to 3 read as 4 — rig-clip — its deforms and constraint keys checked against their rig — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, rig — its meshes, weights and skins, its constraints, their order and each option the solver lacks refused by name, its groups — a slot in one at most, at most 256 of them, each setting out of its range refused by name, its light in the world or the rig's frame and a slot drawing no inner edge — versions 1 to 4 read as 5 — rig-clip — its deforms and constraint keys checked against their rig — font-layout, mesh-layout, collision-mesh-layout, baked-texture, baked-sound and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
@@ -467,7 +467,7 @@ At the root:
   outline at its width in figure units at two zooms and in points, a later run covering a slot drawn
   before it and a slot drawn after covering the group and its outline, against
   `references/silhouettes.png` and its own probes, the shade away from its light, a tone and its fade
-  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, a fringe too faint to be half its pixel leaving the inner edge and a shadow on the slot under it, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
+  from a bone, a slot's soft edge over an earlier one the two mixed as each would draw toned by itself, a fringe too faint to be half its pixel leaving the inner edge and a shadow on the slot under it, a slot drawing no inner edge, a light in the figure's frame shading a mirrored figure on its mirrored side, an inner edge far from its bone and none near it, a shadow on earlier slots alone, a
   group crossing the output's edge shaded only where it is, and a mesh member drawn frame after frame
   on one renderer as the images grow for a taller pose and shrink back; and lines for one
   frame — as wide as asked and their color exact through either output, an edge inside a pixel

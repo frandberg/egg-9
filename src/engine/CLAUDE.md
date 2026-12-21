@@ -551,8 +551,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     pixel.
   - **Lengths are the figure's units or points** (`Unit`): the figure's scaled by its placement and the
     camera's zoom (`measurePixels`, the mean of the scale), points by the display's content scale. The
-    light is a direction in the world, turned onto the output with the camera, so a mirrored figure
-    keeps its shade on the scene's dark side.
+    light is a direction in the world or in the figure's frame (`LightSpace`), turned onto the output
+    with the camera, and with the figure's placement too in its frame — so a mirrored figure keeps its
+    shade on the scene's dark side in the world, and on the side its art is drawn dark in its frame.
+  - **A member may draw no inner edge** (`Member.edge`): the edge on the earlier members a later one
+    lies over is the later member's, as its fade is.
   - **A silhouette the images have no room for is drawn as its parts**, each by itself, logged once per
     rig: past their two outputs' height, or a region wider than the rows, which cut to the output it
     never is. One wholly off the output and its outline draws nothing. Out of memory is never that fallback:

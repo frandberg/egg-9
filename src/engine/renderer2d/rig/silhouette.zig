@@ -17,10 +17,11 @@ const Affine = SpritePass.Affine;
 pub const Silhouette = struct {
     /// What its lengths are in: widths, offsets and distances alike.
     unit: Unit = .figure,
-    /// The direction toward the light in the world, unit length: what its shade and its members'
-    /// shadows fall away from. The world's, so a figure mirrored keeps its shade where the scene's
-    /// light is not.
+    /// The direction toward the light in `light_space`, unit length: what its shade and its members'
+    /// shadows fall away from.
     toward_light: math.Vec2f = .{ .x = -std.math.sqrt1_2, .y = std.math.sqrt1_2 },
+    /// What `toward_light` is a direction in.
+    light_space: LightSpace = .world,
     /// A line `width` out from the whole silhouette; none draws no outline.
     outline: ?Line = null,
     /// The silhouette darkened where it is not itself moved `offset` toward the light; none shades
@@ -36,6 +37,15 @@ pub const Silhouette = struct {
     /// inner edge, a shade's or a shadow's offset. What each pixel of the effect pass samples around it is
     /// a disc this wide, so a wider one would cost the square of it.
     pub const max_effect_pixels = 8;
+
+    /// What a silhouette's light is a direction in.
+    pub const LightSpace = enum {
+        /// The world's: a figure turned or mirrored keeps its shade where the scene's light is not.
+        world,
+        /// The figure's own frame, before its placement: turned and mirrored with the figure, so art
+        /// drawn lit from one side and flipped keeps its shade on the side its drawing has it.
+        figure,
+    };
 
     /// What a silhouette's lengths are in.
     pub const Unit = enum {
@@ -62,6 +72,8 @@ pub const Silhouette = struct {
     pub const Member = struct {
         /// Its color multiplied by this.
         tone: f32 = 1,
+        /// Whether it draws the inner edge on the earlier members it lies over.
+        edge: bool = true,
         /// The tone faded in from its part's `Membership.tone_from`: none of it there, all of it this far
         /// away and beyond. `null` tones the member whole.
         tone_distance: ?f32 = null,

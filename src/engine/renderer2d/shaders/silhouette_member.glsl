@@ -20,6 +20,8 @@ struct Member {
 
 const uint tone_gradient_bit = 1u;
 const uint edge_fade_bit = 2u;
+// It draws the inner edge on the earlier slots it lies over.
+const uint edge_bit = 4u;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Members {
   Member members[];

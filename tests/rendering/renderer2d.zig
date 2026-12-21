@@ -1576,6 +1576,11 @@ const RigPiece = struct {
 /// `pieces` drawn as a rig with `silhouette`, in their order, through `camera`, onto a `rig_size` output
 /// cleared to `clear`, read back into `pixels`.
 fn renderRig(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, pieces: []const RigPiece, clear: math.Color, pixels: []u8) !void {
+    return renderRigPlaced(backend, camera, silhouette, pieces, .{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }, clear, pixels);
+}
+
+/// `renderRig` with the rig placed at `placement`.
+fn renderRigPlaced(backend: anytype, camera: engine.camera.Camera, silhouette: engine.renderer2d.Renderer2D.RigSilhouette, pieces: []const RigPiece, placement: math.Transform2D, clear: math.Color, pixels: []u8) !void {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     const page = try Fixtures.texture(gpu, 32, 16, rigTexel);
@@ -1601,7 +1606,7 @@ fn renderRig(backend: anytype, camera: engine.camera.Camera, silhouette: engine.
             .silhouette = if (piece.member) |member| .{ .silhouette = 0, .member = member, .tone_from = piece.tone_from, .edge_from = piece.edge_from } else null,
         };
     }
-    const rig = try renderer.addRig(group, &assets, parts[0..pieces.len], &.{silhouette}, (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }).mat4());
+    const rig = try renderer.addRig(group, &assets, parts[0..pieces.len], &.{silhouette}, placement.mat4());
     try renderer.poseRig(rig, poses[0..pieces.len]);
     try renderSized(backend, &renderer, group, camera, rig_size, .r8g8b8a8_srgb, pixels);
 }
@@ -1778,6 +1783,44 @@ test "a slot's soft edge too faint to be half its pixel leaves the earlier slot'
     try expectProbeSet(&pixels, rig_size.width, &.{
         .{ .column = 30, .row = 15, .rgba = Fixtures.red, .what = "no shadow from the faint edge" },
         .{ .column = 31, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "the shadow of the later slot's half" },
+    });
+}
+
+test "a slot that draws no inner edge leaves the earlier slot under it unedged" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // The inner edge's scene, blue drawing none: red's column 31, a pixel from blue, is red. Blue's
+    // edge drawn would make it black.
+    try renderRig(backend, pixel_camera, .{ .inner_edge = .{ .width = 1, .color = .black }, .members = &.{ .{}, .{ .edge = false } } }, &.{
+        .{ .sprite = "red", .x = 0, .member = 0 },
+        .{ .sprite = "blue", .x = 4, .member = 1 },
+    }, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 31, .row = 15, .rgba = Fixtures.red, .what = "no edge from a slot that draws none" },
+        .{ .column = 33, .row = 15, .rgba = Fixtures.blue, .what = "the later slot itself" },
+    });
+}
+
+test "a light in the figure's frame turns with it, so a mirrored figure is shaded on its mirrored side" {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    // The shade's scene — red on columns 28..35, the light toward +x, two pixels at half darkness — the
+    // figure mirrored about its origin, which leaves the square where it is. In the world, the light
+    // stays at +x: columns 28 and 29 shaded, 188, the right edge red.
+    const mirrored: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = -1, .y = 1 }, .rotation = 0 };
+    const square = [_]RigPiece{.{ .sprite = "red", .x = 0, .member = 0 }};
+    try renderRigPlaced(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &square, mirrored, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 28, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "world light: shaded on the world's left" },
+        .{ .column = 35, .row = 15, .rgba = Fixtures.red, .what = "world light: lit on the world's right" },
+    });
+    // In the figure's frame, +x is the world's −x once mirrored: the light from the left, the shade on
+    // columns 34 and 35, and 28 red.
+    try renderRigPlaced(backend, pixel_camera, .{ .toward_light = .{ .x = 1, .y = 0 }, .light_space = .figure, .shade = .{ .offset = 2, .darkness = 0.5 }, .members = &.{.{}} }, &square, mirrored, .black, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 35, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "figure light: shaded on the mirrored side" },
+        .{ .column = 34, .row = 15, .rgba = .{ 188, 0, 0, 255 }, .what = "figure light: shaded two pixels in" },
+        .{ .column = 28, .row = 15, .rgba = Fixtures.red, .what = "figure light: lit on the side its light is" },
     });
 }
 

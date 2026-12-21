@@ -350,17 +350,24 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
       order in the group says nothing; the draw order says which slot is earlier.
     - **Every length of a group is in its `unit`** — the rig's pixels, scaled with the figure and the
       zoom as its art is, or the screen's points — widths, offsets and a bone's distances alike, so one
-      group never mixes the two. The light is a direction in the world (`light`, degrees), not the
-      rig's: a figure mirrored to face left keeps its shade on the scene's dark side.
+      group never mixes the two. The light is a direction (`light`, degrees) **in the world or in the
+      rig's frame** (`light_space`, version 5): the world's by default, so a figure mirrored to face left
+      keeps its shade on the scene's dark side; the rig's for art drawn lit from one side and flipped —
+      heads drawn for one facing — which the world's light would shade from the side its drawing is lit
+      from. A choice of the group's, not a rule, since which is right is how the art was drawn.
+    - **A slot may draw no inner edge** (`edge: false`, version 5): the edge a later slot draws on the
+      earlier ones it lies over is the later slot's, as its fade is, so a limb whose own line art
+      already edges it says so. Not a fade pushed out of reach, which says the same thing by accident.
     - **No ids are generated for groups**: nothing a game calls names one yet. A game setting a group's
       look per instance — a team's outline — is the first call that would, and the id comes with it.
     - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`) **and
       `max_groups` groups a rig** (`RigGroupCountUnsupported`): a renderer tells slots apart in a byte
       a pixel, and groups in a byte a part. Each refusal of a group is a `RigGroup…` error by name.
-  - **Versions grow by what they add**: a rig at version 4 and a clip at version 3 are read from
+  - **Versions grow by what they add**: a rig at version 5 and a clip at version 3 are read from
     version 1 (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without
-    meshes or deforms, either a version-3 one without constraints or constraint tracks, and a rig of
-    any earlier version a version-4 one without groups. The version is
+    meshes or deforms, either a version-3 one without constraints or constraint tracks, a rig of any
+    earlier version a version-4 one without groups, and any a version-5 one whose groups are lit in the
+    world and edge every slot. The version is
     bumped so that a reader of an older version refuses a file that may hold them by its version, not
     by an unknown field; an older file that holds them anyway is read, since nothing it means changes.
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,

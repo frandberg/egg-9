@@ -522,7 +522,11 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
     if (!(low.x <= high.x and low.y <= high.y)) return .hidden;
 
     const figure_to_pixels = screen_map.compose(placement);
-    var look: SilhouettePass.RegionLook = .{ .toward_light = silhouette.turnDirection(settings.toward_light, screen_map) };
+    const light_to_pixels = switch (settings.light_space) {
+        .world => screen_map,
+        .figure => figure_to_pixels,
+    };
+    var look: SilhouettePass.RegionLook = .{ .toward_light = silhouette.turnDirection(settings.toward_light, light_to_pixels) };
     if (settings.outline) |line| {
         look.outline_width = silhouette.measureEffectPixels(line.width, settings.unit, figure_to_pixels, view.content_scale);
         look.outline_color = line.color;
@@ -564,7 +568,7 @@ fn placeSilhouette(self: *PartSet, rig: *Entry, index: u8, screen_map: SpritePas
         const membership = info.membership orelse continue;
         if (membership.silhouette != index) continue;
         const member = settings.members[membership.member];
-        var member_look: SilhouettePass.MemberLook = .{ .tone = member.tone };
+        var member_look: SilhouettePass.MemberLook = .{ .tone = member.tone, .edge = member.edge };
         if (member.tone_distance) |distance| member_look.tone_gradient = .{
             .from = figure_to_pixels.apply(membership.tone_from),
             .distance = silhouette.measurePixels(distance, settings.unit, figure_to_pixels, view.content_scale),

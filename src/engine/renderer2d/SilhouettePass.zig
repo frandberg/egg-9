@@ -63,6 +63,8 @@ pub const RegionLook = struct {
 /// A slot's effects, by its rank in its region, in the images' pixels.
 pub const MemberLook = struct {
     tone: f32 = 1,
+    /// Whether it draws the region's inner edge on the earlier slots it lies over.
+    edge: bool = true,
     /// Where its tone fades in from, and how far it takes to; `null` tones it whole.
     tone_gradient: ?struct { from: math.Vec2f, distance: f32 } = null,
     /// Where its inner edge fades from, none within `near`, all from `far`; `null` draws it whole.
@@ -108,12 +110,13 @@ const GpuMember = extern struct {
     edge_far: f32,
     shadow_offset: f32,
     shadow_darkness: f32,
-    /// `tone_gradient_bit` and `edge_fade_bit`.
+    /// `tone_gradient_bit`, `edge_fade_bit` and `edge_bit`.
     flags: u32,
     _padding: u32 = 0,
 
     const tone_gradient_bit: u32 = 1;
     const edge_fade_bit: u32 = 2;
+    const edge_bit: u32 = 4;
 
     comptime {
         std.debug.assert(@sizeOf(GpuMember) == 48);
@@ -408,7 +411,7 @@ fn packMember(look: MemberLook, shift: math.Vec2f) GpuMember {
         .edge_far = 0,
         .shadow_offset = look.shadow_offset,
         .shadow_darkness = look.shadow_darkness,
-        .flags = 0,
+        .flags = if (look.edge) GpuMember.edge_bit else 0,
     };
     if (look.tone_gradient) |gradient| {
         member.tone_from = .{ gradient.from.x + shift.x, gradient.from.y + shift.y };
@@ -424,7 +427,7 @@ fn packMember(look: MemberLook, shift: math.Vec2f) GpuMember {
     return member;
 }
 
-test "a region packs its rectangle, look and slots' place; a slot its fades only with their flags" {
+test "a region packs its rectangle, look and slots' place; a slot its fades only with their flags, and its edge's" {
     const region = packRegion(.{ .origin = .{ .x = 3, .y = 4 }, .size = .{ .width = 20, .height = 10 } }, .{
         .outline_width = 2,
         .outline_color = .red,
@@ -439,12 +442,12 @@ test "a region packs its rectangle, look and slots' place; a slot its fades only
     try std.testing.expectEqual(@as(u32, 7), region.first_member);
     try std.testing.expectEqual(@as(u32, 3), region.member_count);
 
-    const plain = packMember(.{ .tone = 0.5 }, .{ .x = 0, .y = 0 });
+    const plain = packMember(.{ .tone = 0.5, .edge = false }, .{ .x = 0, .y = 0 });
     try std.testing.expectEqual(@as(u32, 0), plain.flags);
     try std.testing.expectEqual(@as(f32, 0.5), plain.tone);
     try std.testing.expectEqual(@as(f32, 0), plain.shadow_darkness);
     const faded = packMember(.{ .tone_gradient = .{ .from = .{ .x = 1, .y = 2 }, .distance = 6 }, .edge_fade = .{ .from = .{ .x = 5, .y = 6 }, .near = 2, .far = 4 }, .shadow_offset = 3, .shadow_darkness = 0.5 }, .{ .x = 10, .y = -1 });
-    try std.testing.expectEqual(GpuMember.tone_gradient_bit | GpuMember.edge_fade_bit, faded.flags);
+    try std.testing.expectEqual(GpuMember.tone_gradient_bit | GpuMember.edge_fade_bit | GpuMember.edge_bit, faded.flags);
     // Each place moved from the output into the images with its region.
     try std.testing.expectEqual([2]f32{ 11, 1 }, faded.tone_from);
     try std.testing.expectEqual(@as(f32, 6), faded.tone_distance);

@@ -461,6 +461,7 @@ pub fn World(comptime GameComponents: type) type {
                 const members = try allocator.alloc(Silhouette.Member, group.slots.len);
                 for (group.slots, members) |slot, *member| member.* = .{
                     .tone = slot.tone,
+                    .edge = slot.edge,
                     .tone_distance = if (slot.tone_gradient) |gradient| gradient.distance * scale else null,
                     .edge_fade = if (slot.edge_fade) |fade| .{ .near = fade.near * scale, .far = fade.far * scale } else null,
                     .shadow = if (slot.shadow) |shadow| .{ .offset = shadow.offset * scale, .darkness = shadow.darkness } else null,
@@ -472,6 +473,10 @@ pub fn World(comptime GameComponents: type) type {
                         .points => .points,
                     },
                     .toward_light = .{ .x = @cos(light), .y = @sin(light) },
+                    .light_space = switch (group.light_space) {
+                        .world => .world,
+                        .figure => .figure,
+                    },
                     .outline = if (group.outline) |outline| .{ .width = outline.width * scale, .color = .{ .r = outline.color[0], .g = outline.color[1], .b = outline.color[2], .a = outline.color[3] } } else null,
                     .shade = if (group.shade) |shade| .{ .offset = shade.offset * scale, .darkness = shade.darkness } else null,
                     .inner_edge = if (group.inner_edge) |edge| .{ .width = edge.width * scale, .color = .{ .r = edge.color[0], .g = edge.color[1], .b = edge.color[2], .a = edge.color[3] } } else null,

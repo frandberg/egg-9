@@ -1384,12 +1384,15 @@ test "a rig's groups are drawn as silhouettes from its file, each pose naming it
     const figure = fixture.renderer.rigs.entries.get(world.get(id).?.instance.rig.?.drawn).?;
     try std.testing.expectEqual(@as(usize, 1), figure.silhouettes.len);
     const silhouette = figure.silhouettes[0];
-    // Two of the rig's pixels at eight a unit; the light up, at 90°.
+    // Two of the rig's pixels at eight a unit; the light up, at 90°, in the figure's frame.
     try std.testing.expectEqual(@as(f32, 0.25), silhouette.outline.?.width);
     try std.testing.expectEqual(@as(f32, 1), silhouette.outline.?.color.r);
     try std.testing.expectEqual(@as(f32, 0.125), silhouette.inner_edge.?.width);
     try std.testing.expectApproxEqAbs(@as(f32, 1), silhouette.toward_light.y, 1e-6);
+    try std.testing.expectEqual(Renderer2D.RigSilhouette.LightSpace.figure, silhouette.light_space);
     try std.testing.expectEqual(@as(f32, 0.5), silhouette.members[0].tone);
+    // The item draws its inner edge, the body none.
+    try std.testing.expect(silhouette.members[0].edge and !silhouette.members[1].edge);
     try std.testing.expectEqual(@as(f32, 0.5), silhouette.members[0].edge_fade.?.far);
 
     // Drawn body first, then the item: the body is the group's second slot, the item its first, its

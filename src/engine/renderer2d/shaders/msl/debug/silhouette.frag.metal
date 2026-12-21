@@ -286,12 +286,16 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
                 uint other = fetchShown(param_7, region, u_textures, push_constants, u_samplers);
                 if (other > rank)
                 {
-                    float param_8 = _distance;
-                    float param_9 = region.edge_width;
-                    uint param_10 = other;
-                    Member param_11 = findMember(param_10, region, push_constants);
-                    float2 param_12 = center;
-                    edge = fast::max(edge, coverWithin(param_8, param_9) * fadeEdge(param_11, param_12));
+                    uint param_8 = other;
+                    Member later = findMember(param_8, region, push_constants);
+                    if ((later.flags & 4u) != 0u)
+                    {
+                        float param_9 = _distance;
+                        float param_10 = region.edge_width;
+                        Member param_11 = later;
+                        float2 param_12 = center;
+                        edge = fast::max(edge, coverWithin(param_9, param_10) * fadeEdge(param_11, param_12));
+                    }
                 }
             }
         }
@@ -302,39 +306,39 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         {
             int2 behind = int2(floor(center - (region.toward_light * region.shade_offset)));
             int2 param_13 = behind;
-            float4 _421 = color;
-            float3 _423 = _421.xyz * (1.0 - (region.shade_darkness * (1.0 - fetchColor(param_13, region, u_textures, push_constants, u_samplers).w)));
-            color.x = _423.x;
-            color.y = _423.y;
-            color.z = _423.z;
+            float4 _430 = color;
+            float3 _432 = _430.xyz * (1.0 - (region.shade_darkness * (1.0 - fetchColor(param_13, region, u_textures, push_constants, u_samplers).w)));
+            color.x = _432.x;
+            color.y = _432.y;
+            color.z = _432.z;
         }
         float shadow = 0.0;
-        uint _433 = rank + 1u;
-        for (uint later = _433; later <= region.member_count; later++)
+        uint _442 = rank + 1u;
+        for (uint later_1 = _442; later_1 <= region.member_count; later_1++)
         {
-            uint param_14 = later;
+            uint param_14 = later_1;
             Member caster = findMember(param_14, region, push_constants);
             if (caster.shadow_darkness <= 0.0)
             {
                 continue;
             }
             int2 param_15 = int2(floor(center + (region.toward_light * caster.shadow_offset)));
-            if (fetchShown(param_15, region, u_textures, push_constants, u_samplers) == later)
+            if (fetchShown(param_15, region, u_textures, push_constants, u_samplers) == later_1)
             {
                 shadow = fast::max(shadow, caster.shadow_darkness);
             }
         }
-        float4 _477 = color;
-        float3 _479 = _477.xyz * (1.0 - shadow);
-        color.x = _479.x;
-        color.y = _479.y;
-        color.z = _479.z;
         float4 _486 = color;
-        float _493 = color.w;
-        float3 _500 = mix(_486.xyz, region.edge_color.xyz * _493, float3(edge * region.edge_color.w));
-        color.x = _500.x;
-        color.y = _500.y;
-        color.z = _500.z;
+        float3 _488 = _486.xyz * (1.0 - shadow);
+        color.x = _488.x;
+        color.y = _488.y;
+        color.z = _488.z;
+        float4 _495 = color;
+        float _502 = color.w;
+        float3 _509 = mix(_495.xyz, region.edge_color.xyz * _502, float3(edge * region.edge_color.w));
+        color.x = _509.x;
+        color.y = _509.y;
+        color.z = _509.z;
     }
     float outline_alpha = region.outline_color.w * outline;
     out.frag_color = color + (float4(region.outline_color.xyz * outline_alpha, outline_alpha) * (1.0 - color.w));

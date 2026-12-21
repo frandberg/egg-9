@@ -2,8 +2,8 @@
 // A region's effects over its flat color, premultiplied — each slot toned as it was drawn flat
 // (`batch_ranked.frag`) — onto the silhouette images' effect color: the shade, where the silhouette
 // moved toward the light leaves it; the shadow a later slot casts away from the light onto this pixel's
-// slot; the inner edge, where a later slot lies within its width of this pixel's earlier one, faded near
-// the later slot's bone; and under whatever of the silhouette does not cover the pixel whole, the
+// slot; the inner edge, where a later slot drawing one lies within its width of this pixel's earlier
+// one, faded near the later slot's bone; and under whatever of the silhouette does not cover the pixel whole, the
 // outline, as far out as its width.
 #extension GL_ARB_shading_language_include : require
 #include "bindless.glsl"
@@ -77,7 +77,10 @@ void main() {
       if (region.outline_width > 0.0) outline = max(outline, fetchColor(at).a * coverWithin(distance, region.outline_width));
       if (rank > 0u && region.edge_width > 0.0) {
         uint other = fetchShown(at);
-        if (other > rank) edge = max(edge, coverWithin(distance, region.edge_width) * fadeEdge(findMember(other), center));
+        if (other > rank) {
+          Member later = findMember(other);
+          if ((later.flags & edge_bit) != 0u) edge = max(edge, coverWithin(distance, region.edge_width) * fadeEdge(later, center));
+        }
       }
     }
   }
