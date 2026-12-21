@@ -95,7 +95,9 @@ pub fn PlayOptions(comptime Mask: type) type {
         /// The seconds the whole clip takes, in place of `speed`: a clip fitted to a phase of the game's.
         duration: ?f32 = null,
         /// Seconds over which the clip fades in over what its layer plays — or what is under the layer, when
-        /// it plays nothing; 0 cuts to it.
+        /// it plays nothing; 0 cuts to it. What is under the layer is what the layers below give this
+        /// step: a bone they key from no clip, or fade out of every clip, is at rest, so a layer fading in
+        /// over a base crossfading to a clip that keys none of its bones passes through the rest pose.
         fade: f32 = 0,
     };
 }

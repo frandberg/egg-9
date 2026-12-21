@@ -46,12 +46,14 @@ pub const asset = struct {
     pub const SoundHandle = asset_module.SoundHandle;
     pub const RigHandle = asset_module.RigHandle;
     pub const RigClipHandle = asset_module.RigClipHandle;
-    /// A rig's bones, slots and parts, and a clip's events, each with its asset: what the generated
-    /// `<rig>_bones`, `<rig>_slots`, `<rig>_attachments` and `<clip>_events` name and the world's rig
-    /// calls take.
+    /// A rig's bones, slots, parts, constraints and masks, and a clip's events, each with its asset: what
+    /// the generated `<rig>_bones`, `<rig>_slots`, `<rig>_attachments`, `<rig>_constraints`,
+    /// `<rig>_masks` and `<clip>_events` name and the world's rig calls take.
     pub const RigBone = asset_module.RigBone;
     pub const RigSlot = asset_module.RigSlot;
     pub const RigAttachment = asset_module.RigAttachment;
+    pub const RigConstraint = asset_module.RigConstraint;
+    pub const RigMask = asset_module.RigMask;
     pub const RigEvent = asset_module.RigEvent;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
