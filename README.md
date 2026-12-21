@@ -176,7 +176,7 @@ presented is written there. Either is the game's first window at its size in pix
 playing in the editor, a capture the game asks for is its viewport. Only frames presented are
 captured: none while the window is off screen — minimized, or the screen locked. Every capture is
 compressed; `EGG9_CAPTURE_COMPRESSION=none` writes the pixels as they are instead — files of four bytes
-a pixel, written twenty times as fast by a debug build, whose compression takes about a second a frame
+a pixel, written about seven times as fast by a debug build, whose compression takes about a second a frame
 at 2560 × 1440.
 
 ### Running headless

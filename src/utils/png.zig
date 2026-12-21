@@ -11,7 +11,7 @@ pub const Compression = enum {
     /// 50 ms for 2560 × 1440 in an optimized build and twenty times that in a debug one.
     fast,
     /// Stored as they are, in deflate's uncompressed blocks: four bytes a pixel and one a row, at
-    /// about 50 ms for 2560 × 1440 in a debug build too.
+    /// about 110 ms for 2560 × 1440 in a debug build, most of it the checksums.
     none,
 };
 
@@ -87,7 +87,7 @@ fn storeRows(out: *std.Io.Writer.Allocating, width: u32, pixels: []const u8) std
     // Deflate with a 32 KiB window, no preset dictionary, the fastest level: its check bits make the
     // header a multiple of 31.
     w.writeAll(&.{ 0x78, 0x01 }) catch unreachable;
-    var adler: Adler32 = .{};
+    var adler: std.hash.Adler32 = .{};
     var block_left: usize = 0;
     var written: usize = 0;
     var row: usize = 0;
@@ -118,7 +118,7 @@ fn storeRows(out: *std.Io.Writer.Allocating, width: u32, pixels: []const u8) std
             piece = piece[take.len..];
         }
     }
-    w.writeInt(u32, adler.final(), .big) catch unreachable;
+    w.writeInt(u32, adler.adler, .big) catch unreachable;
 }
 
 /// One chunk: its length, its type, its data and the CRC-32 of the type and data.
@@ -126,102 +126,11 @@ fn writeChunk(writer: *std.Io.Writer, comptime kind: *const [4]u8, data: []const
     try writer.writeInt(u32, @intCast(data.len), .big);
     try writer.writeAll(kind);
     try writer.writeAll(data);
-    var crc: Crc32 = .{};
+    var crc: std.hash.Crc32 = .init();
     crc.update(kind);
     crc.update(data);
     try writer.writeInt(u32, crc.final(), .big);
 }
-
-// The two checksums are this file's own rather than `std.hash`'s: a debug build compiles std unoptimized,
-// where its CRC-32 and Adler-32 over a stored frame take four times the rest of the write.
-
-/// The CRC-32 of zlib and PNG (ISO-HDLC), eight bytes a step through eight tables.
-const Crc32 = struct {
-    state: u32 = 0xffff_ffff,
-
-    const tables = tables: {
-        @setEvalBranchQuota(20_000);
-        var result: [8][256]u32 = undefined;
-        for (&result[0], 0..) |*entry, byte| {
-            var crc: u32 = byte;
-            for (0..8) |_| crc = if (crc & 1 != 0) (crc >> 1) ^ 0xedb8_8320 else crc >> 1;
-            entry.* = crc;
-        }
-        for (1..8) |table| for (&result[table], 0..) |*entry, byte| {
-            const previous = result[table - 1][byte];
-            entry.* = (previous >> 8) ^ result[0][@as(u8, @truncate(previous))];
-        };
-        break :tables result;
-    };
-
-    fn update(self: *Crc32, bytes: []const u8) void {
-        // Every index is a byte into a table of 256.
-        @setRuntimeSafety(false);
-        var crc = self.state;
-        var i: usize = 0;
-        while (i + 8 <= bytes.len) : (i += 8) {
-            const low = std.mem.readInt(u32, bytes[i..][0..4], .little) ^ crc;
-            const high = std.mem.readInt(u32, bytes[i + 4 ..][0..4], .little);
-            crc = tables[7][@as(u8, @truncate(low))] ^ tables[6][@as(u8, @truncate(low >> 8))] ^
-                tables[5][@as(u8, @truncate(low >> 16))] ^ tables[4][low >> 24] ^
-                tables[3][@as(u8, @truncate(high))] ^ tables[2][@as(u8, @truncate(high >> 8))] ^
-                tables[1][@as(u8, @truncate(high >> 16))] ^ tables[0][high >> 24];
-        }
-        for (bytes[i..]) |byte| crc = (crc >> 8) ^ tables[0][@as(u8, @truncate(crc)) ^ byte];
-        self.state = crc;
-    }
-
-    fn final(self: Crc32) u32 {
-        return ~self.state;
-    }
-};
-
-/// zlib's Adler-32, thirty-two bytes a step.
-const Adler32 = struct {
-    low: u32 = 1,
-    high: u32 = 0,
-
-    const modulus = 65521;
-    const lanes = 32;
-    /// Each byte of a step is added into `high` once for every byte after it in the step, and itself.
-    const weights: @Vector(lanes, u16) = weights: {
-        var result: [lanes]u16 = undefined;
-        for (&result, 0..) |*weight, lane| weight.* = lanes - lane;
-        break :weights result;
-    };
-    /// The most bytes a step at a time can add before `high` could pass 2³² − 1 (zlib's 5552, down to a
-    /// whole number of steps).
-    const run_max = 5552 / lanes * lanes;
-
-    fn update(self: *Adler32, bytes: []const u8) void {
-        // Bounded by `run_max`: no sum wraps.
-        @setRuntimeSafety(false);
-        var low = self.low;
-        var high = self.high;
-        var i: usize = 0;
-        while (i < bytes.len) {
-            const end = i + @min(bytes.len - i, run_max);
-            while (i + lanes <= end) : (i += lanes) {
-                const step: @Vector(lanes, u16) = bytes[i..][0..lanes].*;
-                high += low * lanes + @reduce(.Add, @as(@Vector(lanes, u32), step * weights));
-                low += @reduce(.Add, @as(@Vector(lanes, u32), step));
-            }
-            for (bytes[i..end]) |byte| {
-                low += byte;
-                high += low;
-            }
-            i = end;
-            low %= modulus;
-            high %= modulus;
-        }
-        self.low = low;
-        self.high = high;
-    }
-
-    fn final(self: Adler32) u32 {
-        return self.low | self.high << 16;
-    }
-};
 
 // The round trip through a decoder is `tests/png/png.zig`: `utils` cannot see the decoder.
 
@@ -269,33 +178,6 @@ test "a PNG's compressed pixels failing to fit in memory are out of memory, writ
             break;
         }
     }
-}
-
-// std's checksums are the reference: a table built wrong, a step's weights off by one or a sum reduced
-// too late changes the result. Lengths that are no multiple of a step, and one past `run_max`, take every
-// path; fed in pieces, the state carries across.
-test "the CRC-32 and Adler-32 are std's, whole and in pieces" {
-    var bytes: [3 * Adler32.run_max + 77]u8 = undefined;
-    var prng = std.Random.DefaultPrng.init(5);
-    prng.random().bytes(&bytes);
-    // All 255 is the largest each sum can grow by.
-    @memset(bytes[0 .. Adler32.run_max + 40], 255);
-    for ([_]usize{ 0, 1, 7, 8, 31, 33, Adler32.run_max + 1, bytes.len }) |len| {
-        var crc: Crc32 = .{};
-        crc.update(bytes[0..len]);
-        try std.testing.expectEqual(std.hash.Crc32.hash(bytes[0..len]), crc.final());
-        var adler: Adler32 = .{};
-        adler.update(bytes[0..len]);
-        try std.testing.expectEqual(std.hash.Adler32.hash(bytes[0..len]), adler.final());
-    }
-    var crc: Crc32 = .{};
-    var adler: Adler32 = .{};
-    for ([_][2]usize{ .{ 0, 13 }, .{ 13, 4000 }, .{ 4000, bytes.len } }) |range| {
-        crc.update(bytes[range[0]..range[1]]);
-        adler.update(bytes[range[0]..range[1]]);
-    }
-    try std.testing.expectEqual(std.hash.Crc32.hash(&bytes), crc.final());
-    try std.testing.expectEqual(std.hash.Adler32.hash(&bytes), adler.final());
 }
 
 // 300 × 60 texels are 72 060 filtered bytes: two stored blocks, the first full and its last row split

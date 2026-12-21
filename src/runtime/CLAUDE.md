@@ -132,8 +132,9 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     deflate at its fastest; another value is a warning and `fast`. What it is for: a debug build
     compiles std unoptimized, where deflate takes about a second for a 2560 × 1440 frame and a
     scripted run of a debug game spends most of its time compressing; stored, the same frame is about
-    60 ms, at fifteen megabytes rather than a few hundred kilobytes. **An option, not chosen by the
-    build mode**: a file twenty times the size because of how the game was compiled would surprise
+    140 ms, most of it std's CRC-32 and Adler-32 over the pixels, at fifteen megabytes rather than a
+    few hundred kilobytes. **An option, not chosen by the
+    build mode**: a file fifty times the size because of how the game was compiled would surprise
     whoever reads it. Not an encoder built optimized apart from the game: a library of its own and its
     place in every build, the editor's and the fingerprint's included, for what one option gives.
 - **`context()` builds through `application.Context.init`**, which asserts the app was given what it

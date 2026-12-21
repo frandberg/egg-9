@@ -81,9 +81,8 @@ At the root:
     turn the short way, a flip at once, a quaternion's arc at an even speed — the one rotation, the
     grid, boxes, an affine matrix's largest scale, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
     an atomic write, the tracking allocator's count and its free of what was left, and a PNG's chunks,
-    its pixels stored uncompressed in deflate's blocks, its CRC-32 and Adler-32 std's, and out of
-    memory while writing one — and, in `tests/png/`, the PNG read back by a decoder, compressed and
-    stored, every pixel as it was written;
+    its pixels stored uncompressed in deflate's blocks, and out of memory while writing one — and, in
+    `tests/png/`, the PNG read back by a decoder, compressed and stored, every pixel as it was written;
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, a pad's family from its product category, and an event
     there is no memory for reported by the next poll;

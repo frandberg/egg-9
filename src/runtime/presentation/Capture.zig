@@ -87,8 +87,8 @@ pub const Run = struct {
 pub const compression_variable = "EGG9_CAPTURE_COMPRESSION";
 
 /// How `environ` asks captures to be stored: `EGG9_CAPTURE_COMPRESSION`, `fast` — deflate at its
-/// fastest, the default — or `none`, the pixels as they are, which a debug build writes twenty times
-/// as fast at ten times the size. Any other value is a warning, and `fast`.
+/// fastest, the default — or `none`, the pixels as they are, which a debug build writes about seven
+/// times as fast at fifty times the size. Any other value is a warning, and `fast`.
 pub fn compressionFromEnviron(environ: *const std.process.Environ.Map) utils.png.Compression {
     const text = environ.get(compression_variable) orelse return .fast;
     return std.meta.stringToEnum(utils.png.Compression, text) orelse {
