@@ -160,8 +160,11 @@ At the root:
     layer replacing by its weight or adding its moves from the rest, a scale's factor eased from 1, a
     deform's offsets added, what it does not key left to the layers below, limited to a mask's bones,
     slots and draw-order places, a stepped value the highest layer's at half or more, its weight changed
-    live, each layer fading in over the ones below, across to its next clip and out when stopped, each on
-    its own clock with its events reporting its layer, constraints after every layer, out of memory on
+    live, each layer fading in over the ones below, across to its next clip and out when stopped, every
+    value continuous through a fade — one only the clip fading out keys going to what is under the layer,
+    a crossfade from replacing to adding straight, a fade begun over a fade or stopped mid-fade going on
+    from where it was, a weight given with a crossfade the incoming clip's — each on its own clock, at no
+    weight too, with its events reporting its layer, constraints after every layer, out of memory on
     every layer whole or not at all — draw orders placing only their own slots, anchored or in their
     places, a legs layer swapping its legs around the body and an upper layer bringing the weapon in
     front of it both shown, a mask's bones, slots and groups, the game's overrides, swapped and added parts and their points, the figure posed and

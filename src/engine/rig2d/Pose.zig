@@ -229,6 +229,57 @@ pub fn apply(self: *Pose, skeleton: *const Skeleton, clip: *const Clip, time: f3
     }
 }
 
+/// Every value of `other`, a pose of the same skeleton, copied over this one's.
+pub fn copyFrom(self: *Pose, other: Pose) void {
+    @memcpy(self.locals, other.locals);
+    @memcpy(self.attachments, other.attachments);
+    @memcpy(self.colors, other.colors);
+    @memcpy(self.order, other.order);
+    @memcpy(self.deforms, other.deforms);
+    @memcpy(self.mixes, other.mixes);
+    @memcpy(self.looks, other.looks);
+    @memcpy(self.lights, other.lights);
+}
+
+/// What `entry` — `base` with one clip laid over it whole (`apply` at an alpha of 1) — changed of
+/// `base`, added to this pose by `alpha`: each value moved by `alpha` times its difference, so several
+/// entries over one base, their alphas summing to 1 at most, add up to their weighted mix and a value
+/// none of them keys is left where it is; and, from half way, each value that steps where `entry`
+/// differs from `base`. Turns are added as differences, never wrapped: `apply` already took a replaced
+/// turn the short way round and an added one whole. All three are poses of one skeleton.
+pub fn addChange(self: *Pose, entry: Pose, base: Pose, alpha: f32) void {
+    for (self.locals, entry.locals, base.locals) |*local, changed, from| {
+        inline for (@typeInfo(Skeleton.Local).@"struct".field_names) |name| {
+            @field(local, name) += (@field(changed, name) - @field(from, name)) * alpha;
+        }
+    }
+    for (self.colors, entry.colors, base.colors) |*color, changed, from| {
+        inline for (.{ "r", "g", "b", "a" }) |name| @field(color, name) += (@field(changed, name) - @field(from, name)) * alpha;
+    }
+    for (self.deforms, entry.deforms, base.deforms) |*offset, changed, from| {
+        offset.x += (changed.x - from.x) * alpha;
+        offset.y += (changed.y - from.y) * alpha;
+    }
+    for (self.mixes, entry.mixes, base.mixes) |*mixes, changed, from| {
+        inline for (.{ "mix", "rotate", "translate", "scale", "shear" }) |name| @field(mixes, name) += (@field(changed, name) - @field(from, name)) * alpha;
+    }
+    for (self.looks, entry.looks, base.looks) |*look, changed, from| look.tone += (changed.tone - from.tone) * alpha;
+    for (self.lights, entry.lights, base.lights) |*light, changed, from| light.* += (changed - from) * alpha;
+    if (alpha < 0.5) return;
+    for (self.attachments, entry.attachments, base.attachments) |*shown, changed, from| {
+        if (changed != from) shown.* = changed;
+    }
+    if (!std.mem.eql(u16, entry.order, base.order)) @memcpy(self.order, entry.order);
+    for (self.mixes, entry.mixes, base.mixes) |*mixes, changed, from| {
+        if (changed.bend != from.bend) mixes.bend = changed.bend;
+    }
+    for (self.looks, entry.looks, base.looks) |*look, changed, from| {
+        inline for (.{ "edge", "edge_fade", "shadow" }) |name| {
+            if (@field(changed, name) != @field(from, name)) @field(look, name) = @field(changed, name);
+        }
+    }
+}
+
 /// The slots `key` names that `mask` holds placed in the draw order, the rest left where they are:
 /// drawn together beside its anchor, or, with none, in the places they hold, in the key's order.
 fn placeSlots(self: *Pose, key: Clip.DrawOrder, mask: ?Skeleton.Mask) void {

@@ -88,7 +88,7 @@
 //!
 //! **A mask names bones a clip layer is limited to** (`masks`, `Mask`): a clip played on a layer with a
 //! mask applies only what it keys of the mask's bones and of the slots on them, so an upper body's
-//! attack plays over a walk's legs (`engine.rig2d.RigSet.PlayOptions.mask`). Each entry is a bone, and
+//! attack plays over a walk's legs (`mask` in `engine.rig2d.RigSet.PlayOptions`). Each entry is a bone, and
 //! with `children` every bone under it too.
 //!
 //! **Versions.** A version-1 file is read as a version-2 file without meshes, either as a version-3

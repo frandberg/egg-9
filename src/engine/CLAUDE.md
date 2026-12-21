@@ -1620,14 +1620,29 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     may already have changed, and an anchor names what the slot is drawn beside.
   - **Each layer fades on its own** (`PlayOptions.fade`, `StopOptions.fade`): playing crosses from what
     the layer played to the new clip, or fades in over what is under the layer when it played nothing;
-    stopping with a fade fades out to what is under it. The clip fading out is mixed by `w(1 − t) / (1 −
-    wt)` and the one fading in over it by `wt`, which lands a value both key at `w((1 − t)P + tC)` over
-    what is under the layer — exactly what a crossfade weighted as a whole is, and at a weight of 1 the
-    fade a rig with one layer has. A value only the clip fading out keys holds at its weight's share
-    and goes at the fade's end, Spine's mix-out without its per-timeline bookkeeping.
+    stopping with a fade fades out to what is under it. **Each clip of a layer counts for its own
+    alpha**: the clip playing for the layer's weight times how far it has faded in, each clip fading out
+    for the alpha it had when its fade began times what is left of the fade. With one clip that is the
+    clip laid over by its alpha; with several, each is laid whole over a copy of what is under the layer
+    and its change of it added by its alpha (`Layer.apply`, `Pose.addChange`, into two poses the rig
+    holds, so posing allocates nothing). So a value only the clip fading out keys goes from its value to
+    what is under the layer by `w(1 − t)`, one only the clip fading in keys comes from it by `wt`, one
+    both key moves straight from one to the other, and a crossfade between replacing and adding is the
+    same straight line — every value continuous through the fade, whichever clip keys it. Not two clips
+    laid over in turn with alphas chosen for the value both key, which is exact for that value alone:
+    one only the clip fading out keyed held whole to the fade's end and dropped, and a crossfade into
+    adding overshot.
+    - **A transition starts from where the layer is**: playing or stopping with a fade before the last
+      fade ended keeps each clip fading out at the alpha it has reached, the clip playing among them at
+      its own — a stop during a fade in fades out from where it got — and a weight given with the play
+      is the new clip's, the clips fading out keeping theirs. At most `max_fading` (4) clips fade at
+      once; a fifth transition before the fades end drops the faintest, the one jump left. Playing or
+      stopping with no fade drops what was fading.
   - **Each layer keeps its own clock** (`setSpeed`, `setTime`, `advance`, `playback` naming a layer): a
     walk advanced by distance on the base while an attack plays at its pace above. Events come from
     every layer and say which (`Event.layer`, `World2D.RigEvent.layer`), in rig, layer and time order.
+    **A layer at no weight still plays**: its clock runs and its events are reported, so a game turns a
+    layer down to nothing and back without its clip falling behind the others.
   - **Constraints run once, after every layer** — on the pose the layers made together — so a constraint
     reads its target where all the layers put it.
 - **A clip fitted to a duration** (`PlayOptions.duration`) is a speed, the clip's length over it: what a

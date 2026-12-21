@@ -413,7 +413,7 @@ pub const testing = struct {
     ;
 
     const clip_json =
-        \\{"format": "egg9.rig_clip", "version": 1, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\{"format": "egg9.rig_clip", "version": 5, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
         \\ "bones": [{"bone": "arm", "rotate": [{"time": 0, "angle": 0}, {"time": 0.5, "angle": 90, "ease": "stepped"}, {"time": 0.75, "angle": 0}],
         \\            "translate": [{"time": 0.5, "x": 2, "y": -2, "ease": "out_quad"}, {"time": 1, "x": 4, "y": 0}]}],
         \\ "slots": [{"slot": "item", "attachment": [{"time": 0.25, "name": "axe"}, {"time": 0.5, "name": null}],

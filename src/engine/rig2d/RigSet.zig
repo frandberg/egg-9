@@ -7,9 +7,9 @@
 //! **Stepped, never clocked**: `update` advances every rig by the step it is handed, so playback is the
 //! same headless as on screen, run after run, and an event is reported in the step that passes it.
 //!
-//! **Clips play on layers** (`max_layers`, `PlayOptions.layer`), laid over the rest in turn from layer 0,
+//! **Clips play on layers** (`max_layers`, `PlayOptions`' `layer`), laid over the rest in turn from layer 0,
 //! the base: each layer counts for its weight, takes only what its clip keys — of its mask's bones and
-//! the slots on them, with one (`PlayOptions.mask`) — and replaces what is under it or adds to it
+//! the slots on them, with one (`PlayOptions`' `mask`) — and replaces what is under it or adds to it
 //! (`Pose.Blend`). A layer fades on its own, its clip crossing to the next it plays and out when it is
 //! stopped, and keeps its own clock; what steps — an attachment, a slot's place in the draw order, a
 //! bend, a group's switch — is the highest layer's that keys it and counts for half or more.
@@ -82,7 +82,7 @@ pub fn PlayOptions(comptime Mask: type) type {
         /// slots on them and of the groups with a slot among them. None, everything it keys.
         mask: ?Mask = null,
         /// How much the layer counts from now on, from 0 to 1 (`setLayerWeight`); none keeps the
-        /// layer's, 1 until it is set.
+        /// layer's, 1 until it is set. Clips fading out keep the weight they had.
         weight: ?f32 = null,
         /// Whether the clip replaces what is under it, by the layer's weight, or adds its moves to it.
         blend: Pose.Blend = .replace,
@@ -126,41 +126,122 @@ const Playing = struct {
     ended: bool = false,
 };
 
+/// The most clips one layer fades out at once: each transition begun before the last has ended keeps
+/// the clips still fading, so a fifth before the fades end drops the faintest.
+const max_fading = 4;
+
+/// A clip fading out, from how much it counted when its fade began.
+const Fading = struct {
+    playing: Playing,
+    /// Its alpha when the fade began — its layer's weight then times how far in it had faded — eased to 0
+    /// over the fade, whatever the layer's weight does after.
+    from: f32,
+};
+
 /// What one layer plays, and how much it counts.
 const Layer = struct {
     current: ?Playing = null,
-    /// Fading out under `current`, or to what is under the layer when `current` is none, until the fade
-    /// ends.
-    previous: ?Playing = null,
-    /// A fade runs while `fade_elapsed` is short of `fade_duration`: `current` fading in, over `previous`
-    /// or what is under the layer, or `previous` fading out.
+    /// The clips fading out over the layer's fade, to `current` or to what is under the layer.
+    fading: [max_fading]Fading = undefined,
+    fading_count: u8 = 0,
+    /// Whether `current` fades in over the fade rather than counting whole.
+    fading_in: bool = false,
+    /// A fade runs while `fade_elapsed` is short of `fade_duration`.
     fade_elapsed: f32 = 0,
     fade_duration: f32 = 0,
     weight: f32 = 1,
 
-    /// Lays what the layer plays over `pose`: the clip fading in by how far through the fade it is, over
-    /// the one fading out, the two counting together for the layer's weight. With both keying a value it
-    /// lands at the weight's share of the two mixed by the fade; the one fading out alone counts less as
-    /// the fade goes on, and nothing at its end.
-    fn apply(layer: Layer, skeleton: *const Skeleton, pose: *Pose) void {
-        const weight = layer.weight;
-        const through: f32 = if (layer.fade_elapsed < layer.fade_duration) layer.fade_elapsed / layer.fade_duration else 1;
-        if (layer.previous) |previous| {
-            // Mixing the previous by `w(1 - t) / (1 - wt)` and the current over it by `wt` lands a value
-            // both key at `w((1 - t)P + tC)` over what is under the layer: at a weight of 1, all of the
-            // previous until the fade ends, the current mixed over it by the fade.
-            const fading_in = if (layer.current != null) weight * through else 0;
-            const under = 1 - fading_in;
-            const previous_alpha = if (layer.current == null) weight * (1 - through) else if (under > 0) weight * (1 - through) / under else weight;
-            pose.apply(skeleton, previous.clip, previous.time, previous_alpha, .{ .mask = previous.mask, .blend = previous.blend });
+    /// How far through its fade the layer is, from 0 to 1; 1 with none running.
+    fn findThrough(layer: Layer) f32 {
+        return if (layer.fade_elapsed < layer.fade_duration) layer.fade_elapsed / layer.fade_duration else 1;
+    }
+
+    /// How much `current` counts now: the layer's weight, times how far it has faded in.
+    fn findCurrentAlpha(layer: Layer) f32 {
+        return layer.weight * (if (layer.fading_in) layer.findThrough() else 1);
+    }
+
+    /// A new fade of `seconds` begun from where everything the layer plays is now: each clip fading out
+    /// goes on from the alpha it has reached, and `current`, if any, fades out from its own — so nothing
+    /// jumps when a transition starts before the last ended. With more than `max_fading` clips fading,
+    /// the faintest is dropped.
+    fn beginFade(layer: *Layer, seconds: f32) void {
+        const through = layer.findThrough();
+        var kept: u8 = 0;
+        for (layer.fading[0..layer.fading_count]) |fading| {
+            const from = fading.from * (1 - through);
+            if (from <= 0) continue;
+            layer.fading[kept] = .{ .playing = fading.playing, .from = from };
+            kept += 1;
         }
-        if (layer.current) |current| pose.apply(skeleton, current.clip, current.time, weight * through, .{ .mask = current.mask, .blend = current.blend });
+        layer.fading_count = kept;
+        if (layer.current) |current| {
+            const from = layer.findCurrentAlpha();
+            if (from > 0) {
+                if (layer.fading_count == max_fading) {
+                    var faintest: usize = 0;
+                    for (layer.fading[1..], 1..) |fading, index| {
+                        if (fading.from < layer.fading[faintest].from) faintest = index;
+                    }
+                    layer.fading[faintest] = layer.fading[max_fading - 1];
+                    layer.fading_count -= 1;
+                }
+                layer.fading[layer.fading_count] = .{ .playing = current, .from = from };
+                layer.fading_count += 1;
+            }
+        }
+        layer.fade_elapsed = 0;
+        layer.fade_duration = seconds;
+    }
+
+    /// Everything fading dropped and no fade running.
+    fn endFade(layer: *Layer) void {
+        layer.fading_count = 0;
+        layer.fading_in = false;
+        layer.fade_duration = 0;
+    }
+
+    /// Lays what the layer plays over `pose`. Each clip counts for its own alpha — `current` for the
+    /// layer's weight times how far it has faded in, each clip fading out for the alpha it had when its
+    /// fade began times what is left of the fade — and their changes of what is under the layer are
+    /// added by those alphas (`Pose.addChange`): a value only one of them keys moves from what is under
+    /// the layer toward that clip's by its alpha, one several key toward their mix, so through a fade
+    /// every value moves continuously, whichever clip keys it and whether it replaces or adds. A layer
+    /// of one clip is that clip laid over by its alpha; with more, `base` and `scratch` hold what is
+    /// under the layer and each clip laid over it.
+    fn apply(layer: Layer, skeleton: *const Skeleton, pose: *Pose, base: *Pose, scratch: *Pose) void {
+        const through = layer.findThrough();
+        const count = layer.fading_count + @intFromBool(layer.current != null);
+        if (count == 0) return;
+        if (count == 1) {
+            if (layer.current) |current| {
+                pose.apply(skeleton, current.clip, current.time, layer.findCurrentAlpha(), .{ .mask = current.mask, .blend = current.blend });
+            } else {
+                const fading = layer.fading[0];
+                pose.apply(skeleton, fading.playing.clip, fading.playing.time, fading.from * (1 - through), .{ .mask = fading.playing.mask, .blend = fading.playing.blend });
+            }
+            return;
+        }
+        base.copyFrom(pose.*);
+        for (layer.fading[0..layer.fading_count]) |fading| addEntry(skeleton, pose, base, scratch, fading.playing, fading.from * (1 - through));
+        if (layer.current) |current| addEntry(skeleton, pose, base, scratch, current, layer.findCurrentAlpha());
+    }
+
+    fn addEntry(skeleton: *const Skeleton, pose: *Pose, base: *const Pose, scratch: *Pose, playing: Playing, alpha: f32) void {
+        if (alpha <= 0) return;
+        scratch.copyFrom(base.*);
+        scratch.apply(skeleton, playing.clip, playing.time, 1, .{ .mask = playing.mask, .blend = playing.blend });
+        pose.addChange(scratch.*, base.*, alpha);
     }
 };
 
 const Instance = struct {
     skeleton: *const Skeleton,
     pose: Pose,
+    /// What is under a layer fading between clips, and one clip laid over it: room a pose takes, made
+    /// with the rig so posing allocates nothing (`Layer.apply`).
+    base: Pose,
+    scratch: Pose,
     /// Each bone's matrix in the rig's space, as the last `update` left it.
     worlds: []math.Mat4f,
     /// The game's own bone transforms, in place of what clips say.
@@ -232,6 +313,8 @@ pub fn deinit(self: *RigSet) void {
 
 fn free(self: *RigSet, instance: *Instance) void {
     instance.pose.deinit(self.allocator);
+    instance.base.deinit(self.allocator);
+    instance.scratch.deinit(self.allocator);
     self.allocator.free(instance.worlds);
     self.allocator.free(instance.overrides);
     self.allocator.free(instance.base_attachments);
@@ -248,6 +331,10 @@ fn free(self: *RigSet, instance: *Instance) void {
 pub fn add(self: *RigSet, skeleton: *const Skeleton) std.mem.Allocator.Error!Handle {
     var pose = try Pose.init(self.allocator, skeleton);
     errdefer pose.deinit(self.allocator);
+    var under = try Pose.init(self.allocator, skeleton);
+    errdefer under.deinit(self.allocator);
+    var scratch = try Pose.init(self.allocator, skeleton);
+    errdefer scratch.deinit(self.allocator);
     const worlds = try self.allocator.alloc(math.Mat4f, skeleton.bones.len);
     errdefer self.allocator.free(worlds);
     const overrides = try self.allocator.alloc(?Skeleton.Local, skeleton.bones.len);
@@ -265,7 +352,7 @@ pub fn add(self: *RigSet, skeleton: *const Skeleton) std.mem.Allocator.Error!Han
     @memset(ik_targets, null);
     const rig_targets = try self.allocator.alloc(?math.Vec2f, skeleton.constraints.len);
     errdefer self.allocator.free(rig_targets);
-    var instance: Instance = .{ .skeleton = skeleton, .pose = pose, .worlds = worlds, .overrides = overrides, .base_attachments = base_attachments, .skinning = skinning, .slot_vertices = slot_vertices, .ik_targets = ik_targets, .rig_targets = rig_targets };
+    var instance: Instance = .{ .skeleton = skeleton, .pose = pose, .base = under, .scratch = scratch, .worlds = worlds, .overrides = overrides, .base_attachments = base_attachments, .skinning = skinning, .slot_vertices = slot_vertices, .ik_targets = ik_targets, .rig_targets = rig_targets };
     try instance.vertices.ensureTotalCapacity(self.allocator, instance.countVertexCapacity());
     errdefer instance.vertices.deinit(self.allocator);
     posePlaying(&instance);
@@ -302,10 +389,10 @@ pub fn play(self: *RigSet, handle: Handle, clip: *const Clip, options: PlayOptio
         if (!std.math.isFinite(seconds) or seconds <= 0) return error.PlayDurationInvalid;
         break :speed clip.duration / seconds;
     } else options.speed;
+    // What fades out keeps the weight it had; the new weight is the clip fading in's.
+    if (options.fade > 0) layer.beginFade(options.fade) else layer.endFade();
+    layer.fading_in = options.fade > 0;
     if (options.weight) |weight| layer.weight = weight;
-    layer.previous = if (options.fade > 0) layer.current else null;
-    layer.fade_elapsed = 0;
-    layer.fade_duration = options.fade;
     layer.current = .{ .clip = clip, .time = options.start, .speed = speed, .loop = options.loop, .mask = options.mask, .blend = options.blend };
 }
 
@@ -321,26 +408,22 @@ fn checkWeight(weight: f32) error{RigLayerWeightInvalid}!void {
 }
 
 /// Stop what the rig's layer plays from the next `update`, at once or fading out over what is under it as
-/// `options` say: with every layer stopped it stands at rest, its overrides and swaps kept. A layer
-/// stopped while it fades from one clip to another fades out from the one fading in. A fade not finite
+/// `options` say: with every layer stopped it stands at rest, its overrides and swaps kept. A fade out
+/// starts from how much each clip of the layer counts as it is stopped, so one stopped while it fades in
+/// or across fades out from where it got. A fade not finite
 /// or below 0 is refused as `play`'s is (`error.PlayFadeInvalid`).
 pub fn stop(self: *RigSet, handle: Handle, options: StopOptions) (LayerError || error{PlayFadeInvalid})!void {
     const instance = try self.rigs.validate(handle);
     const layer = try findLayer(instance, options.layer);
     if (!std.math.isFinite(options.fade) or options.fade < 0) return error.PlayFadeInvalid;
-    if (options.fade == 0) {
-        layer.previous = null;
-        layer.fade_duration = 0;
-    } else if (layer.current != null) {
-        layer.previous = layer.current;
-        layer.fade_elapsed = 0;
-        layer.fade_duration = options.fade;
-    }
+    if (options.fade > 0) layer.beginFade(options.fade) else layer.endFade();
+    layer.fading_in = false;
     layer.current = null;
 }
 
 /// How much the rig's layer counts from the next `update`, from 0 (none of it) to 1 (all of it), whatever
-/// it plays then or later; anything else is `error.RigLayerWeightInvalid`.
+/// it plays then or later — clips already fading out keep the weight they had; anything else is
+/// `error.RigLayerWeightInvalid`. At 0 the layer still plays: its clock runs and its events are reported.
 pub fn setLayerWeight(self: *RigSet, handle: Handle, layer: u8, weight: f32) (LayerError || error{RigLayerWeightInvalid})!void {
     const instance = try self.rigs.validate(handle);
     const found = try findLayer(instance, layer);
@@ -353,7 +436,7 @@ pub const PlaybackError = LayerError || error{PlaybackMissing};
 
 /// The clip on the rig's layer played at `speed` from now on — 1 its own pace — where it is, with no
 /// restart and any fade kept: during a fade, the clip fading in. A clip played fitted to a duration takes
-/// `speed` in place of the speed that fitted it (`PlayOptions.duration`). A speed not finite or below 0
+/// `speed` in place of the speed that fitted it (`PlayOptions`' `duration`). A speed not finite or below 0
 /// is refused as `play`'s is (`error.PlaySpeedInvalid`). Each layer keeps its own clock.
 pub fn setSpeed(self: *RigSet, handle: Handle, layer: u8, speed: f32) (PlaybackError || error{PlaySpeedInvalid})!void {
     const instance = try self.rigs.validate(handle);
@@ -517,10 +600,10 @@ pub fn update(self: *RigSet, dt: f32) std.mem.Allocator.Error![]const Event {
             };
             // A clip fading out keeps its pace but reports nothing: its events are the one replacing it's, or
             // none once its layer is stopped.
-            if (layer.previous) |*previous| previous.time = advanceTime(previous.*, dt).time;
+            for (layer.fading[0..layer.fading_count]) |*fading| fading.playing.time = advanceTime(fading.playing, dt).time;
             if (layer.fade_elapsed < layer.fade_duration) {
                 layer.fade_elapsed += dt;
-                if (layer.fade_elapsed >= layer.fade_duration) layer.previous = null;
+                if (layer.fade_elapsed >= layer.fade_duration) layer.endFade();
             }
         }
         posePlaying(instance);
@@ -574,7 +657,7 @@ fn posePlaying(instance: *Instance) void {
     const pose = &instance.pose;
     pose.reset(instance.skeleton);
     @memcpy(pose.attachments, instance.base_attachments);
-    for (instance.layers) |layer| layer.apply(instance.skeleton, pose);
+    for (instance.layers) |layer| layer.apply(instance.skeleton, pose, &instance.base, &instance.scratch);
     for (pose.locals, instance.overrides) |*local, override| if (override) |own| {
         local.* = own;
     };
@@ -776,7 +859,7 @@ test "a fade mixes the new clip in over the old by how far through it is" {
     // Past the fade, the new clip alone.
     _ = try set.update(1);
     try std.testing.expectApproxEqAbs(@as(f32, 0), fixture.set.rigs.get(rig).?.pose.locals[1].rotation, 1e-3);
-    try std.testing.expectEqual(@as(?Playing, null), fixture.set.rigs.get(rig).?.layers[0].previous);
+    try std.testing.expectEqual(@as(u8, 0), fixture.set.rigs.get(rig).?.layers[0].fading_count);
 }
 
 test "the game's override stands over the clip, and a swapped part is drawn with its points where it is" {
@@ -1132,7 +1215,7 @@ test "a playing clip's speed and time are changed where it is, with no restart a
     try set.advance(rig, 0, 0);
     const instance = set.rigs.get(rig).?;
     try std.testing.expectEqual(@as(f32, 0.25), instance.layers[0].fade_elapsed);
-    try std.testing.expectEqual(@as(f32, 1), instance.layers[0].previous.?.time);
+    try std.testing.expectEqual(@as(f32, 1), instance.layers[0].fading[0].playing.time);
     _ = try set.update(0);
     try std.testing.expectApproxEqAbs(@as(f32, 67.5), instance.pose.locals[1].rotation, 1e-3);
 }
@@ -1309,16 +1392,15 @@ test "each layer fades on its own: in over the layers below, across to its next 
     _ = try set.update(0.25);
     try std.testing.expectApproxEqAbs(@as(f32, 22.5), fixture.rotation(rig, LayerFixture.arm), 1e-4);
     try std.testing.expectEqual(@as(f32, 40), fixture.rotation(rig, LayerFixture.torso));
-    // At half its weight, crossing to the legs' clip over a second: a quarter through, the torso — which
-    // only the clip fading in keys there — a quarter of half of the way from 40 to 80, at 45; the arm —
-    // which only the clip fading out keys — at half of 90 by `w(1 - t) / (1 - wt)` = 0.375 / 0.875 of
-    // it, over the base's nothing: 90 * 3/7.
+    // At half its weight, crossing to the legs' clip added over a second: a quarter through, the torso —
+    // which only the clip fading in keys — moved by a quarter of half of the legs' 40, to 45; the arm —
+    // which only the clip fading out keys — at what is left of its half: 90 * 0.5 * 0.75.
     _ = try set.update(1);
     try set.setLayerWeight(rig, 1, 0.5);
     try set.play(rig, &fixture.legs, .{ .layer = 1, .speed = 0, .fade = 1, .blend = .add });
     _ = try set.update(0.25);
     try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.torso), 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 90.0 * 3.0 / 7.0), fixture.rotation(rig, LayerFixture.arm), 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 33.75), fixture.rotation(rig, LayerFixture.arm), 1e-4);
     // Stopped over half a second: half way out, half of half of the legs' turns added; past it, nothing
     // of the layer, and the base as it was.
     _ = try set.update(1);
@@ -1329,13 +1411,138 @@ test "each layer fades on its own: in over the layers below, across to its next 
     _ = try set.update(0.25);
     try std.testing.expectEqual(@as(f32, 40), fixture.rotation(rig, LayerFixture.torso));
     try std.testing.expectEqual(@as(f32, 0), fixture.rotation(rig, LayerFixture.arm));
-    try std.testing.expectEqual(@as(?Playing, null), set.rigs.get(rig).?.layers[1].previous);
+    try std.testing.expectEqual(@as(u8, 0), set.rigs.get(rig).?.layers[1].fading_count);
     // Stopped at once, the base too: the rig at rest.
     try set.stop(rig, .{});
     _ = try set.update(0);
     try std.testing.expectEqual(@as(f32, 0), fixture.rotation(rig, LayerFixture.torso));
     try std.testing.expectError(error.PlayFadeInvalid, set.stop(rig, .{ .fade = -1 }));
     try std.testing.expectError(error.RigLayerOutOfRange, set.stop(rig, .{ .layer = max_layers }));
+}
+
+// Each transition below is checked just before it, as it starts and through it: every value moves
+// continuously, whichever clip keys it and however the transition interrupts the last.
+
+test "a value only the clip fading out keys fades to what is under the layer, not held until the fade ends" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // The upper body on its layer at all of it, the arm at 90; crossing to the legs' clip, which keys no
+    // arm, over a second: as it starts still 90, then 90 times what is left of the fade.
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .speed = 0 });
+    _ = try set.update(0);
+    try std.testing.expectEqual(@as(f32, 90), fixture.rotation(rig, LayerFixture.arm));
+    try set.play(rig, &fixture.legs, .{ .layer = 1, .speed = 0, .fade = 1 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 90), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    _ = try set.update(0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    _ = try set.update(0.4);
+    try std.testing.expectApproxEqAbs(@as(f32, 9), fixture.rotation(rig, LayerFixture.arm), 1e-3);
+    _ = try set.update(0.1);
+    try std.testing.expectEqual(@as(f32, 0), fixture.rotation(rig, LayerFixture.arm));
+}
+
+test "a crossfade from a clip replacing to one adding moves a value both key straight between them" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // Over the rest, the legs' clip in place sets the torso to 40, and added moves it by 40 to 40: the
+    // crossfade between the two holds it at 40 throughout — `(1 - t)·40 + t·40` — and after.
+    try set.play(rig, &fixture.legs, .{ .layer = 1, .speed = 0 });
+    _ = try set.update(0);
+    try set.play(rig, &fixture.legs, .{ .layer = 1, .speed = 0, .fade = 1, .blend = .add });
+    for ([_]f32{ 0, 0.5, 0.49, 0.01 }) |step| {
+        _ = try set.update(step);
+        try std.testing.expectApproxEqAbs(@as(f32, 40), fixture.rotation(rig, LayerFixture.torso), 1e-3);
+    }
+}
+
+test "a clip played with a fade while its layer fades out fades in over what is left of the one fading out" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .speed = 0 });
+    _ = try set.update(0);
+    // Stopped over a second: half way, the arm at 45.
+    try set.stop(rig, .{ .layer = 1, .fade = 1 });
+    _ = try set.update(0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    // Played again over a second: as it starts still 45; half way, what fades out a half of its half,
+    // 22.5, and what fades in half of 90, 45 — together 67.5.
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .speed = 0, .fade = 1 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    _ = try set.update(0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 67.5), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+}
+
+test "a layer stopped while it fades in fades out from where it got, and one played over a fade in too" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // Fading in over a second from nothing: a tenth through, the arm at 9. Stopped over a second: as it
+    // starts still 9, half way 4.5.
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .speed = 0, .fade = 1 });
+    _ = try set.update(0.1);
+    try std.testing.expectApproxEqAbs(@as(f32, 9), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    try set.stop(rig, .{ .layer = 1, .fade = 1 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 9), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    _ = try set.update(0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 4.5), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    // Stopped at once, fading in again, and a fifth through crossed to the legs' clip, which keys no
+    // arm: the arm's 18 fades from 18.
+    try set.stop(rig, .{ .layer = 1 });
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .speed = 0, .fade = 1 });
+    _ = try set.update(0.2);
+    try std.testing.expectApproxEqAbs(@as(f32, 18), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    try set.play(rig, &fixture.legs, .{ .layer = 1, .speed = 0, .fade = 1 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 18), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    _ = try set.update(0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 9), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+}
+
+test "a weight given with a crossfade is the clip fading in's: the one fading out keeps the weight it had" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    // The upper body at half: the arm at 45. Crossing to the legs' clip at all of it: as it starts still
+    // 45, half way half of that.
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .weight = 0.5, .speed = 0 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    try set.play(rig, &fixture.legs, .{ .layer = 1, .weight = 1, .speed = 0, .fade = 1 });
+    _ = try set.update(0);
+    try std.testing.expectApproxEqAbs(@as(f32, 45), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    _ = try set.update(0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 22.5), fixture.rotation(rig, LayerFixture.arm), 1e-4);
+    // The legs' torso fading in at its weight of 1: half way, half of 40.
+    try std.testing.expectApproxEqAbs(@as(f32, 20), fixture.rotation(rig, LayerFixture.torso), 1e-4);
+}
+
+test "a layer at no weight still keeps its clock and reports its events" {
+    var fixture: LayerFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const set = &fixture.set;
+    const rig = try set.add(&fixture.skeleton);
+    try set.play(rig, &fixture.upper, .{ .layer = 1, .weight = 0 });
+    const events = try set.update(0.6);
+    try std.testing.expectEqual(@as(usize, 1), events.len);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), (try set.playback(rig, 1)).?.time, 1e-6);
+    try std.testing.expectEqual(@as(f32, 0), fixture.rotation(rig, LayerFixture.arm));
 }
 
 test "each layer keeps its own clock, and reports the events it passes with its layer" {
