@@ -378,17 +378,33 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     - **At most `max_group_slots` slots a group** (`RigGroupSlotCountUnsupported`) **and
       `max_groups` groups a rig** (`RigGroupCountUnsupported`): a renderer tells slots apart in a byte
       a pixel, and groups in a byte a part. Each refusal of a group is a `RigGroup…` error by name.
-  - **Versions grow by what they add**: a rig at version 6 and a clip at version 4 are read from
+  - **A rig may name masks** (`Rig.Mask`, version 7): sets of bones a clip layer is limited to
+    (`engine.rig2d`, `src/engine/CLAUDE.md`), each entry a bone and, with `children`, every bone under
+    it — an upper body as the torso with its children, legs as two bones. **An entry is an object**
+    (`{ "bone": "torso", "children": true }`), as a group's slot is, rather than a bare name beside
+    objects, which no reflective parse reads and a tool writes in two shapes. **A list of named masks,
+    not an object keyed by name**, as every list of the rig is: a mask's name sits beside what it holds,
+    and two masks of one name are `RigMaskRepeated` rather than a JSON key a parser keeps or refuses on
+    its own terms. A mask of no bone (`RigMaskEmpty`), naming a bone the rig lacks
+    (`RigMaskBoneMissing`) or one bone twice (`RigMaskBoneRepeated`) is refused; which bones a mask holds
+    is the format's to say (`Rig.isInMask`), the skeleton taking it to flags once.
+  - **A clip's draw-order key places the slots it names** (`RigClip.DrawOrderKey`, clip version 5): the
+    rest keep their places in the order under the clip — the rig's, or the layers' below. Anchored
+    (`after` or `before` a slot it does not name), its slots are drawn together beside that slot; not,
+    they take the places they hold. A key naming every slot is the whole order, as every key before
+    version 5 is. Anchored both ways, or on a slot it names, is `RigClipDrawOrderAnchorInvalid`.
+  - **Versions grow by what they add**: a rig at version 7 and a clip at version 5 are read from
     version 1 (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without
     meshes or deforms, either a version-3 one without constraints or constraint tracks, a rig of any
     earlier version a version-4 one without groups, any before 5 a version-5 one whose groups are lit
-    in the world and edge every slot, and any a version-6 one whose ik constraints neither compress
-    nor stretch one bone, and a clip of any earlier version a version-4 one without group tracks. The version is
+    in the world and edge every slot, any before 6 a version-6 one whose ik constraints neither
+    compress nor stretch one bone, and any a version-7 one without masks, and a clip before 4 a
+    version-4 one without group tracks, any a version-5 one whose draw-order keys have no anchor. The version is
     bumped so that a reader of an older version refuses a file that may hold them by its version, not
     by an unknown field; an older file that holds them anyway is read, since nothing it means changes.
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,
     attachment, constraint and group it names is its rig's, each slot keyed under a group is that
-    group's, each draw order names each slot once, each deform names a mesh of as many vertices as its
+    group's, each draw order names a slot once and its anchor is the rig's, each deform names a mesh of as many vertices as its
     offsets, each constraint key names its kind's values, and each group key an effect its group
     draws), which the format
     alone cannot: it needs the rig the uuid names, and the build never handles a uuid, so it is
@@ -396,10 +412,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     name their parts. A clip naming no registered rig, or an asset of another kind, fails the step the
     same way. What neither checks is that a part's sprite exists in its atlas — that needs the atlas's
     layout, which is for whatever draws the rig to read.
-  - **The ids are this module's** (`handle.zig`): `RigBone`, `RigSlot`, `RigAttachment` and
-    `RigConstraint`, each the rig's handle and an index into its list, and `RigEvent`, the clip's
-    handle and an index into its event names each once (`RigClip.listEventNames`) — what the generated
-    `<rig>_bones`, `<rig>_slots`, `<rig>_attachments`, `<rig>_constraints` and `<clip>_events` hold, as `BoolParameter` is what
+  - **The ids are this module's** (`handle.zig`): `RigBone`, `RigSlot`, `RigAttachment`,
+    `RigConstraint` and `RigMask`, each the rig's handle and an index into its list, and `RigEvent`, the
+    clip's handle and an index into its event names each once (`RigClip.listEventNames`) — what the
+    generated `<rig>_bones`, `<rig>_slots`, `<rig>_attachments`, `<rig>_constraints`, `<rig>_masks` and
+    `<clip>_events` hold, as `BoolParameter` is what
     `<animator>_parameters` holds. A `u16`, not the animator's `u8`: a rig carrying several skins'
     parts can have more than 256 of them.
 

@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig", "version": 6,
+//!   "format": "egg9.rig", "version": 7,
 //!   "pixels_per_unit": 100,
 //!   "bones": [
 //!     { "name": "root" },
@@ -40,6 +40,9 @@
 //!         { "slot": "hand_r_item", "tone": 0.85, "tone_gradient": { "bone": "arm_r", "distance": 12 },
 //!           "edge_fade": { "bone": "arm_r", "near": 4, "far": 10 }, "shadow": { "offset": 3, "darkness": 0.25 } }
 //!       ] }
+//!   ],
+//!   "masks": [
+//!     { "name": "upper", "bones": [{ "bone": "torso" }, { "bone": "arm_r", "children": true }] }
 //!   ]
 //! }
 //! ```
@@ -83,15 +86,21 @@
 //! lengths are in the rig's pixels, or the screen's points (`unit`); its light a direction in the world,
 //! or in the rig's own frame, turned and mirrored with the figure (`light_space`).
 //!
+//! **A mask names bones a clip layer is limited to** (`masks`, `Mask`): a clip played on a layer with a
+//! mask applies only what it keys of the mask's bones and of the slots on them, so an upper body's
+//! attack plays over a walk's legs (`engine.rig2d.RigSet.PlayOptions.mask`). Each entry is a bone, and
+//! with `children` every bone under it too.
+//!
 //! **Versions.** A version-1 file is read as a version-2 file without meshes, either as a version-3
 //! file without constraints, any before 4 as a version-4 file without groups, any before 5 as a
-//! version-5 file whose groups are lit in the world and edge every slot, and any as a version-6 file
-//! whose ik constraints neither compress nor stretch one bone: the version says which reader a file
+//! version-5 file whose groups are lit in the world and edge every slot, any before 6 as a version-6
+//! file whose ik constraints neither compress nor stretch one bone, and any as a version-7 file
+//! without masks: the version says which reader a file
 //! needs, so a reader of an older version refuses a file that may hold what it lacks by its version, not
 //! by a field it does not know.
 //!
 //! Every name is UTF-8 and not empty; names are unique among bones, among slots, among attachments,
-//! among constraints, among groups, and among one attachment's points. The atlases are named inside the file, as a
+//! among constraints, among groups, among masks, and among one attachment's points. The atlases are named inside the file, as a
 //! tilemap's is.
 
 const std = @import("std");
@@ -104,7 +113,7 @@ const Rig = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig";
-pub const format_version = 6;
+pub const format_version = 7;
 /// The oldest version read, as a file of this version without what later ones added.
 pub const oldest_format_version = 1;
 
@@ -428,6 +437,21 @@ pub const Shadow = struct {
     darkness: f32 = 0.3,
 };
 
+/// A named set of bones a clip layer is limited to: only what the layer's clip keys of these bones, and
+/// of the slots on them, is applied.
+pub const Mask = struct {
+    name: []const u8,
+    /// From one entry on, each naming a different bone.
+    bones: []const MaskBone,
+};
+
+/// A bone of a mask.
+pub const MaskBone = struct {
+    bone: []const u8,
+    /// Whether every bone under it, at any depth, is in the mask too.
+    children: bool = false,
+};
+
 /// The most slots one group holds: a renderer tells them apart in a byte.
 pub const max_group_slots = 255;
 /// The most groups one rig holds: a renderer tells them apart in a byte.
@@ -439,6 +463,7 @@ slots: []const Slot = &.{},
 attachments: []const Attachment = &.{},
 constraints: []const Constraint = &.{},
 groups: []const Group = &.{},
+masks: []const Mask = &.{},
 
 /// What `validate` refuses.
 pub const ValidateError = error{
@@ -531,6 +556,14 @@ pub const ValidateError = error{
     RigGroupDarknessInvalid,
     /// A tone below 0.
     RigGroupToneInvalid,
+    /// Two masks of one name.
+    RigMaskRepeated,
+    /// A mask of no bone.
+    RigMaskEmpty,
+    /// A mask naming a bone the rig lacks.
+    RigMaskBoneMissing,
+    /// A mask naming one bone twice.
+    RigMaskBoneRepeated,
 };
 
 /// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
@@ -557,8 +590,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Rig {
 /// not UTF-8, two bones, slots, attachments or points of one attachment of one name, a parent not
 /// earlier among the bones, a slot on no bone or showing no attachment of the rig, an atlas that is not
 /// a version-4 uuid, a number that is not finite, a mesh that is not whole (`ValidateError`'s
-/// `RigMesh…` errors), a constraint that is not (`RigConstraint…`) and a group that is not
-/// (`RigGroup…`).
+/// `RigMesh…` errors), a constraint that is not (`RigConstraint…`), a group that is not
+/// (`RigGroup…`) and a mask that is not (`RigMask…`).
 pub fn validate(self: Rig) ValidateError!void {
     if (!std.math.isFinite(self.pixels_per_unit) or self.pixels_per_unit <= 0) return error.RigPixelsPerUnitInvalid;
     if (self.bones.len == 0) return error.RigBonesEmpty;
@@ -617,6 +650,27 @@ pub fn validate(self: Rig) ValidateError!void {
             };
         }
     }
+    for (self.masks, 0..) |mask, index| {
+        try checkName(mask.name);
+        if (findName(Mask, self.masks[0..index], mask.name) != null) return error.RigMaskRepeated;
+        if (mask.bones.len == 0) return error.RigMaskEmpty;
+        for (mask.bones, 0..) |entry, entry_index| {
+            if (self.findBone(entry.bone) == null) return error.RigMaskBoneMissing;
+            for (mask.bones[0..entry_index]) |earlier| if (std.mem.eql(u8, earlier.bone, entry.bone)) return error.RigMaskBoneRepeated;
+        }
+    }
+}
+
+/// Whether `mask`, one of a whole rig's, holds the bone at `bone`: named by it, or under a bone it names
+/// with `children`.
+pub fn isInMask(self: Rig, mask: Mask, bone: usize) bool {
+    for (mask.bones) |entry| if (std.mem.eql(u8, entry.bone, self.bones[bone].name)) return true;
+    var at = self.bones[bone].parent;
+    // Parents come earlier among the bones, so the walk up ends.
+    while (at) |parent| : (at = self.bones[self.findBone(parent).?].parent) {
+        for (mask.bones) |entry| if (entry.children and std.mem.eql(u8, entry.bone, parent)) return true;
+    }
+    return false;
 }
 
 fn validateGroup(self: Rig, group: Group) ValidateError!void {
@@ -808,6 +862,11 @@ pub fn findGroup(self: Rig, name: []const u8) ?usize {
     return findName(Group, self.groups, name);
 }
 
+/// The index of the mask named `name`.
+pub fn findMask(self: Rig, name: []const u8) ?usize {
+    return findName(Mask, self.masks, name);
+}
+
 /// The index of the constraint named `name`.
 pub fn findConstraint(self: Rig, name: []const u8) ?usize {
     return findName(Constraint, self.constraints, name);
@@ -858,7 +917,7 @@ test "a rig that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigFileUnrecognized, .json = "{\"format\": \"egg9.tilemap\", \"version\": 1}" },
-        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 7, \"bones\": []}" },
+        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 8, \"bones\": []}" },
         .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 0, \"bones\": []}" },
         .{ .error_name = error.RigBonesEmpty, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": []}" },
         .{ .error_name = error.RigPixelsPerUnitInvalid, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"pixels_per_unit\": 0, \"bones\": [{\"name\": \"a\"}]}" },
@@ -885,15 +944,16 @@ test "a rig that is not whole is refused by name" {
     try std.testing.expectError(error.RigNameNotUtf8, (Rig{ .bones = &bad_name }).validate());
 }
 
-test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, any before 4 without groups, any before 5 lit in the world and any before 6 compressing nothing" {
+test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, any before 4 without groups, any before 5 lit in the world, any before 6 compressing nothing and any before 7 without masks" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const head = "\"bones\": [{\"name\": \"a\"}], \"attachments\": [{\"name\": \"x\", \"atlas\": \"" ++ test_atlas ++ "\", \"sprite\": \"x\"}]}";
-    for ([_][]const u8{ "1", "2", "3", "4", "5", "6" }) |version| {
+    for ([_][]const u8{ "1", "2", "3", "4", "5", "6", "7" }) |version| {
         const rig = try parse(arena.allocator(), try std.mem.concat(arena.allocator(), u8, &.{ "{\"format\": \"egg9.rig\", \"version\": ", version, ", ", head }));
         try std.testing.expectEqual(@as(?Mesh, null), rig.attachments[0].mesh);
         try std.testing.expectEqual(@as(usize, 0), rig.constraints.len);
         try std.testing.expectEqual(@as(usize, 0), rig.groups.len);
+        try std.testing.expectEqual(@as(usize, 0), rig.masks.len);
     }
     const v4 = try parse(arena.allocator(), "{\"format\": \"egg9.rig\", \"version\": 4, \"bones\": [{\"name\": \"a\"}], \"slots\": [{\"name\": \"s\", \"bone\": \"a\"}], " ++
         "\"groups\": [{\"name\": \"g\", \"slots\": [{\"slot\": \"s\"}]}]}");
@@ -1218,4 +1278,54 @@ test "a group that is not whole is refused by name" {
     try std.testing.expectError(error.RigGroupDarknessInvalid, (Rig{ .bones = &bones, .slots = &slots, .groups = &nan_darkness }).validate());
     const infinite_width = [_]Group{.{ .name = "g", .outline = .{ .width = std.math.inf(f32) }, .slots = members[0..1] }};
     try std.testing.expectError(error.RigValueNotFinite, (Rig{ .bones = &bones, .slots = &slots, .groups = &infinite_width }).validate());
+}
+
+/// The bones the mask tests name: `root`, a `torso` under it, an `arm` under the torso and a `hand` under
+/// the arm, and a `leg` under the root.
+const mask_test_head = "{\"format\": \"egg9.rig\", \"version\": 7, \"bones\": [{\"name\": \"root\"}, " ++
+    "{\"name\": \"torso\", \"parent\": \"root\"}, {\"name\": \"arm\", \"parent\": \"torso\"}, " ++
+    "{\"name\": \"hand\", \"parent\": \"arm\"}, {\"name\": \"leg\", \"parent\": \"root\"}], \"masks\": ";
+
+test "a rig's masks are read, found by name, and hold the bones they name and, with children, every bone under one" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try parse(arena.allocator(), mask_test_head ++
+        \\[{"name": "upper", "bones": [{"bone": "torso"}, {"bone": "arm", "children": true}]},
+        \\ {"name": "legs", "bones": [{"bone": "leg"}]},
+        \\ {"name": "all", "bones": [{"bone": "root", "children": true}]}]}
+    );
+    try std.testing.expectEqual(@as(usize, 3), rig.masks.len);
+    try std.testing.expect(!rig.masks[0].bones[0].children);
+    try std.testing.expect(rig.masks[0].bones[1].children);
+    try std.testing.expectEqual(@as(?usize, 1), rig.findMask("legs"));
+    try std.testing.expectEqual(@as(?usize, null), rig.findMask("head"));
+    // `upper` names the torso alone and the arm with everything under it: the hand two below the torso
+    // is the arm's, the root above and the leg beside are neither.
+    const held = [_]bool{ false, true, true, true, false };
+    for (held, 0..) |expected, bone| try std.testing.expectEqual(expected, rig.isInMask(rig.masks[0], bone));
+    // The torso named without children leaves out what is under it.
+    const torso_only = Mask{ .name = "t", .bones = &.{.{ .bone = "torso" }} };
+    for ([_]bool{ false, true, false, false, false }, 0..) |expected, bone| try std.testing.expectEqual(expected, rig.isInMask(torso_only, bone));
+    for (0..rig.bones.len) |bone| try std.testing.expect(rig.isInMask(rig.masks[2], bone));
+}
+
+test "a mask that is not whole is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const Case = struct { error_name: anyerror, masks: []const u8 };
+    const cases = [_]Case{
+        .{ .error_name = error.RigNameEmpty, .masks = "[{\"name\": \"\", \"bones\": [{\"bone\": \"arm\"}]}]" },
+        .{ .error_name = error.RigMaskRepeated, .masks = "[{\"name\": \"m\", \"bones\": [{\"bone\": \"arm\"}]}, {\"name\": \"m\", \"bones\": [{\"bone\": \"leg\"}]}]" },
+        .{ .error_name = error.RigMaskEmpty, .masks = "[{\"name\": \"m\", \"bones\": []}]" },
+        .{ .error_name = error.RigMaskBoneMissing, .masks = "[{\"name\": \"m\", \"bones\": [{\"bone\": \"tail\"}]}]" },
+        // Named twice, with children or not: one entry says what the mask holds of a bone.
+        .{ .error_name = error.RigMaskBoneRepeated, .masks = "[{\"name\": \"m\", \"bones\": [{\"bone\": \"arm\"}, {\"bone\": \"arm\", \"children\": true}]}]" },
+        .{ .error_name = error.MissingField, .masks = "[{\"name\": \"m\"}]" },
+        .{ .error_name = error.UnknownField, .masks = "[{\"name\": \"m\", \"bones\": [{\"bone\": \"arm\", \"descendants\": true}]}]" },
+    };
+    for (cases) |case| {
+        const json = try std.mem.concat(allocator, u8, &.{ mask_test_head, case.masks, "}" });
+        try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, json));
+    }
 }

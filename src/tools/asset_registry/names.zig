@@ -156,7 +156,7 @@ const ClipMismatch = struct {
         const name = self.mismatch.name;
         try w.print("rig clip '{s}' ({s}) ", .{ self.clip, self.path });
         switch (self.mismatch.what) {
-            .draw_order => try w.print("has a draw order that does not name each slot of its rig '{s}' once: '{s}'", .{ self.rig, name }),
+            .draw_order => try w.print("has a draw order naming a slot twice or one its rig '{s}' lacks: '{s}'", .{ self.rig, name }),
             .deform_not_mesh => try w.print("deforms the attachment '{s}', which its rig '{s}' draws as a quad, not a mesh", .{ name, self.rig }),
             .deform_miscounted => try w.print("deforms the attachment '{s}' by offsets that are not one per vertex of its mesh in its rig '{s}'", .{ name, self.rig }),
             .constraint_key_mismatched => try w.print("keys the constraint '{s}' with a value its kind in its rig '{s}' lacks: a transform constraint's are rotate, translate, scale and shear, an ik constraint's mix and bend", .{ name, self.rig }),
@@ -368,9 +368,9 @@ fn renderParameters(
     return null;
 }
 
-/// Four namespaces per rig — its bones, its slots, its attachments and its constraints, each an id
-/// carrying the rig and the part's index in the file — so code reaches a hand, swaps a sword or sets
-/// where a foot reaches by a name the build checks:
+/// Five namespaces per rig — its bones, its slots, its attachments, its constraints and its masks, each
+/// an id carrying the rig and the part's index in the file — so code reaches a hand, swaps a sword, sets
+/// where a foot reaches or limits a clip layer to the upper body by a name the build checks:
 ///
 ///     pub const hero_bones = struct { pub const arm_r: asset.RigBone = .{ .rig = .fromInt(0x…), .index = 2 }; };
 ///
@@ -387,6 +387,7 @@ fn renderRigParts(
         .{ "slots", "RigSlot", "slots" },
         .{ "attachments", "RigAttachment", "attachments (its parts)" },
         .{ "constraints", "RigConstraint", "constraints" },
+        .{ "masks", "RigMask", "masks" },
     }) |list| {
         try writer.print("/// The " ++ list[2] ++ " of the rig `{s}`, in the order its file lists them.\n", .{name});
         try writer.writeAll("pub const ");
@@ -691,17 +692,18 @@ test "an animator's parameters become ids typed by kind, carrying the animator, 
     try std.testing.expectEqualStrings("", refused.written());
 }
 
-test "a rig's bones, slots, attachments and constraints become ids carrying the rig, quoted where they are not identifiers" {
+test "a rig's bones, slots, attachments, constraints and masks become ids carrying the rig, quoted where they are not identifiers" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     const rig = try asset.Rig.parse(arena.allocator(),
-        \\{"format": "egg9.rig", "version": 3, "bones": [{"name": "root"}, {"name": "arm r", "parent": "root"}],
+        \\{"format": "egg9.rig", "version": 7, "bones": [{"name": "root"}, {"name": "arm r", "parent": "root"}],
         \\ "slots": [{"name": "hand", "bone": "arm r", "attachment": "sword"}],
         \\ "attachments": [{"name": "shield", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "shield"},
         \\                 {"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"}],
-        \\ "constraints": [{"name": "reach", "ik": {"bones": ["arm r"]}}, {"name": "follow", "transform": {"bone": "arm r", "target": "root", "rotate": 1}}]}
+        \\ "constraints": [{"name": "reach", "ik": {"bones": ["arm r"]}}, {"name": "follow", "transform": {"bone": "arm r", "target": "root", "rotate": 1}}],
+        \\ "masks": [{"name": "upper", "bones": [{"bone": "arm r", "children": true}]}]}
     );
     try renderRigParts(std.testing.allocator, &out.writer, "hero", .fromInt(0x99999999999949998999999999999999), rig);
     try std.testing.expectEqualStrings(
@@ -723,6 +725,10 @@ test "a rig's bones, slots, attachments and constraints become ids carrying the 
         \\pub const hero_constraints = struct {
         \\    pub const reach: asset.RigConstraint = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 0 };
         \\    pub const follow: asset.RigConstraint = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 1 };
+        \\};
+        \\/// The masks of the rig `hero`, in the order its file lists them.
+        \\pub const hero_masks = struct {
+        \\    pub const upper: asset.RigMask = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 0 };
         \\};
         \\
     , out.written());
@@ -772,7 +778,7 @@ test "a clip naming what its rig lacks is said by the clip, its file, its rig an
         .{ .what = .attachment, .name = "axe", .says = "names the attachment 'axe', which its rig 'hero' has none of" },
         .{ .what = .constraint, .name = "grip", .says = "names the constraint 'grip', which its rig 'hero' has none of" },
         .{ .what = .group, .name = "cape", .says = "names the group 'cape', which its rig 'hero' has none of" },
-        .{ .what = .draw_order, .name = "body", .says = "has a draw order that does not name each slot of its rig 'hero' once: 'body'" },
+        .{ .what = .draw_order, .name = "body", .says = "has a draw order naming a slot twice or one its rig 'hero' lacks: 'body'" },
         .{ .what = .deform_not_mesh, .name = "sword", .says = "deforms the attachment 'sword', which its rig 'hero' draws as a quad, not a mesh" },
         .{ .what = .deform_miscounted, .name = "flag", .says = "deforms the attachment 'flag' by offsets that are not one per vertex of its mesh in its rig 'hero'" },
         .{ .what = .constraint_key_mismatched, .name = "reach", .says = "keys the constraint 'reach' with a value its kind in its rig 'hero' lacks: a transform constraint's are rotate, translate, scale and shear, an ik constraint's mix and bend" },

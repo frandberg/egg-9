@@ -104,6 +104,13 @@ pub const RigConstraint = struct {
     index: u16,
 };
 
+/// A mask of a rig, its place in its `masks`, as `RigBone` is a bone: what `<rig>_masks` names, so a
+/// game limits a clip layer to a mask's bones without a name or a search.
+pub const RigMask = struct {
+    rig: RigHandle,
+    index: u16,
+};
+
 /// An event of a rig clip: the clip, and the event's place among its names, each once in the order
 /// they first appear (`RigClip.listEventNames`). What the generated `asset_names.<clip>_events` names,
 /// so a game tells which event playback passed without comparing text.
