@@ -55,10 +55,28 @@ followed: ?Followed = null,
 /// Seconds the rig has had a change no save holds, counted toward an autosave; `null` once a save was
 /// tried for it.
 unsaved_for: ?f32 = null,
+/// Bumped whenever the bones may be replaced, reordered or fewer — read, restored, added, removed,
+/// reparented — so whatever holds an index into them (a drag in the view) knows it may be stale.
+revision: u64 = 0,
+/// Why the editor file could not be read, while it could not: it is then never written over, so what it
+/// held is not lost to an autosave, until the user chooses to (`overwriteAuthoring`).
+authoring_refused: ?anyerror = null,
+/// The rig file as last read or written, hashed: a file that differs was changed on disk by something
+/// else (`checkDisk`).
+rig_seen: u64 = 0,
+/// The editor file as last read or written, hashed; `null` while there is none.
+authoring_seen: ?u64 = null,
+/// A file changed on disk while the rig had changes no save holds: saving waits for the answer —
+/// `reloadFromDisk` or `keepMine`.
+changed_on_disk: bool = false,
+/// Seconds since the files were last looked at for a change on disk.
+since_checked: f32 = 0,
 
 /// What of a bone the rig document keeps in step elsewhere: its place, turn and length, and its shape.
 pub const Followed = struct {
-    name: utils.BoundedString(64) = .{},
+    /// The bone, and the document's revision when it was read: a revision moved is another bone.
+    bone: usize,
+    revision: u64,
     x: f32,
     y: f32,
     rotation: f32,
@@ -68,18 +86,18 @@ pub const Followed = struct {
 
     fn read(document: *const RigDocument, index: usize) Followed {
         const bone = document.rig.bones[index];
-        var followed: Followed = .{ .x = bone.x, .y = bone.y, .rotation = bone.rotation, .length = bone.length, .shape = null };
-        followed.name.set(bone.name) catch {};
+        var followed: Followed = .{ .bone = index, .revision = document.revision, .x = bone.x, .y = bone.y, .rotation = bone.rotation, .length = bone.length, .shape = null };
         if (document.findShape(index)) |shape| {
             followed.shape = shape.*;
-            followed.color.set(shape.color) catch {};
+            // A color the format reads is at most `#rrggbbaa`.
+            followed.color.set(shape.color) catch unreachable;
         }
         return followed;
     }
 
     /// Whether `a` and `b` are the same bone with the same place, turn, length and shape.
     fn isSame(a: Followed, b: Followed) bool {
-        if (!std.mem.eql(u8, a.name.text(), b.name.text())) return false;
+        if (a.bone != b.bone or a.revision != b.revision) return false;
         if (a.x != b.x or a.y != b.y or a.rotation != b.rotation or a.length != b.length) return false;
         if ((a.shape == null) != (b.shape == null)) return false;
         const x = a.shape orelse return true;
@@ -128,28 +146,60 @@ fn read(self: *RigDocument) InitError!void {
     self.arena.deinit();
     self.arena = fresh;
     self.rig = rig;
-    self.authoring = authoring;
+    self.authoring = authoring.data;
+    self.authoring_refused = authoring.refused;
+    self.authoring_seen = authoring.seen;
+    self.rig_seen = std.hash.Wyhash.hash(0, bytes);
+    self.changed_on_disk = false;
+    self.revision += 1;
     self.selected = if (self.selected) |index| if (index < rig.bones.len) index else null else null;
     self.followed = null;
 }
 
-fn readAuthoring(self: *RigDocument, arena: std.mem.Allocator) std.mem.Allocator.Error!RigAuthoring.Data {
+/// The editor file as read: its data, what of it was seen, and why it could not be read — its data
+/// then the defaults, and the file left as it is.
+const ReadAuthoring = struct { data: RigAuthoring.Data = .{}, seen: ?u64 = null, refused: ?anyerror = null };
+
+fn readAuthoring(self: *RigDocument, arena: std.mem.Allocator) std.mem.Allocator.Error!ReadAuthoring {
     const path = try RigAuthoring.findPath(arena, self.path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena, .limited(asset.max_source_bytes)) catch |err| switch (err) {
         error.FileNotFound => return .{},
         error.OutOfMemory => |e| return e,
         else => {
-            log.warn("{s}: cannot read it ({t}); its poses and references start empty", .{ path, err });
-            return .{};
+            log.warn("{s}: cannot read it ({t}); its poses and references are not shown, and it is not written over", .{ path, err });
+            return .{ .refused = err };
         },
     };
-    return RigAuthoring.parse(arena, bytes) catch |err| switch (err) {
-        error.OutOfMemory => |e| e,
+    const seen = std.hash.Wyhash.hash(0, bytes);
+    const data = RigAuthoring.parse(arena, bytes) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
         else => {
-            log.warn("{s}: {t}; its poses and references start empty", .{ path, err });
-            return .{};
+            log.warn("{s}: {t}; its poses and references are not shown, and it is not written over", .{ path, err });
+            return .{ .seen = seen, .refused = err };
         },
     };
+    return .{ .data = data, .seen = seen };
+}
+
+/// The file at `path` hashed; `null` when there is none, and `otherwise` when it cannot be read — no
+/// change can be told then.
+fn hashFile(self: *const RigDocument, path: []const u8, otherwise: ?u64) std.mem.Allocator.Error!?u64 {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(asset.max_source_bytes)) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        error.OutOfMemory => |e| return e,
+        else => return otherwise,
+    };
+    defer self.allocator.free(bytes);
+    return std.hash.Wyhash.hash(0, bytes);
+}
+
+/// Whether the rig file or its editor file differs from what was last read or written: something else
+/// changed it on disk.
+pub fn checkDisk(self: *const RigDocument) std.mem.Allocator.Error!bool {
+    if (try self.hashFile(self.path, self.rig_seen) != self.rig_seen) return true;
+    const editor_path = try RigAuthoring.findPath(self.allocator, self.path);
+    defer self.allocator.free(editor_path);
+    return try self.hashFile(editor_path, self.authoring_seen) != self.authoring_seen;
 }
 
 /// The rig's name, as its file is called.
@@ -188,6 +238,7 @@ fn restore(self: *RigDocument, snapshot: *const History.Snapshot) std.mem.Alloca
         self.selected = null;
     };
     self.followed = null;
+    self.revision += 1;
 }
 
 pub fn undo(self: *RigDocument) std.mem.Allocator.Error!void {
@@ -212,10 +263,10 @@ pub fn isDirty(self: *const RigDocument) bool {
 /// as it was, when the engine would refuse to read it, the reason by name in the status. Whether it
 /// was saved.
 pub fn save(self: *RigDocument) std.mem.Allocator.Error!bool {
-    return self.write(false);
+    return self.write(false, false);
 }
 
-fn write(self: *RigDocument, quiet: bool) std.mem.Allocator.Error!bool {
+fn write(self: *RigDocument, quiet: bool, overwrite: bool) std.mem.Allocator.Error!bool {
     // An edit still in progress is part of what is saved, and of the save point.
     try self.commitEdit();
     self.unsaved_for = null;
@@ -223,6 +274,12 @@ fn write(self: *RigDocument, quiet: bool) std.mem.Allocator.Error!bool {
         self.status.set("{s} is not saved: the engine refuses it ({t})", .{ self.findName(), err });
         return false;
     };
+    // Something else changed a file since it was read: neither is written over without the answer.
+    if (!overwrite and (self.changed_on_disk or try self.checkDisk())) {
+        self.changed_on_disk = true;
+        self.status.set("{s} is not saved: its file changed on disk since it was read; in the Rig tab, reload it or keep these changes", .{self.findName()});
+        return false;
+    }
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     // Written into memory: a write that fails is out of memory.
@@ -231,31 +288,70 @@ fn write(self: *RigDocument, quiet: bool) std.mem.Allocator.Error!bool {
         self.status.set("save failed: {s}: {t}", .{ std.fs.path.basename(self.path), err });
         return false;
     };
-    // Written once it holds anything, or once it has a file, and never made empty.
+    self.rig_seen = std.hash.Wyhash.hash(0, out.written());
+    // Written once it holds anything, or once it has a file, and never made empty — nor written over
+    // while it could not be read.
     const editor_path = try RigAuthoring.findPath(self.allocator, self.path);
     defer self.allocator.free(editor_path);
-    const exists = if (std.Io.Dir.cwd().access(self.io, editor_path, .{})) |_| true else |_| false;
-    if (exists or !RigAuthoring.isEmpty(self.authoring)) {
+    if (self.authoring_refused == null and (self.authoring_seen != null or !RigAuthoring.isEmpty(self.authoring))) {
         out.clearRetainingCapacity();
         RigAuthoring.write(self.authoring, &out.writer) catch return error.OutOfMemory;
         utils.file.writeAtomically(self.io, editor_path, out.written()) catch |err| {
             self.status.set("save failed: {s}: {t}", .{ std.fs.path.basename(editor_path), err });
             return false;
         };
+        self.authoring_seen = std.hash.Wyhash.hash(0, out.written());
     }
     self.history.markSaved();
-    if (quiet) self.status.set("autosaved {s}", .{self.findName()}) else self.status.set("saved {s}", .{self.findName()});
+    if (self.authoring_refused) |err| {
+        self.status.set("{s} {s}; {s} could not be read ({t}) and is left as it is: fix it and Revert, or write over it from the Rig tab", .{ if (quiet) "autosaved" else "saved", self.findName(), std.fs.path.basename(editor_path), err });
+    } else if (quiet) self.status.set("autosaved {s}", .{self.findName()}) else self.status.set("saved {s}", .{self.findName()});
     return true;
 }
 
-/// Seconds passed between frames: the rig written to its file once it has had a change no save
-/// holds for `autosave_delay`, while no gesture is open. One the engine would refuse is tried once,
-/// and again after the next change.
+/// Seconds passed between frames, while no gesture is open: once a second the files are looked at —
+/// one changed on disk is read again at once while the rig has no unsaved change, and otherwise holds
+/// every save until it is answered (`changed_on_disk`); and the rig is written to its file once it has
+/// had a change no save holds for `autosave_delay`. One the engine would refuse is tried once, and
+/// again after the next change.
 pub fn tick(self: *RigDocument, seconds: f32) std.mem.Allocator.Error!void {
+    if (self.history.open != null) return;
+    self.since_checked += seconds;
+    if (self.since_checked >= 1 and !self.changed_on_disk) {
+        self.since_checked = 0;
+        if (try self.checkDisk()) {
+            if (!self.isDirty()) {
+                try self.reloadFromDisk();
+                self.status.set("{s} changed on disk; read again", .{self.findName()});
+                return;
+            }
+            self.changed_on_disk = true;
+            self.status.set("{s} changed on disk while it has unsaved changes: reload it, or keep these changes, in the Rig tab", .{self.findName()});
+        }
+    }
+    if (self.changed_on_disk) return;
     const counted = self.unsaved_for orelse return;
-    if (!self.history.isDirty() or self.history.open != null) return;
+    if (!self.history.isDirty()) return;
     self.unsaved_for = counted + seconds;
-    if (self.unsaved_for.? >= autosave_delay) _ = try self.write(true);
+    if (self.unsaved_for.? >= autosave_delay) _ = try self.write(true, false);
+}
+
+/// The answer to a file changed on disk: the rig read from it again, these changes dropped.
+pub fn reloadFromDisk(self: *RigDocument) std.mem.Allocator.Error!void {
+    try self.revert();
+}
+
+/// The answer to a file changed on disk: these changes written over it.
+pub fn keepMine(self: *RigDocument) std.mem.Allocator.Error!bool {
+    self.changed_on_disk = false;
+    return self.write(false, true);
+}
+
+/// The editor file that could not be read written over at the next save, what the editor holds of
+/// it — the defaults, and what was made since — taking its place: the user's choice.
+pub fn overwriteAuthoring(self: *RigDocument) std.mem.Allocator.Error!bool {
+    self.authoring_refused = null;
+    return self.write(false, false);
 }
 
 /// The rig read from its file again, its history begun anew.
@@ -266,6 +362,7 @@ pub fn revert(self: *RigDocument) std.mem.Allocator.Error!void {
         else => return self.status.set("cannot read {s}: {t}", .{ std.fs.path.basename(self.path), err }),
     };
     self.unsaved_for = null;
+    self.since_checked = 0;
     self.status.set("reverted {s}", .{self.findName()});
 }
 
@@ -359,12 +456,42 @@ fn dupe(self: *RigDocument, text: []const u8) std.mem.Allocator.Error![]const u8
 
 /// A name none of the rig's bones, slots or parts has: `stem`, or `stem_2`, `stem_3`…, in the arena.
 fn findFreeName(self: *RigDocument, stem: []const u8) std.mem.Allocator.Error![]const u8 {
+    const arena = self.arena.allocator();
     var number: usize = 1;
     while (true) : (number += 1) {
-        var buffer: [80]u8 = undefined;
-        const name = if (number == 1) stem else std.fmt.bufPrint(&buffer, "{s}_{d}", .{ stem, number }) catch stem;
-        if (self.rig.findBone(name) == null and self.rig.findSlot(name) == null and self.rig.findAttachment(name) == null) return self.dupe(name);
+        const name = if (number == 1) try arena.dupe(u8, stem) else try std.fmt.allocPrint(arena, "{s}_{d}", .{ stem, number });
+        if (self.rig.findBone(name) == null and self.rig.findSlot(name) == null and self.rig.findAttachment(name) == null) return name;
     }
+}
+
+/// Whether `bone`, an index taken at `revision`, still names the bone it did: no bone was replaced,
+/// reordered or removed since. What a drag holding an index across frames asks.
+pub fn isBoneLive(self: *const RigDocument, bone: usize, revision: u64) bool {
+    return revision == self.revision and bone < self.rig.bones.len;
+}
+
+/// Whether `constraint`, an index taken at `revision`, still names the constraint it did.
+pub fn isConstraintLive(self: *const RigDocument, constraint: usize, revision: u64) bool {
+    return revision == self.revision and constraint < self.rig.constraints.len;
+}
+
+/// What an edit is refused with when it would leave a rig the engine would refuse — each with why in
+/// the status line, the rig as it was.
+pub const RefusedError = error{RigWouldBeRefused};
+
+/// `before` and `before_authoring` put back, and the edit `what` refused, when the rig as edited is
+/// one the engine would refuse and `before` was not: an edit never leaves a rig that cannot be saved
+/// without saying so at the edit, rather than at the next save.
+fn refuseUnreadable(self: *RigDocument, before: Rig, before_authoring: RigAuthoring.Data, what: []const u8) RefusedError!void {
+    before.validate() catch return;
+    self.rig.validate() catch |err| {
+        self.rig = before;
+        self.authoring = before_authoring;
+        self.revision += 1;
+        self.followed = null;
+        self.status.set("{s} refused: the engine would refuse the rig after it ({t})", .{ what, err });
+        return error.RigWouldBeRefused;
+    };
 }
 
 /// A bone under `parent` — at its end — or at the root, with a capsule along it in a slot of its own,
@@ -386,21 +513,30 @@ pub fn addBone(self: *RigDocument, parent: ?usize) std.mem.Allocator.Error!usize
     self.rig.bones = new_bones;
     self.rig.attachments = new_attachments;
     self.rig.slots = new_slots;
+    self.revision += 1;
     self.selected = self.rig.bones.len - 1;
     self.followed = null;
     return self.rig.bones.len - 1;
 }
 
+/// What `removeBone` refuses, with why in the status line: the last root, which a rig needs; a bone
+/// a mesh kept by the rig is weighted to or laid out on, which the mesh would then name and the engine
+/// refuse — the mesh's to change first; and a removal that would leave a rig the engine refuses.
+pub const RemoveError = std.mem.Allocator.Error || RefusedError || error{ BoneLastRoot, BoneInMesh };
+
 /// `bone` and every bone under it removed, with the slots on them, the parts only those slots show,
-/// the constraints moving or reaching for them, and their places in groups and masks — a group or a
-/// mask left empty going too. A rig needs a bone, so the last root stays.
-pub fn removeBone(self: *RigDocument, bone: usize) std.mem.Allocator.Error!void {
+/// the constraints moving or reaching for them, their places in groups and masks — a group or a mask
+/// left empty going too — and their turns and reaches in every test pose.
+pub fn removeBone(self: *RigDocument, bone: usize) RemoveError!void {
     const arena = self.arena.allocator();
     var roots: usize = 0;
     for (self.rig.bones) |each| {
         if (each.parent == null) roots += 1;
     }
-    if (self.rig.bones[bone].parent == null and roots == 1) return self.status.set("a rig needs a bone: the last root stays", .{});
+    if (self.rig.bones[bone].parent == null and roots == 1) {
+        self.status.set("a rig needs a bone: the last root stays", .{});
+        return error.BoneLastRoot;
+    }
     const removed = try arena.alloc(bool, self.rig.bones.len);
     for (removed, 0..) |*gone, index| gone.* = self.isUnder(index, bone);
     const count = std.mem.count(bool, removed, &.{true});
@@ -429,7 +565,23 @@ pub fn removeBone(self: *RigDocument, bone: usize) std.mem.Allocator.Error!void 
         } else false;
         if (!shown_by_gone or shown_by_kept) try kept_attachments.append(arena, attachment);
     }
+    // A mesh the rig keeps naming a bone that goes is refused by name: its weights are art, which
+    // dropping a bone from them would change without anyone choosing how.
+    for (kept_attachments.items) |attachment| {
+        const mesh = attachment.mesh orelse continue;
+        const named: ?[]const u8 = named: {
+            if (mesh.bone) |on| if (isGone(self, removed, on)) break :named on;
+            if (mesh.skin) |skin| for (skin.bones) |each| if (isGone(self, removed, each)) break :named each;
+            if (mesh.weights) |weights| for (weights) |vertex| for (vertex) |weight| if (isGone(self, removed, weight.bone)) break :named weight.bone;
+            break :named null;
+        };
+        if (named) |name| {
+            self.status.set("{s} is not removed: the mesh of the part {s} is weighted to {s}; change the mesh first", .{ self.rig.bones[bone].name, attachment.name, name });
+            return error.BoneInMesh;
+        }
+    }
     var kept_constraints: std.ArrayList(Rig.Constraint) = .empty;
+    var gone_constraints: std.ArrayList([]const u8) = .empty;
     for (self.rig.constraints) |constraint| {
         const touches = if (constraint.transform) |transform|
             isGone(self, removed, transform.bone) or isGone(self, removed, transform.target)
@@ -438,7 +590,7 @@ pub fn removeBone(self: *RigDocument, bone: usize) std.mem.Allocator.Error!void 
             for (ik.bones) |name| if (isGone(self, removed, name)) break :touches true;
             break :touches if (ik.target) |target| isGone(self, removed, target) else false;
         };
-        if (!touches) try kept_constraints.append(arena, constraint);
+        if (touches) try gone_constraints.append(arena, constraint.name) else try kept_constraints.append(arena, constraint);
     }
     var kept_groups: std.ArrayList(Rig.Group) = .empty;
     for (self.rig.groups) |group| {
@@ -471,15 +623,41 @@ pub fn removeBone(self: *RigDocument, bone: usize) std.mem.Allocator.Error!void 
         copy.bones = entries.items;
         try kept_masks.append(arena, copy);
     }
+    // The test poses keep nothing of what goes: a bone made later under an old name would take it.
+    const Cleaned = struct {
+        fn pose(document: *const RigDocument, gone: []const bool, constraints: []const []const u8, allocator: std.mem.Allocator, held: RigAuthoring.Pose) std.mem.Allocator.Error!RigAuthoring.Pose {
+            var turns: std.ArrayList(RigAuthoring.Turn) = .empty;
+            for (held.turns) |turn| if (!isGone(document, gone, turn.bone)) try turns.append(allocator, turn);
+            var reaches: std.ArrayList(RigAuthoring.Reach) = .empty;
+            for (held.reaches) |reach| {
+                const dropped = for (constraints) |name| {
+                    if (std.mem.eql(u8, name, reach.constraint)) break true;
+                } else false;
+                if (!dropped) try reaches.append(allocator, reach);
+            }
+            return .{ .root = held.root, .turns = turns.items, .reaches = reaches.items };
+        }
+    };
+    var authoring = self.authoring;
+    authoring.pose = try Cleaned.pose(self, removed, gone_constraints.items, arena, self.authoring.pose);
+    const poses = try arena.alloc(RigAuthoring.NamedPose, self.authoring.poses.len);
+    for (poses, self.authoring.poses) |*cleaned, held| cleaned.* = .{ .name = held.name, .pose = try Cleaned.pose(self, removed, gone_constraints.items, arena, held.pose) };
+    authoring.poses = poses;
+
     const name = self.rig.bones[bone].name;
+    const before = self.rig;
+    const before_authoring = self.authoring;
     self.rig.bones = kept_bones.items;
     self.rig.slots = kept_slots.items;
     self.rig.attachments = kept_attachments.items;
     self.rig.constraints = kept_constraints.items;
     self.rig.groups = kept_groups.items;
     self.rig.masks = kept_masks.items;
+    self.authoring = authoring;
+    self.revision += 1;
     self.selected = null;
     self.followed = null;
+    try self.refuseUnreadable(before, before_authoring, "removing the bone");
     if (count > 1) self.status.set("removed {s} and {d} {s} under it", .{ name, count - 1, Status.pluralize(count - 1, "bone", "bones") }) else self.status.set("removed {s}", .{name});
 }
 
@@ -564,22 +742,41 @@ pub fn rename(self: *RigDocument, bone: usize, name: []const u8) RenameError!voi
     for (@constCast(self.authoring.pose.turns)) |*turn| if (isOld(turn.bone, old)) {
         turn.bone = new;
     };
+    for (self.authoring.poses) |pose| for (@constCast(pose.pose.turns)) |*turn| if (isOld(turn.bone, old)) {
+        turn.bone = new;
+    };
     self.followed = null;
 }
 
-/// What `reparent` refuses: a bone put under itself or a bone under it.
-pub const ReparentError = std.mem.Allocator.Error || error{BoneParentCycle};
+/// What `reparent` refuses, with why in the status line: a bone put under itself or a bone under it;
+/// one whose old or new parent is scaled, sheared or mirrored, where it could not keep its place, size
+/// and shape at once; and one the engine would refuse after — an ik chain whose child no longer hangs
+/// from its parent.
+pub const ReparentError = std.mem.Allocator.Error || RefusedError || error{ BoneParentCycle, BoneParentNotRigid };
 
 /// `bone` hung from `parent` — `null` for a root — where it is at rest, its place and turn rewritten
-/// relative to the new parent; the bones reordered so every parent comes first, as the format asks.
+/// relative to the new parent, its own scale and shear kept; the bones reordered so every parent comes
+/// first, as the format asks.
 pub fn reparent(self: *RigDocument, bone: usize, parent: ?usize) ReparentError!void {
-    if (parent) |above| if (self.isUnder(above, bone)) return error.BoneParentCycle;
+    if (parent) |above| if (self.isUnder(above, bone)) {
+        self.status.set("a bone cannot hang from itself or a bone under it", .{});
+        return error.BoneParentCycle;
+    };
     const arena = self.arena.allocator();
     const worlds = try self.restWorlds(arena);
+    // Its place, size and shape are kept only between parents that turn and move it alone.
+    const old_parent = self.findParent(bone);
+    for ([_]?usize{ old_parent, parent }) |each| {
+        const above = each orelse continue;
+        if (!isRigid(angles.findInheritedFrame(worlds[above], self.rig.bones[bone].inherit))) {
+            self.status.set("{s} is not moved: {s} is scaled, sheared or mirrored, so it could not keep its place and size", .{ self.rig.bones[bone].name, self.rig.bones[above].name });
+            return error.BoneParentNotRigid;
+        }
+    }
     // The new order's room made before anything moves, so running out of memory moves nothing.
     const placed = try arena.alloc(bool, self.rig.bones.len);
     var sorted: std.ArrayList(Rig.Bone) = try .initCapacity(arena, self.rig.bones.len);
-    const moved = &self.bones()[bone];
+    var moved = self.rig.bones[bone];
     const origin: math.Vec2f = .{ .x = worlds[bone][3][0], .y = worlds[bone][3][1] };
     const world_angle = angles.findWorldAngle(worlds[bone]);
     const parent_world = if (parent) |above| worlds[above] else null;
@@ -588,19 +785,44 @@ pub fn reparent(self: *RigDocument, bone: usize, parent: ?usize) ReparentError!v
     moved.y = place.y;
     moved.rotation = angles.findToParent(parent_world, moved.inherit, moved.shear_x, world_angle);
     moved.parent = if (parent) |above| self.rig.bones[above].name else null;
-    self.sortParentsFirst(placed, &sorted);
+    const before = self.rig;
+    const selected = self.selected;
+    self.sortParentsFirst(bone, moved, placed, &sorted);
+    self.revision += 1;
     self.followed = null;
+    self.refuseUnreadable(before, self.authoring, "the reparent") catch |err| {
+        self.selected = selected;
+        // An ik chain is the usual reason: name it.
+        for (self.rig.constraints) |constraint| {
+            const ik = constraint.ik orelse continue;
+            for (ik.bones) |each| if (std.mem.eql(u8, each, moved.name)) {
+                self.status.set("{s} is not moved: the ik constraint {s} needs its bones to stay a parent and its child", .{ moved.name, constraint.name });
+            };
+        }
+        return err;
+    };
 }
 
-/// The bones reordered, as little as it takes, so each comes after its parent; the selection follows
-/// its bone.
-/// `placed` and `sorted` are room for one per bone.
-fn sortParentsFirst(self: *RigDocument, placed: []bool, sorted: *std.ArrayList(Rig.Bone)) void {
-    const selected_name = if (self.selected) |index| self.rig.bones[index].name else null;
+/// Whether `frame` only turns and moves: its axes of length one and square to each other, unmirrored.
+fn isRigid(frame: math.Mat4f) bool {
+    const tolerance = 1e-4;
+    const x = frame[0];
+    const y = frame[1];
+    const x_length = @sqrt(x[0] * x[0] + x[1] * x[1]);
+    const y_length = @sqrt(y[0] * y[0] + y[1] * y[1]);
+    return @abs(x_length - 1) < tolerance and @abs(y_length - 1) < tolerance and @abs(x[0] * y[0] + x[1] * y[1]) < tolerance and x[0] * y[1] - x[1] * y[0] > 0;
+}
+
+/// The bones, `moved` in place of the one at `index`, reordered as little as it takes so each comes
+/// after its parent, into a new list; the selection follows its bone. `placed` and `sorted` are room
+/// for one per bone.
+fn sortParentsFirst(self: *RigDocument, index: usize, moved: Rig.Bone, placed: []bool, sorted: *std.ArrayList(Rig.Bone)) void {
+    const selected_name = if (self.selected) |at| self.rig.bones[at].name else null;
     @memset(placed, false);
     while (sorted.items.len < self.rig.bones.len) {
-        for (self.rig.bones, placed) |bone, *done| {
+        for (self.rig.bones, placed, 0..) |held, *done, at| {
             if (done.*) continue;
+            const bone = if (at == index) moved else held;
             const ready = if (bone.parent) |name| for (sorted.items) |each| {
                 if (std.mem.eql(u8, each.name, name)) break true;
             } else false else true;
@@ -647,18 +869,27 @@ pub fn moveEnd(self: *RigDocument, bone: usize, point: math.Vec2f) std.mem.Alloc
 // ---------------------------------------------------------------------------------------------------
 // Shapes and slots.
 
-/// A capsule along `bone`, in a slot of its own if it has none, shown by its first slot.
+/// A capsule along `bone`, a part of its own shown by the bone's first slot — a slot of its own if it
+/// has none. A part the slot showed before, a sprite, stays among the rig's parts (`setShown`).
 pub fn addShape(self: *RigDocument, bone: usize) std.mem.Allocator.Error!void {
     if (self.findShape(bone) != null) return;
     const arena = self.arena.allocator();
     const name = try self.findFreeName(self.rig.bones[bone].name);
     const length = @max(self.rig.bones[bone].length, 1);
-    self.rig.attachments = try std.mem.concat(arena, Rig.Attachment, &.{ self.rig.attachments, &.{.{ .name = name, .shape = .{ .length = length, .widths = .{ 8, 8 }, .color = "#c0c0c0" } }} });
-    if (self.findSlot(bone)) |slot| {
-        self.slots()[slot].attachment = name;
-    } else {
-        self.rig.slots = try std.mem.concat(arena, Rig.Slot, &.{ self.rig.slots, &.{.{ .name = name, .bone = self.rig.bones[bone].name, .attachment = name }} });
-    }
+    // Both lists made before either is set, so running out of memory adds nothing.
+    const new_attachments = try std.mem.concat(arena, Rig.Attachment, &.{ self.rig.attachments, &.{.{ .name = name, .shape = .{ .length = length, .widths = .{ 8, 8 }, .color = "#c0c0c0" } }} });
+    const slot = self.findSlot(bone);
+    const new_slots = if (slot == null) try std.mem.concat(arena, Rig.Slot, &.{ self.rig.slots, &.{.{ .name = name, .bone = self.rig.bones[bone].name, .attachment = name }} }) else self.rig.slots;
+    self.rig.attachments = new_attachments;
+    self.rig.slots = new_slots;
+    // A slot showing a sprite now shows the shape; the sprite's part stays, to be shown again.
+    if (slot) |at| self.slots()[at].attachment = name;
+    self.followed = null;
+}
+
+/// Slot `slot` showing the part at `attachment` — any of the rig's — or nothing.
+pub fn setShown(self: *RigDocument, slot: usize, attachment: ?usize) void {
+    self.slots()[slot].attachment = if (attachment) |index| self.rig.attachments[index].name else null;
     self.followed = null;
 }
 
@@ -690,15 +921,15 @@ pub fn moveSlot(self: *RigDocument, slot: usize, toward_front: bool) void {
 /// kept with its length, and — while sides are linked and the rig is built — everything of it copied to
 /// its other side (`sides.zig`): its place, turn, length and shape, its tone left. Called once a frame,
 /// after everything that edits; an edit shows as a difference from the last frame.
-pub fn followEdits(self: *RigDocument) void {
+pub fn followEdits(self: *RigDocument) std.mem.Allocator.Error!void {
     const index = self.selected orelse {
         self.followed = null;
         return;
     };
     const now = Followed.read(self, index);
-    if (self.followed) |before| if (std.mem.eql(u8, before.name.text(), now.name.text()) and !Followed.isSame(before, now)) {
+    if (self.followed) |before| if (before.bone == now.bone and before.revision == now.revision and !Followed.isSame(before, now)) {
         if (before.length != now.length) self.keepWithLength(index, before.length);
-        if (self.authoring.link_sides and self.mode == .build) self.copyToOtherSide(index);
+        if (self.authoring.link_sides and self.mode == .build) try self.copyToOtherSide(index);
     };
     self.followed = Followed.read(self, index);
 }
@@ -718,9 +949,11 @@ fn keepWithLength(self: *RigDocument, bone: usize, old: f32) void {
 }
 
 /// `bone`'s place, turn, length and shape copied to its other side, if it has one.
-fn copyToOtherSide(self: *RigDocument, bone: usize) void {
-    var buffer: [128]u8 = undefined;
-    const other_name = sides.findOtherSide(&buffer, self.rig.bones[bone].name) orelse return;
+fn copyToOtherSide(self: *RigDocument, bone: usize) std.mem.Allocator.Error!void {
+    const name = self.rig.bones[bone].name;
+    const buffer = try self.allocator.alloc(u8, name.len);
+    defer self.allocator.free(buffer);
+    const other_name = sides.findOtherSide(buffer, name) orelse return;
     const other = self.rig.findBone(other_name) orelse return;
     const from = self.rig.bones[bone];
     const old_length = self.rig.bones[other].length;
@@ -900,6 +1133,25 @@ const Fixture = struct {
         try fixture.document.init(allocator, std.testing.io, &fixture.status, fixture.path, try asset.RigHandle.parse("00000000-0000-4000-8000-0000000000b1"));
     }
 
+    /// The fixture with `rig` and a file `name` holding `bytes` beside it, before the rig is opened.
+    fn tmpWrite(fixture: *Fixture, rig: Rig, name: []const u8, bytes: []const u8) !void {
+        fixture.* = .{ .tmp = std.testing.tmpDir(.{}), .directory = undefined, .path = undefined };
+        try fixture.tmp.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = bytes });
+        const allocator = std.testing.allocator;
+        fixture.directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &fixture.tmp.sub_path });
+        fixture.path = try std.fs.path.join(allocator, &.{ fixture.directory, "chibi.json" });
+        try fixture.writeRig(rig);
+        try fixture.document.init(allocator, std.testing.io, &fixture.status, fixture.path, try asset.RigHandle.parse("00000000-0000-4000-8000-0000000000b1"));
+    }
+
+    /// `rig` written as its file, as something other than the document writes it.
+    fn writeRig(fixture: *Fixture, rig: Rig) !void {
+        var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer out.deinit();
+        try rig.write(&out.writer);
+        try fixture.tmp.dir.writeFile(std.testing.io, .{ .sub_path = "chibi.json", .data = out.written() });
+    }
+
     fn deinit(fixture: *Fixture) void {
         fixture.document.deinit();
         std.testing.allocator.free(fixture.path);
@@ -911,7 +1163,7 @@ const Fixture = struct {
     fn frame(fixture: *Fixture, edit: anytype) !void {
         try fixture.document.beginEdit();
         try edit.run(&fixture.document);
-        fixture.document.followEdits();
+        try fixture.document.followEdits();
         try fixture.document.commitEdit();
     }
 
@@ -1140,38 +1392,258 @@ test "an autosave writes the rig two seconds after its last change, and one the 
     try std.testing.expectEqual(@as(?f32, null), document.unsaved_for);
 }
 
-test "a rig document fails each allocation cleanly: opened, edited, undone and saved whole or not at all" {
+test "each edit of a rig document fails each allocation cleanly: out of memory leaves the document as it was, or the edit is made whole" {
     var fixture: Fixture = undefined;
     try fixture.init(starter.rig);
     defer fixture.deinit();
-    var index: usize = 0;
-    while (true) : (index += 1) {
-        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
-        var document: RigDocument = undefined;
-        document.init(failing.allocator(), std.testing.io, &fixture.status, fixture.path, fixture.document.handle) catch |err| {
-            try std.testing.expectEqual(error.OutOfMemory, err);
-            continue;
-        };
-        defer document.deinit();
-        const Steps = struct {
-            fn run(d: *RigDocument) !void {
-                try d.beginEdit();
-                _ = try d.addBone(0);
-                try d.rename(d.selected.?, "tail");
-                try d.reparent(d.selected.?, d.rig.findBone("torso").?);
-                try d.setTurn(d.selected.?, 10);
-                try d.savePose("p");
-                try d.removeBone(d.rig.findBone("head").?);
-                try d.commitEdit();
-                try d.undo();
-                try d.redo();
+    const Op = enum { add_bone, rename, reparent, turn, save_pose, remove_bone, add_shape, undo_redo };
+    for (std.enums.values(Op)) |op| {
+        var index: usize = 0;
+        while (true) : (index += 1) {
+            var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+            var document: RigDocument = undefined;
+            document.init(failing.allocator(), std.testing.io, &fixture.status, fixture.path, fixture.document.handle) catch |err| {
+                try std.testing.expectEqual(error.OutOfMemory, err);
+                continue;
+            };
+            defer document.deinit();
+            const arm = document.rig.findBone("upper_arm_r").?;
+            const before = try History.writeBytes(std.testing.allocator, document.rig, document.authoring);
+            defer std.testing.allocator.free(before);
+            const result: anyerror!void = switch (op) {
+                .add_bone => if (document.addBone(arm)) |_| {} else |err| err,
+                .rename => document.rename(arm, "arm_front"),
+                .reparent => document.reparent(document.rig.findBone("head").?, null),
+                .turn => document.setTurn(arm, 30),
+                .save_pose => document.savePose("kept"),
+                .remove_bone => document.removeBone(arm),
+                .add_shape => document.addShape(0),
+                .undo_redo => steps: {
+                    document.beginEdit() catch |err| break :steps err;
+                    _ = document.addBone(arm) catch |err| break :steps err;
+                    document.commitEdit() catch |err| break :steps err;
+                    document.undo() catch |err| break :steps err;
+                    break :steps document.redo();
+                },
+            };
+            const after = try History.writeBytes(std.testing.allocator, document.rig, document.authoring);
+            defer std.testing.allocator.free(after);
+            if (result) |_| {
+                // Made whole: the rig changed, and is one the engine reads.
+                try std.testing.expect(!std.mem.eql(u8, before, after));
+            } else |err| {
+                try std.testing.expectEqual(error.OutOfMemory, err);
+                // The history's steps change the rig as they go; every other edit left it as it was.
+                if (op != .undo_redo) try std.testing.expectEqualStrings(before, after);
             }
-        };
-        Steps.run(&document) catch |err| try std.testing.expectEqual(error.OutOfMemory, err);
-        // Whatever failed, each edit was made whole or not at all: the rig is one the engine reads.
-        try document.rig.validate();
-        if (!failing.has_induced_failure) break;
+            try document.rig.validate();
+            if (!failing.has_induced_failure) break;
+        }
     }
+}
+
+test "a bone a kept mesh is weighted to is not removed, the mesh named, and the rig left as it was" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try Rig.parse(arena.allocator(),
+        \\{"format": "egg9.rig", "version": 8, "bones": [{"name": "root"}, {"name": "torso", "parent": "root", "length": 10}, {"name": "cape", "parent": "root", "length": 10}],
+        \\ "slots": [{"name": "cape", "bone": "cape", "attachment": "cape"}],
+        \\ "attachments": [{"name": "cape", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "cape", "mesh": {"grid": {"columns": 1, "rows": 2}, "bone": "cape", "skin": {"bones": ["cape", "torso"]}}}]}
+    );
+    var fixture: Fixture = undefined;
+    try fixture.init(rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    try std.testing.expectError(error.BoneInMesh, document.removeBone(document.rig.findBone("torso").?));
+    try std.testing.expect(std.mem.indexOf(u8, fixture.status.message.text(), "cape") != null);
+    try std.testing.expectEqual(@as(usize, 3), document.rig.bones.len);
+    // The cape's own bone goes with its slot and the part only that slot shows.
+    try document.removeBone(document.rig.findBone("cape").?);
+    try std.testing.expectEqual(@as(usize, 0), document.rig.attachments.len);
+    try document.rig.validate();
+    // The last root stays.
+    try std.testing.expectError(error.BoneLastRoot, document.removeBone(0));
+}
+
+test "a reparent breaking an ik chain is refused naming the constraint, and one under a stretched parent is refused" {
+    var fixture: Fixture = undefined;
+    try fixture.init(starter.rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const before = try History.writeBytes(std.testing.allocator, document.rig, document.authoring);
+    defer std.testing.allocator.free(before);
+    try std.testing.expectError(error.RigWouldBeRefused, document.reparent(document.rig.findBone("lower_leg_r").?, document.rig.findBone("torso").?));
+    try std.testing.expect(std.mem.indexOf(u8, fixture.status.message.text(), "leg_r_ik") != null);
+    const after = try History.writeBytes(std.testing.allocator, document.rig, document.authoring);
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqualStrings(before, after);
+    // Under a parent stretched along itself, a bone could not keep both its place and its size.
+    document.bones()[document.rig.findBone("torso").?].scale_x = 2;
+    try std.testing.expectError(error.BoneParentNotRigid, document.reparent(document.rig.findBone("head").?, null));
+    try std.testing.expectError(error.BoneParentNotRigid, document.reparent(document.rig.findBone("upper_leg_l").?, document.rig.findBone("torso").?));
+}
+
+test "renaming a bone renames it in every test pose, and a clip keying its slot by the old name is refused by the build's check" {
+    var fixture: Fixture = undefined;
+    try fixture.init(starter.rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const arm = document.rig.findBone("upper_arm_r").?;
+    try document.setTurn(arm, 20);
+    try document.savePose("wave");
+    try document.rename(arm, "arm_front");
+    try std.testing.expectEqualStrings("arm_front", document.authoring.pose.turns[0].bone);
+    try std.testing.expectEqualStrings("arm_front", document.authoring.poses[0].pose.turns[0].bone);
+    // Its slot and part follow its name, so a clip naming the slot by the old one no longer matches the
+    // rig — which the build reports (`RigClip.checkAgainst`), naming it.
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const clip = try asset.RigClip.parse(arena.allocator(),
+        \\{"format": "egg9.rig_clip", "version": 5, "rig": "00000000-0000-4000-8000-0000000000b1", "duration": 1,
+        \\ "slots": [{"slot": "upper_arm_r", "color": [{"time": 0, "color": [1, 1, 1, 1]}]}]}
+    );
+    const mismatch = clip.checkAgainst(document.rig).?;
+    try std.testing.expectEqual(asset.RigClip.Mismatch.What.slot, mismatch.what);
+    try std.testing.expectEqualStrings("upper_arm_r", mismatch.name);
+    try std.testing.expectError(error.BoneNameNotUtf8, document.rename(arm, "\xff"));
+}
+
+test "removing a bone takes its turns and its chains' reaches out of every test pose" {
+    var fixture: Fixture = undefined;
+    try fixture.init(starter.rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const leg = document.rig.findBone("lower_leg_r").?;
+    try document.setTurn(leg, 15);
+    try document.setReach(document.findReachingConstraint(leg).?, .{ .x = 1, .y = 2 });
+    try document.savePose("kick");
+    try document.removeBone(document.rig.findBone("upper_leg_r").?);
+    try std.testing.expectEqual(@as(usize, 0), document.authoring.pose.turns.len);
+    try std.testing.expectEqual(@as(usize, 0), document.authoring.pose.reaches.len);
+    try std.testing.expectEqual(@as(usize, 0), document.authoring.poses[0].pose.turns.len);
+    try std.testing.expectEqual(@as(usize, 0), document.authoring.poses[0].pose.reaches.len);
+    // A bone made later under the old name starts unturned.
+    const added = try document.addBone(0);
+    try document.rename(added, "lower_leg_r");
+    try std.testing.expectEqual(@as(f32, 0), document.findTurn(added));
+}
+
+test "a new shape on a slot showing a sprite keeps the sprite among the parts, to be shown again" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try Rig.parse(arena.allocator(),
+        \\{"format": "egg9.rig", "version": 8, "bones": [{"name": "root"}, {"name": "arm", "parent": "root", "length": 10}],
+        \\ "slots": [{"name": "arm", "bone": "arm", "attachment": "arm_art"}],
+        \\ "attachments": [{"name": "arm_art", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "arm"}]}
+    );
+    var fixture: Fixture = undefined;
+    try fixture.init(rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    try document.addShape(1);
+    try std.testing.expect(document.findShape(1) != null);
+    try std.testing.expectEqual(@as(usize, 2), document.rig.attachments.len);
+    document.setShown(0, document.rig.findAttachment("arm_art").?);
+    try std.testing.expectEqualStrings("arm_art", document.rig.slots[0].attachment.?);
+    try document.rig.validate();
+}
+
+test "a name taken however long it is gets a free one, never a loop" {
+    var fixture: Fixture = undefined;
+    try fixture.init(starter.rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const long = "a_bone_named_far_past_any_buffer_a_name_fits_in_on_the_stack_of_the_function_that_numbers_it";
+    const first = try document.addBone(0);
+    try document.rename(first, long);
+    try std.testing.expectEqualStrings(long ++ "_2", try document.findFreeName(long));
+}
+
+test "an index held across frames is stale once the bones are replaced, reordered or removed" {
+    var fixture: Fixture = undefined;
+    try fixture.init(starter.rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const held = document.revision;
+    const last = document.rig.bones.len - 1;
+    try std.testing.expect(document.isBoneLive(last, held));
+    try document.removeBone(document.rig.findBone("upper_arm_l").?);
+    try std.testing.expect(!document.isBoneLive(last, held));
+    try std.testing.expect(!document.isBoneLive(last, document.revision));
+    try std.testing.expect(!document.isConstraintLive(0, held));
+    try fixture.frame(struct {
+        fn run(d: *RigDocument) !void {
+            _ = try d.addBone(0);
+        }
+    });
+    const now = document.revision;
+    try document.undo();
+    try std.testing.expect(!document.isBoneLive(0, now));
+}
+
+test "an editor file that cannot be read is never written over unless the user chooses, and the rig still saves" {
+    var fixture: Fixture = undefined;
+    try fixture.tmpWrite(starter.rig, "chibi.editor.json", "{\"format\": \"egg9.rig_editor\", \"version\": 2, \"data\": {}}");
+    defer fixture.deinit();
+    const document = &fixture.document;
+    try std.testing.expectEqual(@as(?anyerror, error.RigEditorVersionUnsupported), document.authoring_refused);
+    try fixture.frame(struct {
+        fn run(d: *RigDocument) !void {
+            try d.savePose("new");
+            d.bones()[1].length = 41;
+        }
+    });
+    try std.testing.expect(try document.save());
+    try std.testing.expect(std.mem.indexOf(u8, fixture.status.message.text(), "left as it is") != null);
+    const kept = try fixture.read("chibi.editor.json");
+    defer std.testing.allocator.free(kept);
+    try std.testing.expectEqualStrings("{\"format\": \"egg9.rig_editor\", \"version\": 2, \"data\": {}}", kept);
+    const rig_file = try fixture.read("chibi.json");
+    defer std.testing.allocator.free(rig_file);
+    try std.testing.expect(std.mem.indexOf(u8, rig_file, "\"length\": 41") != null);
+    // Chosen: written over with what the editor holds.
+    try std.testing.expect(try document.overwriteAuthoring());
+    const written = try fixture.read("chibi.editor.json");
+    defer std.testing.allocator.free(written);
+    try std.testing.expect(std.mem.indexOf(u8, written, "\"new\"") != null);
+}
+
+test "a file changed on disk is read again while the rig is saved, and holds every save while it is not" {
+    var fixture: Fixture = undefined;
+    try fixture.init(starter.rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    // Rewritten by something else — a script — with a longer head.
+    var changed = starter.rig;
+    var rewritten: [11]Rig.Bone = undefined;
+    @memcpy(&rewritten, starter.rig.bones);
+    rewritten[2].length = 50;
+    changed.bones = &rewritten;
+    try fixture.writeRig(changed);
+    try document.tick(1.1);
+    try std.testing.expectEqual(@as(f32, 50), document.rig.bones[2].length);
+    try std.testing.expect(!document.changed_on_disk);
+
+    // Changed again while an edit here is unsaved: not written over, by an autosave or a save.
+    try fixture.frame(struct {
+        fn run(d: *RigDocument) !void {
+            d.bones()[1].length = 44;
+        }
+    });
+    rewritten[2].length = 60;
+    try fixture.writeRig(changed);
+    try document.tick(1.1);
+    try std.testing.expect(document.changed_on_disk);
+    try document.tick(5);
+    try std.testing.expect(!try document.save());
+    const on_disk = try fixture.read("chibi.json");
+    defer std.testing.allocator.free(on_disk);
+    try std.testing.expect(std.mem.indexOf(u8, on_disk, "\"length\": 60") != null);
+    // Keep mine: these changes written over it.
+    try std.testing.expect(try document.keepMine());
+    const mine = try fixture.read("chibi.json");
+    defer std.testing.allocator.free(mine);
+    try std.testing.expect(std.mem.indexOf(u8, mine, "\"length\": 44") != null);
 }
 
 test "a hand or a foot dragged in a pose moves its ik chain to reach it, and the rest stays as built" {

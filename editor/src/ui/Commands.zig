@@ -422,7 +422,10 @@ fn run(app: *Application, id: Id) !void {
 fn runIn(comptime format: Format, app: *Application, document: *document_file.Document(format), id: Id) !void {
     switch (id) {
         .save => try document.save(),
-        .revert => app.confirm = .revert,
+        .revert => {
+            app.clearConfirm();
+            app.confirm = .revert;
+        },
         .undo => try document.undo(),
         .redo => try document.redo(),
         .cut => try document.cutSelection(),
@@ -494,10 +497,17 @@ fn runForRig(app: *Application, id: Id) std.mem.Allocator.Error!bool {
                     if (!app.rig_front) return false;
                     switch (id) {
                         .save => _ = try rig.save(),
-                        .revert => app.confirm = .revert_rig,
+                        .revert => {
+                            app.clearConfirm();
+                            app.confirm = .revert_rig;
+                        },
                         .undo => try rig.undo(),
                         .redo => try rig.redo(),
-                        .delete => if (rig.selected) |bone| try rig.removeBone(bone),
+                        // One refused is said in the status line by the document.
+                        .delete => if (rig.selected) |bone| rig.removeBone(bone) catch |err| switch (err) {
+                            error.OutOfMemory => |e| return e,
+                            error.BoneLastRoot, error.BoneInMesh, error.RigWouldBeRefused => {},
+                        },
                         .rename => app.rig_panel.focus_name = true,
                         .frame_selection => app.rig_view.frameRig(),
                         else => return false,

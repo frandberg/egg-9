@@ -1101,7 +1101,10 @@ heap); opening another saves the open one first.
   scene's is.
 - **The rig as the engine reads it, edited in place** (`asset.Rig`, every slice in the document's
   arena): a widget writes into a bone, a list that grows is a new slice, and each commit takes the rig
-  from the history's copy, dropping what the edits left behind. Every edit is made whole or not at all —
+  from the history's copy (`asset.plain_data.copy`, the one deep copy the formats, the engine's
+  skeletons and the editor share), dropping what the edits left behind. Whatever holds an index into
+  the bones across frames — a drag in the view, a click to cycle — holds the document's `revision`
+  with it, moved whenever the bones may be replaced, reordered or fewer, and lets go when it moved. Every edit is made whole or not at all —
   the lists an edit needs made before any is set — so out of memory leaves a rig the engine reads.
 - **Saved in the engine's own form** (`asset.Rig.write`, `src/assets/CLAUDE.md`), refused — the file
   left as it was, the reason by name in the status line — when the engine would refuse to read it
@@ -1109,9 +1112,21 @@ heap); opening another saves the open one first.
 - **Autosaved two seconds after its last change** (`RigDocument.tick`, between frames, with no gesture
   open), as well as by Save: the editor's unsaved-edit guard asks before it closes, but nothing of it
   covers a crash, and a rig is what someone builds for an hour at a time. One the engine would refuse
-  is tried once and again after the next change; closing the tab, opening another rig or closing the
-  editor saves first, and asks only when the save is refused (`Confirm.close_rig`, `.open_rig`).
-  Revert asks (`.revert_rig`). A save the build watches reloads the assets, as any save does.
+  is tried once and again after the next change; closing the tab or opening another rig saves first,
+  and asks only when the save is refused (`Confirm.close_rig`, `.open_rig`). Closing the editor or
+  switching projects asks over every document with unsaved changes, the rig named among them
+  (`Application.hasUnsavedEdits`, `describeUnsaved`), and Don't save drops the rig's too. Revert asks
+  (`.revert_rig`). A save the build watches reloads the assets, as any save does.
+- **Never written over what changed on disk** (`RigDocument.checkDisk`, the bytes last read or written
+  hashed): the art studio's scripts rewrite rigs. Once a second, between frames, a file changed by
+  something else is read again at once while the rig has no unsaved change; with one, every save —
+  autosave or Save — waits, and the Rig tab asks, in the tab rather than a dialog that stops
+  everything: **Reload from disk** or **Keep mine**. The editor file is watched the same way.
+- **An editor file that cannot be read is never written over** (`RigDocument.authoring_refused`): a
+  typo, an unknown field or a newer version opens it as empty — its poses and references not shown —
+  and the rig still saves, the status line and the tab saying the file is left as it is, until it is
+  fixed and read again, or the user chooses **Write over it**. Not opened as empty and saved: the next
+  autosave would have written the defaults over what it held.
 - **What the editor keeps beside a rig** — whether sides are linked, the test pose and the named
   poses, the reference images, the ruler's head height and the previews' scale — is
   `<stem>.editor.json` (`RigAuthoring`, `{"format":"egg9.rig_editor","version":1,"data":{…}}`), as
@@ -1124,9 +1139,12 @@ heap); opening another saves the open one first.
   selected bone, its part, the slots' draw order, the test poses, the reference images and the teaching
   aids' measures. Drawn by hand, not by the inspector's reflection, which refuses the slices a rig
   holds its names in.
-- **While its tab is in front** (`Application.rig_front`, the last window focused), Save, Revert,
+- **While its tab is in front** (`Application.rig_front`: which document's panel last took the focus —
+  the Rig tab, or the Viewport, Hierarchy or Inspector — by `panels.followFocus`), Save, Revert,
   Undo, Redo, Delete, Rename and Frame are the rig's, and the scene's own edits are off — the scene is
-  not what is seen (`Commands.findForRig`). The rig's own commands — New rig, Add bone, Build, Pose,
+  not what is seen (`Commands.findForRig`). Not the window focused this frame: opening a menu or the
+  palette focuses the menu bar or the popup, and Edit → Undo chosen there acts on what was in front
+  before it. The Assets and the Log are neither document's, and leave it. The rig's own commands — New rig, Add bone, Build, Pose,
   Back to rest, Save pose, Link sides, Close rig — are in the Rig menu and offered whenever a rig is
   open.
 - **Drawn as the game draws it** (`rig_view/RigView.zig`): its shapes, sprites and silhouettes by a
@@ -1140,16 +1158,27 @@ heap); opening another saves the open one first.
   handles. Built at rest, a drag of its joint moves it (and what hangs from it), of its end sets its turn
   and length; X, Y, length and both angles are typed — **World angle** (0 right, 90 up) and **To
   parent**, what the file stores, each turned into the other through the engine's own composition
-  (`rig_document/angles.zig`). Reparenting keeps a bone where it rests, the bones reordered parents
-  first. Deleting takes what is under the bone, the slots on them, the parts only they show and every
-  constraint, group entry and mask entry naming them; undo is the net, so nothing asks. Renaming
-  renames every reference in the rig, and the slot and part named as the bone was; a clip naming the
-  bone is the clip's to change, which the build says.
+  (`rig_document/angles.zig`). Reparenting keeps a bone where it rests, its own scale and shear kept,
+  the bones reordered parents first — refused, saying why, between parents that are scaled, sheared
+  or mirrored, where its place and size could not both be kept. Deleting takes what is under the bone,
+  the slots on them, the parts only they show, every constraint, group entry and mask entry naming
+  them, and their turns and reaches in every test pose; undo is the net, so nothing asks. A mesh the
+  rig keeps weighted to or laid on one of them refuses the deletion, naming the part: its weights are
+  art, which dropping a bone would change without anyone choosing how. Renaming renames every
+  reference in the rig and in every test pose, and the slot and part named as the bone was, so a bone
+  and its shape keep one name; a clip naming the bone, its slot or its part by the old name is then
+  refused by the build's check of the clip against its rig (`RigClip.checkAgainst`), named, to be
+  renamed in the clip.
+- **An edit is refused where it would leave a rig the engine refuses** (`refuseUnreadable`, after a
+  deletion and a reparent): the rig put back as it was and why in the status line — an ik chain whose
+  child would no longer hang from its parent, named — never found later by a save that will not write.
 - **A click picks what is under the cursor, the frontmost first; a click again in one place takes the
   next** (`rig_view/picking.zig`) — a near arm drawn over a far one never hides it — and the tree picks
   any bone.
 - **A shape per bone**: a bone added has a capsule along it in a slot of its own, drawn in front; a
-  shape's kind, length, widths, overlaps, roundness and color are edited, and **Far side (darker)** sets
+  shape's kind, length, widths, overlaps, roundness and color are edited; **Shows** picks which of the
+  rig's parts the bone's slot shows, and **Show a new shape** on a slot showing a sprite adds a shape
+  the slot shows instead, the sprite's part kept among the parts; **Far side (darker)** sets
   its slot's tone in its group (`starter.far_tone`) where a group draws it. A shape as long as its bone
   stays so as the bone's length changes, and a bone hanging at its end stays there
   (`RigDocument.followEdits`). The draw order is the slots', moved up and down.
@@ -1387,7 +1416,8 @@ heap); opening another saves the open one first.
   --collision-mesh=`).
 - In the rig document: clips — opened, scrubbed, a key nudged, played (next); a timeline of keys and
   easing; meshes and their weights; groups, masks and constraints edited (kept and saved as they are,
-  and kept in step when a bone is renamed or removed); a reference image dragged in the view; a rig
+  and kept in step when a bone is renamed or removed; a mesh weighted to a bone refuses its removal); a
+  reference image dragged in the view; a rig
   drawn in a scene's edit view.
 - In the 3D view: thumbnails of meshes in the Assets panel; top, front and side orthographic views;
   snapping a drop or a move to a surface's normal; a grid and outlines drawn with the scene's depth; a

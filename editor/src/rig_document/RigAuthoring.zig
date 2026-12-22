@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
+const plain_data = asset.plain_data;
 
 pub const format_name = "egg9.rig_editor";
 pub const format_version = 1;
@@ -96,11 +97,28 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Data {
     return std.json.parseFromValueLeaky(Data, allocator, data, .{});
 }
 
-/// `data` as its file, every field written. Does not flush.
+/// `data` as its file: each field on a line of its own, a list one item a line, each item's fields
+/// left out where they hold their defaults and each number its shortest decimal
+/// (`asset.plain_data.writeValue`). Does not flush.
 pub fn write(data: Data, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-    try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n  \"data\": ", .{ format_name, format_version });
-    try std.json.Stringify.value(data, .{ .whitespace = .indent_2 }, writer);
-    try writer.writeAll("\n}\n");
+    try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n  \"data\": {{", .{ format_name, format_version });
+    const info = @typeInfo(Data).@"struct";
+    inline for (info.field_names, info.field_types, 0..) |name, Field, index| {
+        try writer.writeAll((if (index == 0) "\n    \"" else ",\n    \"") ++ name ++ "\": ");
+        const value = @field(data, name);
+        switch (@typeInfo(Field)) {
+            .pointer => |pointer| {
+                try writer.writeAll("[");
+                for (value, 0..) |item, at| {
+                    try writer.writeAll(if (at == 0) "\n      " else ",\n      ");
+                    try plain_data.writeValue(pointer.child, writer, item);
+                }
+                try writer.writeAll(if (value.len == 0) "]" else "\n    ]");
+            },
+            else => try plain_data.writeValue(Field, writer, value),
+        }
+    }
+    try writer.writeAll("\n  }\n}\n");
 }
 
 /// Whether `data` holds nothing a file need keep: every field at its default.
@@ -110,24 +128,7 @@ pub fn isEmpty(data: Data) bool {
 
 /// A copy owning every slice and string it holds, in `allocator` — an arena.
 pub fn clone(data: Data, allocator: std.mem.Allocator) std.mem.Allocator.Error!Data {
-    return cloneValue(Data, allocator, data);
-}
-
-fn cloneValue(comptime T: type, allocator: std.mem.Allocator, value: T) std.mem.Allocator.Error!T {
-    switch (@typeInfo(T)) {
-        .@"struct" => |info| {
-            var copy: T = value;
-            inline for (info.field_names, info.field_types) |name, Field| @field(copy, name) = try cloneValue(Field, allocator, @field(value, name));
-            return copy;
-        },
-        .optional => |info| return if (value) |payload| try cloneValue(info.child, allocator, payload) else null,
-        .pointer => |info| {
-            const items = try allocator.alloc(info.child, value.len);
-            for (items, value) |*item, held| item.* = try cloneValue(info.child, allocator, held);
-            return items;
-        },
-        else => return value,
-    }
+    return plain_data.copy(allocator, Data, data);
 }
 
 test "a rig's editor file is read back as it was written" {
@@ -152,4 +153,7 @@ test "a rig's editor file is read back as it was written" {
     try std.testing.expect(!isEmpty(back));
     try std.testing.expect(isEmpty(.{}));
     try std.testing.expectError(error.RigEditorFileUnrecognized, parse(arena.allocator(), "{\"format\": \"egg9.editor\", \"version\": 1}"));
+    try std.testing.expectError(error.RigEditorVersionUnsupported, parse(arena.allocator(), "{\"format\": \"egg9.rig_editor\", \"version\": 2}"));
+    // Numbers as they were typed: a reference's opacity reads as 0.7, not its float's expansion.
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "\"opacity\": 0.7") != null);
 }

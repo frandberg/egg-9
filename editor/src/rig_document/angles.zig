@@ -35,7 +35,7 @@ pub fn findWorldAngle(matrix: math.Mat4f) f32 {
 
 /// What a bone inheriting `inherit` takes of `parent`'s world matrix: the frame its own transform is
 /// placed in, its move the parent's whole.
-fn inheritedFrame(parent: math.Mat4f, inherit: Rig.Inherit) math.Mat4f {
+pub fn findInheritedFrame(parent: math.Mat4f, inherit: Rig.Inherit) math.Mat4f {
     return Skeleton.composeInherited(parent, math.Matrix.identity(4, f32), inherit);
 }
 
@@ -46,7 +46,7 @@ pub fn findToParent(parent: ?math.Mat4f, inherit: Rig.Inherit, shear_x: f32, wor
     const radians = std.math.degreesToRadians(world_angle);
     const direction: math.Vec2f = .{ .x = @cos(radians), .y = @sin(radians) };
     const local = if (parent) |above| local: {
-        const inverse = Skeleton.invertAffine(inheritedFrame(above, inherit)) orelse break :local direction;
+        const inverse = Skeleton.invertAffine(findInheritedFrame(above, inherit)) orelse break :local direction;
         // A direction, so the move is left out.
         break :local math.Vec2f{
             .x = inverse[0][0] * direction.x + inverse[1][0] * direction.y,

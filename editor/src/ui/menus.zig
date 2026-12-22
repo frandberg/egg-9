@@ -254,9 +254,12 @@ pub fn showConfirmDialog(self: *Application) Application.OpenSceneError!void {
     const editing_name = imgui.c_string.terminate(&editing_buffer, switch (self.editing()) {
         inline else => |document| document.findName(),
     }).ptr;
+    // Everything with unsaved changes, named: the rig, the prefab over the scene, the scene.
+    var unsaved_buffer: [384:0]u8 = undefined;
+    const unsaved_names = self.describeUnsaved(&unsaved_buffer).ptr;
     switch (action) {
         .quit => {
-            if (self.prefab_document != null) ig.text("Save the changes to %s and %s before closing?", editing_name, scene_name) else ig.text("Save the changes to %s before closing?", scene_name);
+            ig.text("Save the changes to %s before closing?", unsaved_names);
             ig.separator();
             if (ig.button("Save")) {
                 try self.saveAll();
@@ -316,11 +319,11 @@ pub fn showConfirmDialog(self: *Application) Application.OpenSceneError!void {
         },
         .switch_project => {
             const name: [*:0]const u8 = if (self.built_to_open) |waiting| waiting.paths.name.ptr else "the project";
-            ig.text("%s is built. Save the changes to %s before opening it?", name, scene_name);
+            ig.text("%s is built. Save the changes to %s before opening it?", name, unsaved_names);
             ig.separator();
             if (ig.button("Save")) {
-                try saveScene(self);
-                if (!self.isSceneDirty()) {
+                try self.saveAll();
+                if (!self.hasUnsavedEdits()) {
                     // Answered: the confirm goes without dropping what it was about.
                     self.confirm = null;
                     ig.closeCurrentPopup();
@@ -337,11 +340,11 @@ pub fn showConfirmDialog(self: *Application) Application.OpenSceneError!void {
             }
         },
         .open_project => |path| {
-            ig.text("Save the changes to %s before opening another project?", scene_name);
+            ig.text("Save the changes to %s before opening another project?", unsaved_names);
             ig.separator();
             if (ig.button("Save")) {
-                try saveScene(self);
-                if (!self.isSceneDirty()) try openProjectConfirmed(self, path);
+                try self.saveAll();
+                if (!self.hasUnsavedEdits()) try openProjectConfirmed(self, path);
             }
             ig.sameLine();
             if (ig.button("Don't save")) try openProjectConfirmed(self, path);

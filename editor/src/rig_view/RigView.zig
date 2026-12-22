@@ -63,10 +63,14 @@ built: ?Built = null,
 /// made. The last one made is drawn meanwhile.
 problem: ?anyerror = null,
 drag: ?Drag = null,
+/// The document's revision when the drag began: a bone replaced, reordered or removed since — an undo,
+/// a delete mid-drag — ends it, since its index may name another bone or none.
+drag_revision: u64 = 0,
 /// A middle- or right-button drag carrying the view, until released.
 panning: bool = false,
-/// Where the last click was, in screen points: a click there again goes through what is under it.
-last_click: ?math.Vec2f = null,
+/// Where the last click was, in screen points, and the document's revision then: a click there again,
+/// on the same bones, goes through what is under it.
+last_click: ?struct { at: math.Vec2f, revision: u64 } = null,
 /// Whether the view was framed on the rig, which waits for the viewport to have a size.
 framed: bool = false,
 /// What the figure covers at rest or posed, in the rig's pixels: what the ruler measures and the
@@ -515,11 +519,11 @@ fn input(self: *RigView, document: *RigDocument, dt: f32) ShowError!void {
     }
     const point = self.toRig(mouse);
     if (self.drag) |*drag| {
-        if (!ig.isMouseDown(.left)) {
+        if (!ig.isMouseDown(.left) or !isDragLive(drag.*, self.drag_revision, document)) {
             self.drag = null;
             return;
         }
-        try self.applyDrag(document, drag, point);
+        try applyDrag(document, drag, point);
         return;
     }
     if (!self.viewport.hovered or !ig.isMouseClicked(.left)) return;
@@ -527,16 +531,18 @@ fn input(self: *RigView, document: *RigDocument, dt: f32) ShowError!void {
     const tolerance = reach_points / self.measurePointsPerPixel();
     if (self.findHandle(document, point, tolerance)) |drag| {
         self.drag = drag;
+        self.drag_revision = document.revision;
         return;
     }
     var under: [picking.max_under]usize = undefined;
     const found = picking.findUnder(self.shown.items, point, tolerance, &under);
-    const again = if (self.last_click) |last| std.math.hypot(last.x - mouse.x, last.y - mouse.y) <= again_points else false;
-    self.last_click = mouse;
+    const again = if (self.last_click) |last| last.revision == document.revision and std.math.hypot(last.at.x - mouse.x, last.at.y - mouse.y) <= again_points else false;
+    self.last_click = .{ .at = mouse, .revision = document.revision };
     document.selected = picking.cycle(found, document.selected, again);
     // Posed, a bone picked is dragged at once: a press on a hand moves the hand.
     if (document.mode == .pose) if (document.selected) |bone| {
         self.drag = self.startPoseDrag(document, bone, point);
+        self.drag_revision = document.revision;
     };
 }
 
@@ -572,8 +578,18 @@ fn startPoseDrag(self: *const RigView, document: *const RigDocument, bone: usize
     } };
 }
 
-fn applyDrag(self: *RigView, document: *RigDocument, drag: *const Drag, point: math.Vec2f) ShowError!void {
-    _ = self;
+/// Whether `drag`, begun at `revision`, still names what it moves: a bone replaced, reordered or
+/// removed since ends it.
+pub fn isDragLive(drag: Drag, revision: u64, document: *const RigDocument) bool {
+    return switch (drag) {
+        .joint, .end => |bone| document.isBoneLive(bone, revision),
+        .turn => |turn| document.isBoneLive(turn.bone, revision),
+        .reach => |constraint| document.isConstraintLive(constraint, revision),
+        .root => revision == document.revision,
+    };
+}
+
+fn applyDrag(document: *RigDocument, drag: *const Drag, point: math.Vec2f) ShowError!void {
     switch (drag.*) {
         .joint => |bone| try document.moveJoint(bone, point),
         .end => |bone| try document.moveEnd(bone, point),

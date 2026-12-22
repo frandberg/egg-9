@@ -32,27 +32,33 @@ pub fn measureDistance(point: math.Vec2f, a: math.Vec2f, b: math.Vec2f) f32 {
 
 /// Each of `bones` under `point` — within its shape's half width of its line, or within `tolerance`,
 /// both in the rig's units — into `under`, the frontmost first and, among bones of one place, the
-/// nearest: their indices into `bones`.
+/// nearest: their indices into `bones`. Past `max_under` the ones farthest back are left out, never the
+/// front.
 pub fn findUnder(bones: []const Bone, point: math.Vec2f, tolerance: f32, under: *[max_under]usize) []usize {
-    var count: usize = 0;
-    for (bones, 0..) |bone, index| {
-        if (count == max_under) break;
-        if (measureDistance(point, bone.start, bone.end) <= @max(bone.half_width, tolerance)) {
-            under[count] = index;
-            count += 1;
-        }
-    }
-    const Context = struct {
+    const Order = struct {
         bones: []const Bone,
         point: math.Vec2f,
-        fn isBefore(context: @This(), a: usize, b: usize) bool {
-            const x = context.bones[a];
-            const y = context.bones[b];
+        fn isBefore(order: @This(), a: usize, b: usize) bool {
+            const x = order.bones[a];
+            const y = order.bones[b];
             if (x.order != y.order) return x.order > y.order;
-            return measureDistance(context.point, x.start, x.end) < measureDistance(context.point, y.start, y.end);
+            return measureDistance(order.point, x.start, x.end) < measureDistance(order.point, y.start, y.end);
         }
     };
-    std.sort.insertion(usize, under[0..count], Context{ .bones = bones, .point = point }, Context.isBefore);
+    const order: Order = .{ .bones = bones, .point = point };
+    var count: usize = 0;
+    for (bones, 0..) |bone, index| {
+        if (measureDistance(point, bone.start, bone.end) > @max(bone.half_width, tolerance)) continue;
+        // Its place in the list as it stands, kept in order, the last dropped when it is full.
+        var at = count;
+        while (at > 0 and order.isBefore(index, under[at - 1])) at -= 1;
+        if (at == max_under) continue;
+        const end = @min(count, max_under - 1);
+        var move = end;
+        while (move > at) : (move -= 1) under[move] = under[move - 1];
+        under[at] = index;
+        count = @min(count + 1, max_under);
+    }
     return under[0..count];
 }
 
@@ -90,4 +96,15 @@ test "every bone under the cursor is listed, the frontmost first, and clicking a
     const thin = [_]Bone{.{ .start = .{ .x = 0, .y = 0 }, .end = .{ .x = 10, .y = 0 } }};
     try std.testing.expectEqual(@as(usize, 1), findUnder(&thin, .{ .x = 5, .y = 2 }, 3, &under).len);
     try std.testing.expectEqual(@as(usize, 0), findUnder(&thin, .{ .x = 5, .y = 4 }, 3, &under).len);
+}
+
+test "more bones under the cursor than are listed keep the frontmost, wherever they are in the rig" {
+    var bones: [max_under + 8]Bone = undefined;
+    for (&bones, 0..) |*bone, index| bone.* = .{ .start = .{ .x = 0, .y = 0 }, .end = .{ .x = 10, .y = 0 }, .half_width = 2, .order = @intCast(index) };
+    var under: [max_under]usize = undefined;
+    const found = findUnder(&bones, .{ .x = 5, .y = 0 }, 1, &under);
+    try std.testing.expectEqual(@as(usize, max_under), found.len);
+    // The last bones of the list are drawn in front: first, in order, and the ones farthest back gone.
+    try std.testing.expectEqual(@as(usize, max_under + 7), found[0]);
+    try std.testing.expectEqual(@as(usize, 8), found[max_under - 1]);
 }

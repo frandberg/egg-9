@@ -36,8 +36,6 @@ name_for: ?usize = null,
 /// Whether the panel, or a window inside it, had the focus this frame: what the commands act on while
 /// it does (`Application.rig_front`).
 focused: bool = false,
-/// Whether another window had the focus this frame.
-other_focused: bool = false,
 /// The name field takes the keyboard next frame: Rename asked for.
 focus_name: bool = false,
 
@@ -48,12 +46,11 @@ pub fn show(self: *RigPanel, gui: *imgui.Gui, document: *RigDocument, view: *Rig
     const shown = ig.begin(panels.title(.rig), open, .{ .no_scroll_with_mouse = true, .no_scrollbar = true });
     defer ig.end();
     self.focused = ig.isWindowFocused(.{ .child_windows = true });
-    self.other_focused = !self.focused and ig.isWindowFocused(.{ .any_window = true });
     if (!shown) return;
 
-    self.showBar(document, view, commands);
+    try self.showBar(document, view, commands);
     const font = ig.getFontSize();
-    if (ig.beginChild("##bones", .{ .x = 13 * font, .y = 0 }, .{ .resize_x = true, .borders = true }, .{})) self.showBones(document, commands);
+    if (ig.beginChild("##bones", .{ .x = 13 * font, .y = 0 }, .{ .resize_x = true, .borders = true }, .{})) try self.showBones(document, commands);
     ig.endChild();
     ig.sameLine();
     const properties_width = 21 * font;
@@ -68,7 +65,7 @@ pub fn show(self: *RigPanel, gui: *imgui.Gui, document: *RigDocument, view: *Rig
 }
 
 /// What the rig is being made as: built at rest, or posed to test it — and what the rest is.
-fn showBar(self: *RigPanel, document: *RigDocument, view: *const RigView, commands: *Commands) void {
+fn showBar(self: *RigPanel, document: *RigDocument, view: *const RigView, commands: *Commands) std.mem.Allocator.Error!void {
     _ = self;
     var name_buffer: [96]u8 = undefined;
     ig.text("%s", (std.fmt.bufPrintSentinel(&name_buffer, "{s}  {s}{s}", .{ icons.rig, document.findName(), if (document.isDirty()) " (unsaved)" else "" }, 0) catch @as([:0]const u8, "")).ptr);
@@ -93,18 +90,32 @@ fn showBar(self: *RigPanel, document: *RigDocument, view: *const RigView, comman
         .pose => ig.textDisabled("Posing tests the proportions: drag a bone to turn it, a hand or a foot to reach, the root's joint to crouch. The rest stays as built."),
     }
     if (view.problem) |problem| ig.textColored(theme.error_text, "Not drawn as it is now: %s", @errorName(problem).ptr);
+    // Asked here, in the tab, not by a dialog that stops everything: saving waits for the answer.
+    if (document.changed_on_disk) {
+        ig.textColored(theme.error_text, "The rig's files changed on disk while it has unsaved changes; nothing is saved until you choose.");
+        if (ig.button("Reload from disk")) try document.reloadFromDisk();
+        ig.setItemTooltip("Read the files again, dropping the changes made here");
+        ig.sameLine();
+        if (ig.button("Keep mine")) _ = try document.keepMine();
+        ig.setItemTooltip("Write the changes made here over the files on disk");
+    }
+    if (document.authoring_refused) |refused| {
+        ig.textColored(theme.error_text, "Its editor file could not be read (%s), so its poses and references are not shown, and it is left as it is.", @errorName(refused).ptr);
+        if (ig.button("Write over it")) _ = try document.overwriteAuthoring();
+        ig.setItemTooltip("Save what the editor holds now in its place: the poses and references it held are lost");
+    }
 }
 
 /// The bones as a tree: a click selects, a drag onto another bone hangs it there, onto the space
 /// below the rows makes it a root.
-fn showBones(self: *RigPanel, document: *RigDocument, commands: *Commands) void {
+fn showBones(self: *RigPanel, document: *RigDocument, commands: *Commands) std.mem.Allocator.Error!void {
     _ = self;
     commands.iconButton(.add_bone);
     ig.sameLine();
     commands.iconButton(.delete);
     ig.separator();
     for (document.rig.bones, 0..) |bone, index| {
-        if (bone.parent == null) showTreeRow(document, index);
+        if (bone.parent == null) try showTreeRow(document, index);
     }
     // The space below the rows: a bone dropped there becomes a root.
     const avail = ig.getContentRegionAvail();
@@ -112,11 +123,11 @@ fn showBones(self: *RigPanel, document: *RigDocument, commands: *Commands) void 
     if (ig.isItemClicked()) document.selected = null;
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
-        if (imgui.payload.accept(u32, bone_payload)) |dragged| reparent(document, dragged, null);
+        if (imgui.payload.accept(u32, bone_payload)) |dragged| try reparent(document, dragged, null);
     }
 }
 
-fn showTreeRow(document: *RigDocument, index: usize) void {
+fn showTreeRow(document: *RigDocument, index: usize) std.mem.Allocator.Error!void {
     const bone = document.rig.bones[index];
     var has_children = false;
     for (document.rig.bones) |each| {
@@ -145,7 +156,7 @@ fn showTreeRow(document: *RigDocument, index: usize) void {
     }
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
-        if (imgui.payload.accept(u32, bone_payload)) |dragged| reparent(document, dragged, index);
+        if (imgui.payload.accept(u32, bone_payload)) |dragged| try reparent(document, dragged, index);
     }
     if (!open) return;
     defer ig.treePop();
@@ -153,15 +164,16 @@ fn showTreeRow(document: *RigDocument, index: usize) void {
     // frame.
     for (document.rig.bones, 0..) |child, at| {
         const parent = child.parent orelse continue;
-        if (std.mem.eql(u8, parent, bone.name) and at != index) showTreeRow(document, at);
+        if (std.mem.eql(u8, parent, bone.name) and at != index) try showTreeRow(document, at);
     }
 }
 
-fn reparent(document: *RigDocument, dragged: u32, parent: ?usize) void {
+/// `dragged` hung from `parent`; one refused is said in the status line by the document.
+fn reparent(document: *RigDocument, dragged: u32, parent: ?usize) std.mem.Allocator.Error!void {
     if (dragged >= document.rig.bones.len) return;
     document.reparent(dragged, parent) catch |err| switch (err) {
-        error.BoneParentCycle => document.status.set("a bone cannot hang from itself or a bone under it", .{}),
-        error.OutOfMemory => document.status.set("not reparented: out of memory", .{}),
+        error.OutOfMemory => |e| return e,
+        error.BoneParentCycle, error.BoneParentNotRigid, error.RigWouldBeRefused => {},
     };
 }
 
@@ -207,12 +219,12 @@ fn showBone(self: *RigPanel, document: *RigDocument, view: *const RigView, index
     const parent_text = if (bone.parent) |parent| std.fmt.bufPrintSentinel(&parent_label, "{s}", .{parent}, 0) catch "?" else "None";
     if (ig.beginCombo("Parent", parent_text.ptr, .{})) {
         defer ig.endCombo();
-        if (ig.selectableEx("None", bone.parent == null, .{}, .{ .x = 0, .y = 0 })) reparent(document, @intCast(index), null);
+        if (ig.selectableEx("None", bone.parent == null, .{}, .{ .x = 0, .y = 0 })) try reparent(document, @intCast(index), null);
         for (document.rig.bones, 0..) |each, at| {
             if (document.isUnder(at, index)) continue;
             var label: [80]u8 = undefined;
             const text = std.fmt.bufPrintSentinel(&label, "{s}##{d}", .{ each.name, at }, 0) catch continue;
-            if (ig.selectableEx(text, bone.parent != null and std.mem.eql(u8, bone.parent.?, each.name), .{}, .{ .x = 0, .y = 0 })) reparent(document, @intCast(index), at);
+            if (ig.selectableEx(text, bone.parent != null and std.mem.eql(u8, bone.parent.?, each.name), .{}, .{ .x = 0, .y = 0 })) try reparent(document, @intCast(index), at);
         }
     }
     const worlds = try document.allocator.alloc(engine.math.Mat4f, document.rig.bones.len);
@@ -247,9 +259,25 @@ fn showBone(self: *RigPanel, document: *RigDocument, view: *const RigView, index
 
 fn showPart(document: *RigDocument, bone: usize) RigView.ShowError!void {
     ig.separatorText("Part");
+    // What the bone's first slot shows: any of the rig's parts, a sprite kept beside a shape included.
+    if (document.findSlot(bone)) |slot| {
+        const shown = document.rig.slots[slot].attachment;
+        var shown_label: [80]u8 = undefined;
+        const shown_text = std.fmt.bufPrintSentinel(&shown_label, "{s}", .{shown orelse "nothing"}, 0) catch @as([:0]const u8, "?");
+        if (ig.beginCombo("Shows", shown_text.ptr, .{})) {
+            defer ig.endCombo();
+            if (ig.selectableEx("Nothing", shown == null, .{}, .{ .x = 0, .y = 0 })) document.setShown(slot, null);
+            for (document.rig.attachments, 0..) |attachment, at| {
+                var label: [96]u8 = undefined;
+                const text = std.fmt.bufPrintSentinel(&label, "{s}  ({s})##{d}", .{ attachment.name, if (attachment.shape != null) "shape" else "sprite", at }, 0) catch continue;
+                if (ig.selectableEx(text, shown != null and std.mem.eql(u8, shown.?, attachment.name), .{}, .{ .x = 0, .y = 0 })) document.setShown(slot, at);
+            }
+        }
+        ig.setItemTooltip("Which of the rig's parts the bone's slot shows; the others stay, to be shown again");
+    }
     const shape = document.findShape(bone) orelse {
-        if (ig.button("Add a shape")) try document.addShape(bone);
-        ig.setItemTooltip("A capsule along the bone, kept as long as it");
+        if (ig.button("Show a new shape")) try document.addShape(bone);
+        ig.setItemTooltip("A capsule along the bone, kept as long as it, shown by its slot; a sprite it showed stays among the parts");
         return;
     };
     const kinds = [_][:0]const u8{ "rounded box", "ellipse" };

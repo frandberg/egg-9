@@ -375,10 +375,8 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
 fn closeProject(self: *Application) void {
     if (!self.isOpen()) return;
     const allocator = self.ctx.allocator;
-    // The rig saved if it can be, and closed: the next project has rigs of its own.
-    if (self.rig) |rig| if (rig.isDirty()) {
-        _ = rig.save() catch {};
-    };
+    // Closed as it is: whatever would close the project asked about its unsaved edits first, and
+    // "Don't save" means them too.
     self.closeRigNow();
     self.project.stopWatching();
     self.play.stop(allocator);
@@ -723,7 +721,7 @@ fn replaceDocument(self: *Application, made: Opened) void {
 pub fn openProject(self: *Application, directory: []const u8, asked: bool) std.mem.Allocator.Error!void {
     if (self.isOpen() and self.play.isPlaying()) return self.status.set("stop the game to open another project", .{});
     if (!Project.isProject(self.ctx.io, directory)) return self.refuseNotAProject(directory);
-    if (self.isOpen() and self.isSceneDirty() and !asked) {
+    if (self.isOpen() and self.hasUnsavedEdits() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open_project = try self.ctx.allocator.dupeSentinel(u8, directory, 0) };
         return;
@@ -734,7 +732,7 @@ pub fn openProject(self: *Application, directory: []const u8, asked: bool) std.m
 /// A project built to be opened: opened now, unless the one open has unsaved edits made since the
 /// build began — then asked about first (`Confirm.switch_project`).
 fn arrive(self: *Application, opened: Project.Opened) void {
-    if (self.isOpen() and self.isSceneDirty()) {
+    if (self.isOpen() and self.hasUnsavedEdits()) {
         if (self.built_to_open) |*waiting| waiting.deinit();
         self.built_to_open = opened;
         self.clearConfirm();
@@ -971,7 +969,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     // The rig's edits carried on — sides linked, shapes kept with their bones — and committed as the
     // scene's are, once nothing is held: a drag in its view included.
     if (self.rig) |rig| {
-        rig.followEdits();
+        try rig.followEdits();
         if (!ig.isAnyItemActive() and !self.rig_view.isDragging()) try rig.commitEdit();
     }
     // Fitted bodies after everything that edits, so one that follows its shape is part of the edit's
@@ -1005,6 +1003,20 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
 /// Draw the panel `id`: the one place each panel is called, with what it takes. A new panel is its file,
 /// its entry in `panels` and an arm here.
 fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
+    try self.showPanelOnly(id, open);
+    // Which document is in front follows the panel that took the focus: one of the scene's, or the rig's
+    // (which says so itself, from inside its window). A menu, a popup or the palette is no panel, and
+    // leaves it as it was.
+    if (id != .rig and open.* and panels.panel(id).document != null) {
+        // Appended to the window just drawn, which is how ImGui answers for a window not current.
+        _ = ig.begin(panels.title(id), null, .{});
+        const focused = ig.isWindowFocused(.{ .child_windows = true });
+        ig.end();
+        if (focused) self.rig_front = panels.followFocus(self.rig_front, id);
+    }
+}
+
+fn showPanelOnly(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
         .hierarchy => switch (self.editing()) {
             inline else => |document, format| try self.hierarchy_panel.show(format, document, &self.commands, &self.registry_index, open),
@@ -1035,7 +1047,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .rig => {
             const rig = self.rig.?; // shown only while one is open
             try self.rig_panel.show(self.gui, rig, &self.rig_view, &self.commands, &self.registry_index, &self.owned, self.dt, open);
-            if (self.rig_panel.focused) self.rig_front = true else if (self.rig_panel.other_focused) self.rig_front = false;
+            if (self.rig_panel.focused) self.rig_front = panels.followFocus(self.rig_front, .rig);
             // Closed by its own button: the rig goes with it, saved first.
             if (!open.*) {
                 open.* = true;
@@ -1074,6 +1086,34 @@ pub fn hasUnsavedEdits(self: *Application) bool {
     if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) return true;
     if (self.rig) |rig| if (rig.isDirty()) return true;
     return self.isSceneDirty();
+}
+
+/// Everything open with unsaved edits, named in a sentence — "the rig chibi, lamp.json and cove.json"
+/// — in `buffer`.
+pub fn describeUnsaved(self: *Application, buffer: []u8) [:0]const u8 {
+    var names: [3][]const u8 = undefined;
+    var count: usize = 0;
+    var rig_buffer: [96]u8 = undefined;
+    if (self.rig) |rig| if (rig.isDirty()) {
+        names[count] = std.fmt.bufPrint(&rig_buffer, "the rig {s}", .{rig.findName()}) catch rig.findName();
+        count += 1;
+    };
+    if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) {
+        names[count] = prefab.findName();
+        count += 1;
+    };
+    if (self.isSceneDirty()) {
+        names[count] = std.fs.path.basename(self.scenePath());
+        count += 1;
+    }
+    var writer: std.Io.Writer = .fixed(buffer[0 .. buffer.len - 1]);
+    for (names[0..count], 0..) |name, index| {
+        const joint = if (index == 0) "" else if (index + 1 == count) " and " else ", ";
+        writer.print("{s}{s}", .{ joint, name }) catch break;
+    }
+    if (count == 0) writer.writeAll("what is open") catch {};
+    buffer[writer.end] = 0;
+    return buffer[0..writer.end :0];
 }
 
 /// Save everything open with unsaved edits — the rig, the prefab over the scene, then the scene — for
