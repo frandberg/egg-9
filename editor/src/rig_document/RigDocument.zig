@@ -823,6 +823,24 @@ pub fn findPoseOverrides(self: *const RigDocument, overrides: []?engine.rig2d.Sk
     }
 }
 
+/// `played`, a rig of `skeleton` made from this document's rig, set to what the document shows: posed,
+/// the test pose's overrides and each reach as its ik constraint's target, in the world `played` is
+/// placed in; built, its rest — no override and no target. `overrides` is room for one per bone. Its
+/// next `update` poses it so, as the game's would with those overrides and targets.
+pub fn setUpPose(self: *const RigDocument, rigs: *engine.rig2d.RigSet, played: engine.rig2d.RigSet.Handle, skeleton: *const engine.rig2d.Skeleton, overrides: []?engine.rig2d.Skeleton.Local) void {
+    std.debug.assert(overrides.len == skeleton.bones.len and skeleton.bones.len == self.rig.bones.len);
+    if (self.mode == .pose) self.findPoseOverrides(overrides) else @memset(overrides, null);
+    for (overrides, 0..) |override, bone| rigs.setOverride(played, @intCast(bone), override) catch unreachable;
+    for (skeleton.rig.constraints, 0..) |constraint, index| {
+        if (constraint.ik == null) continue;
+        var target: ?math.Vec2f = null;
+        if (self.mode == .pose) for (self.authoring.pose.reaches) |reach| {
+            if (std.mem.eql(u8, reach.constraint, constraint.name)) target = .{ .x = reach.x, .y = reach.y };
+        };
+        rigs.setIkTarget(played, @intCast(index), target) catch unreachable;
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Reference images.
 
@@ -1154,4 +1172,45 @@ test "a rig document fails each allocation cleanly: opened, edited, undone and s
         try document.rig.validate();
         if (!failing.has_induced_failure) break;
     }
+}
+
+test "a hand or a foot dragged in a pose moves its ik chain to reach it, and the rest stays as built" {
+    var fixture: Fixture = undefined;
+    try fixture.init(starter.rig);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const leg = document.rig.findBone("lower_leg_r").?;
+    const target: math.Vec2f = .{ .x = 18, .y = 10 };
+    try fixture.frame(struct {
+        fn run(d: *RigDocument) !void {
+            d.mode = .pose;
+            // What the view does as the foot is dragged: the chain ending at it reaches for the cursor.
+            try d.setReach(d.findReachingConstraint(d.rig.findBone("lower_leg_r").?).?, .{ .x = 18, .y = 10 });
+        }
+    });
+    var skeleton = try engine.rig2d.Skeleton.init(std.testing.allocator, &document.rig, &.{ .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 } }, null);
+    defer skeleton.deinit();
+    var rigs: engine.rig2d.RigSet = .init(std.testing.allocator);
+    defer rigs.deinit();
+    const played = try rigs.add(&skeleton);
+    // Placed in the rig's pixels, as the view places it.
+    const ppu = document.rig.pixels_per_unit;
+    _ = try rigs.setPlacement(played, .{ .{ ppu, 0, 0, 0 }, .{ 0, ppu, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } });
+    var overrides: [11]?engine.rig2d.Skeleton.Local = undefined;
+    document.setUpPose(&rigs, played, &skeleton, &overrides);
+    _ = try rigs.update(0);
+    const foot = engine.rig2d.Skeleton.placePoint(try rigs.boneTransform(played, @intCast(leg)), .{ .x = document.rig.bones[leg].length, .y = 0 });
+    try std.testing.expectApproxEqAbs(target.x, foot.x, 0.05);
+    try std.testing.expectApproxEqAbs(target.y, foot.y, 0.05);
+    // The knee bends forward, as the chain's bend says, and the rig's own numbers are untouched.
+    const knee = try rigs.boneTransform(played, @intCast(leg));
+    try std.testing.expect(knee[3][0] > target.x / 2);
+    try std.testing.expectEqual(@as(f32, 180), document.rig.bones[document.rig.findBone("upper_leg_r").?].rotation);
+    // Built again, the rest: the foot back under the hip.
+    document.mode = .build;
+    document.setUpPose(&rigs, played, &skeleton, &overrides);
+    _ = try rigs.update(0);
+    const rest_foot = engine.rig2d.Skeleton.placePoint(try rigs.boneTransform(played, @intCast(leg)), .{ .x = document.rig.bones[leg].length, .y = 0 });
+    try std.testing.expectApproxEqAbs(@as(f32, 0), rest_foot.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), rest_foot.y, 1e-3);
 }

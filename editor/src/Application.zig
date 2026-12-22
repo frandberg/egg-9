@@ -58,6 +58,10 @@ const registering = @import("assets/registering.zig");
 const Hierarchy = @import("panels/Hierarchy.zig");
 const Inspector = @import("panels/Inspector.zig");
 const Log = @import("panels/Log.zig");
+const RigPanel = @import("panels/RigPanel.zig");
+const RigDocument = @import("rig_document/RigDocument.zig");
+const RigView = @import("rig_view/RigView.zig");
+const starter = @import("rig_document/starter.zig");
 
 const ig = imgui.ig;
 const log = std.log.scoped(.editor);
@@ -180,6 +184,23 @@ recent_projects: RecentProjects,
 /// A project built to be opened while the one open had unsaved edits, waiting on the user's answer
 /// (`Confirm.switch_project`).
 built_to_open: ?Project.Opened = null,
+/// The rig open in the Rig tab, if one is (`editor/CLAUDE.md`, the rig document): on the heap, its own
+/// selection and history, beside the scene.
+rig: ?*RigDocument = null,
+/// The rig seen: its renderer, viewport and previews.
+rig_view: RigView,
+rig_panel: RigPanel = .{},
+/// Whether the Rig tab was the last window focused: Save, Undo, Delete and the like act on the rig
+/// while it is (`Commands`).
+rig_front: bool = false,
+/// A rig to open, or the one open to close: asked for this frame and done at the top of the next
+/// (`applyRigChange`), so a frame's rig session begins and commits on one document.
+rig_change: ?RigChange = null,
+
+pub const RigChange = union(enum) {
+    open: asset_module.RigHandle,
+    close,
+};
 
 /// What waits on the user's answer: closing, reverting, or opening the scene or the project at a path,
 /// which it owns, with unsaved edits; switching to a project built to be opened (`built_to_open`); or
@@ -192,6 +213,10 @@ pub const Confirm = union(enum) {
     switch_project,
     open_prefab: engine.asset.PrefabHandle,
     leave_prefab,
+    /// The rig's own, asked only when its changes cannot be saved — the engine would refuse them.
+    revert_rig,
+    close_rig,
+    open_rig: asset_module.RigHandle,
 };
 /// What `onInit` fails with: the edit view's renderer and the UI made on the canvas.
 pub const InitError = engine.renderer2d.Renderer2D.InitError || imgui.Gui.CreateError;
@@ -244,6 +269,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
         .viewport = .init(ctx.gpu(), format),
         .view2d = undefined,
         .view3d = undefined,
+        .rig_view = undefined,
         .recent_projects = try .load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
@@ -253,6 +279,8 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
     errdefer self.view2d.deinit();
     try self.view3d.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view3d.deinit();
+    try self.rig_view.init(ctx.allocator, ctx.gpu(), format);
+    errdefer self.rig_view.deinit();
     try self.project.findCli(ctx.allocator, ctx.io, ctx.environ);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
 }
@@ -347,6 +375,11 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
 fn closeProject(self: *Application) void {
     if (!self.isOpen()) return;
     const allocator = self.ctx.allocator;
+    // The rig saved if it can be, and closed: the next project has rigs of its own.
+    if (self.rig) |rig| if (rig.isDirty()) {
+        _ = rig.save() catch {};
+    };
+    self.closeRigNow();
     self.project.stopWatching();
     self.play.stop(allocator);
     self.games.deinit();
@@ -549,6 +582,7 @@ fn watchAssets(self: *Application) void {
     self.assets_revision = revision;
     self.view2d.forgetBuilt();
     self.view3d.forgetBuilt();
+    self.rig_view.forget();
     if (self.scene2d()) |document| document.parts.prefabs.forgetAll();
     if (self.play.isPlaying()) {
         self.stopPlay("the assets changed; playing again", .{});
@@ -726,7 +760,7 @@ pub fn clearConfirm(self: *Application) void {
             waiting.deinit();
             self.built_to_open = null;
         },
-        .quit, .revert, .open_prefab, .leave_prefab => {},
+        .quit, .revert, .open_prefab, .leave_prefab, .revert_rig, .close_rig, .open_rig => {},
     }
     self.confirm = null;
 }
@@ -740,6 +774,7 @@ pub fn onDeinit(self: *Application) void {
     self.clearConfirm();
     if (self.built_to_open) |*waiting| waiting.deinit();
     self.recent_projects.deinit(self.ctx.allocator);
+    self.rig_view.deinit();
     self.view3d.deinit();
     self.view2d.deinit();
     self.viewport.deinit();
@@ -800,6 +835,10 @@ pub fn onUpdate(self: *Application, input: engine.Input, time_step: std.Io.Durat
     }
     // Here, between frames, because a frame draws into the target it took: see `applyResize`.
     self.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
+    self.rig_view.applyResize() catch |err| log.err("rig view: {t}", .{err});
+    // Between frames, where no gesture is open: a rig with a change no save holds is written once it
+    // has had none for a moment.
+    if (self.rig) |rig| try rig.tick(engine.utils.time.seconds(time_step));
     self.play.applyResizes();
     self.play.destroyKeptBus();
     if (self.play.pending) |transition| {
@@ -870,6 +909,8 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     imgui.gizmo.beginFrame();
     try self.applyPrefabChange();
     try self.applySceneChange();
+    try self.applyRigChange();
+    if (self.rig) |rig| try rig.beginEdit();
     const editing_document = self.editing();
     // The animators the scene's sprites are drawn by, read before the session that may edit one: from
     // the scene as last drawn, so one first drawn this frame is read at the next.
@@ -914,6 +955,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     for (std.enums.values(panels.Id)) |id| {
         const open = self.settings.open.getPtr(id);
         if (!open.*) continue;
+        if (panels.panel(id).rig and self.rig == null) continue;
         if (bringing_front and panels.panel(id).front) ig.setNextWindowFocus();
         try self.showPanel(id, open);
         // Closed by its own button: remembered.
@@ -926,6 +968,12 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     self.play.showPanels(self.gui);
     try self.commands.runAsked(self);
+    // The rig's edits carried on — sides linked, shapes kept with their bones — and committed as the
+    // scene's are, once nothing is held: a drag in its view included.
+    if (self.rig) |rig| {
+        rig.followEdits();
+        if (!ig.isAnyItemActive() and !self.rig_view.isDragging()) try rig.commitEdit();
+    }
     // Fitted bodies after everything that edits, so one that follows its shape is part of the edit's
     // undo step.
     switch (editing_document) {
@@ -950,6 +998,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     } else switch (self.editing()) {
         inline else => |_, format| try self.view(format).render(frame),
     }
+    if (self.rig != null and self.settings.open.get(.rig)) try self.rig_view.render(frame);
     try self.gui.render(frame);
 }
 
@@ -972,6 +1021,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
                 try self.openScene(path, false);
             },
             .edit_prefab => |prefab| self.openPrefab(prefab.handle, false),
+            .edit_rig => |rig| try self.openRig(rig.handle, false),
             .register => |file| {
                 _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, file.name, file.source_path, file.metadata) orelse return;
                 try self.reloadRegistry();
@@ -981,6 +1031,16 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
             inline else => |document, format| try self.view(format).showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.isPlaying()),
+        },
+        .rig => {
+            const rig = self.rig.?; // shown only while one is open
+            try self.rig_panel.show(self.gui, rig, &self.rig_view, &self.commands, &self.registry_index, &self.owned, self.dt, open);
+            if (self.rig_panel.focused) self.rig_front = true else if (self.rig_panel.other_focused) self.rig_front = false;
+            // Closed by its own button: the rig goes with it, saved first.
+            if (!open.*) {
+                open.* = true;
+                try self.closeRig(false);
+            }
         },
     }
 }
@@ -1009,18 +1069,107 @@ pub fn editing(self: *Application) Opened {
     return self.document;
 }
 
-/// Whether anything open has edits not saved: the scene, or a prefab over it.
+/// Whether anything open has edits not saved: the scene, a prefab over it, or the rig.
 pub fn hasUnsavedEdits(self: *Application) bool {
     if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) return true;
+    if (self.rig) |rig| if (rig.isDirty()) return true;
     return self.isSceneDirty();
 }
 
-/// Save everything open with unsaved edits — the prefab over the scene, then the scene — for closing.
+/// Save everything open with unsaved edits — the rig, the prefab over the scene, then the scene — for
+/// closing.
 pub fn saveAll(self: *Application) std.mem.Allocator.Error!void {
+    if (self.rig) |rig| if (rig.isDirty()) {
+        _ = try rig.save();
+    };
     if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) try prefab.save();
     switch (self.document) {
         inline else => |document| if (document.history.isDirty()) try document.save(),
     }
+}
+
+/// Edit the rig `handle` in the Rig tab, from the top of the next frame (`applyRigChange`). The rig open
+/// is saved first; one whose changes the engine would refuse is asked about, unless that was `asked`.
+pub fn openRig(self: *Application, handle: asset_module.RigHandle, asked: bool) std.mem.Allocator.Error!void {
+    if (self.rig) |rig| {
+        if (rig.handle.eql(handle)) {
+            self.settings.open.set(.rig, true);
+            ig.setWindowFocusStr(panels.title(.rig));
+            return;
+        }
+        if (rig.isDirty() and !asked and !try rig.save()) {
+            self.clearConfirm();
+            self.confirm = .{ .open_rig = handle };
+            return;
+        }
+    }
+    self.rig_change = .{ .open = handle };
+}
+
+/// Close the rig open, from the top of the next frame, saved first; one whose changes the engine would
+/// refuse is asked about, unless that was `asked`.
+pub fn closeRig(self: *Application, asked: bool) std.mem.Allocator.Error!void {
+    const rig = self.rig orelse return;
+    if (rig.isDirty() and !asked and !try rig.save()) {
+        self.clearConfirm();
+        self.confirm = .close_rig;
+        return;
+    }
+    self.rig_change = .close;
+}
+
+/// The rig asked for opened, or the one open closed, before the frame's session begins.
+fn applyRigChange(self: *Application) std.mem.Allocator.Error!void {
+    const change = self.rig_change orelse return;
+    self.rig_change = null;
+    switch (change) {
+        .close => {
+            const name = if (self.rig) |rig| rig.findName() else return;
+            self.status.set("closed the rig {s}", .{name});
+            self.closeRigNow();
+        },
+        .open => |handle| {
+            const entry = RegistryIndex.find(RegistryIndex.Rig, self.registry_index.rigs, handle) orelse return self.status.set("cannot edit rig {f}: the registry does not name it", .{handle});
+            const path = try self.registry_index.makeSourcePath(self.ctx.allocator, entry.source_path);
+            defer self.ctx.allocator.free(path);
+            const made = try self.ctx.allocator.create(RigDocument);
+            errdefer self.ctx.allocator.destroy(made);
+            made.init(self.ctx.allocator, self.ctx.io, &self.status, path, handle) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => {
+                    self.ctx.allocator.destroy(made);
+                    return self.status.set("cannot edit {s}: {t}", .{ entry.name, err });
+                },
+            };
+            self.closeRigNow();
+            self.rig = made;
+            self.rig_view.reset();
+            self.settings.open.set(.rig, true);
+            ig.setWindowFocusStr(panels.title(.rig));
+            self.rig_front = true;
+            self.status.set("editing the rig {s}: saved two seconds after each change", .{entry.name});
+        },
+    }
+}
+
+/// The rig open closed at once, its edits as they are, and what showed it forgotten.
+fn closeRigNow(self: *Application) void {
+    const rig = self.rig orelse return;
+    self.rig_view.reset();
+    rig.deinit();
+    self.ctx.allocator.destroy(rig);
+    self.rig = null;
+    self.rig_front = false;
+    self.rig_change = null;
+}
+
+/// A new rig named `name` — the starter, a small side-view skeleton in shapes — registered
+/// (`registering.createFile`) and opened in the Rig tab.
+pub fn createRig(self: *Application, name: []const u8) std.mem.Allocator.Error!void {
+    var source_buffer: [96]u8 = undefined;
+    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .rig = &starter.rig }, name) orelse return;
+    try self.reloadRegistry();
+    try self.openRig(made.handle.rig, false);
 }
 
 /// A random source for a prefab file made new: the scene's.

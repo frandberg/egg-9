@@ -79,4 +79,7 @@ test {
     _ = @import("rig_document/angles.zig");
     _ = @import("rig_document/sides.zig");
     _ = @import("rig_document/starter.zig");
+    _ = @import("rig_view/RigView.zig");
+    _ = @import("rig_view/picking.zig");
+    _ = @import("panels/RigPanel.zig");
 }

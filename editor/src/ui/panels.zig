@@ -14,6 +14,7 @@ pub const Id = enum {
     assets,
     log,
     viewport,
+    rig,
 };
 
 /// Where the default layout puts a panel: the three columns, and under the viewport.
@@ -27,6 +28,8 @@ pub const Panel = struct {
     closable: bool = true,
     /// In front of the others in its slot when the default layout is built.
     front: bool = false,
+    /// Shown only while a rig is open (`Application.rig`), and closed with it: not in the View menu.
+    rig: bool = false,
 };
 
 pub fn panel(id: Id) Panel {
@@ -37,6 +40,8 @@ pub fn panel(id: Id) Panel {
         .assets => .{ .title = "Assets", .slot = .bottom, .front = true },
         .log => .{ .title = "Log", .slot = .bottom },
         .viewport => .{ .title = "Viewport", .slot = .center, .closable = false },
+        // A rig document, in a tab beside the scene's.
+        .rig => .{ .title = "Rig", .slot = .center, .rig = true },
     };
 }
 
@@ -64,7 +69,7 @@ pub fn showMenu(open: *Open) bool {
     var changed = false;
     for (std.enums.values(Id)) |id| {
         const declared = panel(id);
-        if (!declared.closable) continue;
+        if (!declared.closable or declared.rig) continue;
         if (ig.menuItemBoolPtr(declared.title, null, open.getPtr(id), true)) changed = true;
     }
     return changed;

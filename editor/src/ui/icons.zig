@@ -32,6 +32,14 @@ pub const parent = "\u{e408}";
 pub const tag = "\u{e2ad}";
 /// A collection: named, ordered entities of the scene.
 pub const collection = "\u{e106}";
+/// A rig, and a bone of one.
+pub const rig = "\u{e358}";
+/// A rig posed to test it, and a pose kept.
+pub const pose = "\u{e297}";
+/// A rig at its rest.
+pub const rest = "\u{e21e}";
+/// Sides linked: an edit to one copied to the other.
+pub const link = "\u{e102}";
 
 // Commands.
 pub const save = "\u{e14d}";

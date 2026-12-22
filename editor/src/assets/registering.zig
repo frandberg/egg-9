@@ -1,4 +1,4 @@
-//! What the editor adds to the game's registry: a scene, a prefab or an animator made new, a selection saved as a
+//! What the editor adds to the game's registry: a scene, a prefab, an animator or a rig made new, a selection saved as a
 //! prefab, a file imported. Through the registry tool's one write path (`registry_ops`, `src/tools/asset_registry/`)
 //! — the same calls `zig build asset-reg -- add` makes, so a name is checked, a uuid minted and the file
 //! written exactly as the command line does — never a second writer of `registry.json`.
@@ -59,13 +59,14 @@ pub fn setSceneCollections(allocator: std.mem.Allocator, io: std.Io, status: *St
     return true;
 }
 
-/// What `createFile` makes, and what it writes: a 2D or a 3D scene or a prefab, each a scene file, or
-/// an animator, each under the directory of its kind (`directoryOf`).
+/// What `createFile` makes, and what it writes: a 2D or a 3D scene or a prefab, each a scene file, an
+/// animator or a rig, each under the directory of its kind (`directoryOf`).
 pub const File = union(enum) {
     scene2d: *const Scene2D,
     scene3d: *const engine.scene3d.Scene3D,
     prefab: *const Scene2D,
     animator: *const Animator,
+    rig: *const asset.Rig,
 
     /// Where a file of `kind` goes, under the registry's directory: a scene of either kind in
     /// `scenes/`, since both are the `scene` asset kind.
@@ -74,6 +75,7 @@ pub const File = union(enum) {
             .scene2d, .scene3d => "scenes",
             .prefab => "prefabs",
             .animator => "animators",
+            .rig => "rigs",
         };
     }
 
@@ -84,6 +86,7 @@ pub const File = union(enum) {
             .scene3d => "3D scene",
             .prefab => "prefab",
             .animator => "animator",
+            .rig => "rig",
         };
     }
 };
@@ -121,6 +124,7 @@ pub fn createFile(
         .scene2d, .scene3d => .{ .scene = .{} },
         .prefab => .{ .prefab = .{} },
         .animator => .{ .animator = .{} },
+        .rig => .{ .rig = .{} },
     };
     const handle = register(allocator, io, status, registry_path, stem, source, metadata) orelse return null;
     return .{ .handle = handle, .source = source, .stem = source[source.len - ".json".len - stem.len .. source.len - ".json".len] };
@@ -143,6 +147,7 @@ pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *c
         .scene2d, .prefab => |scene| scene.save(&out.writer, null),
         .scene3d => |scene| scene.save(&out.writer, null),
         .animator => |animator| engine.scene2d.saveAnimator(animator.*, &out.writer, null),
+        .rig => |rig| rig.write(&out.writer),
     };
     written catch |err| switch (err) {
         // Written into memory: a write that fails is out of memory.

@@ -71,6 +71,14 @@ const menu_bar = [_]Menu{
         .{ .command = .imgui_demo },      .separator,
         .{ .command = .reset_layout },
     } },
+    .{ .title = "Rig", .items = &.{
+        .{ .command = .new_rig },   .separator,
+        .{ .command = .add_bone },  .separator,
+        .{ .command = .rig_build }, .{ .command = .rig_pose },
+        .{ .command = .rig_rest },  .{ .command = .save_pose },
+        .separator,                 .{ .command = .link_sides },
+        .separator,                 .{ .command = .close_rig },
+    } },
     .{ .title = "Game", .items = &.{
         .{ .command = .play },     .{ .command = .pause }, .{ .command = .step }, .{ .command = .restart_play }, .separator,
         .{ .command = .run_game },
@@ -347,6 +355,32 @@ pub fn showConfirmDialog(self: *Application) Application.OpenSceneError!void {
             }
             ig.sameLine();
             if (ig.button("Don't save")) try openConfirmed(self, path);
+        },
+        // The rig's: asked only when it cannot be saved, so Save is not offered — the engine would
+        // refuse it, and the status line says why.
+        .revert_rig => {
+            ig.text("Throw away the changes to the rig and read it again?");
+            ig.separator();
+            if (ig.button("Revert")) {
+                if (self.rig) |rig| try rig.revert();
+                closeConfirm(self);
+            }
+        },
+        .close_rig => {
+            ig.text("The rig has changes the engine would refuse, so they are not saved. Close it without them?");
+            ig.separator();
+            if (ig.button("Close without them")) {
+                try self.closeRig(true);
+                closeConfirm(self);
+            }
+        },
+        .open_rig => |handle| {
+            ig.text("The rig open has changes the engine would refuse, so they are not saved. Open the other without them?");
+            ig.separator();
+            if (ig.button("Open without them")) {
+                try self.openRig(handle, true);
+                closeConfirm(self);
+            }
         },
     }
     ig.sameLine();
