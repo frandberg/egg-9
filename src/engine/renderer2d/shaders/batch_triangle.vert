@@ -47,11 +47,12 @@ layout(location = 2) out vec4 out_color;
 layout(location = 3) out flat uint out_flags;
 layout(location = 4) out flat uint out_normal_index;
 layout(location = 5) out flat vec4 out_axes;
-// A triangle is never a distance field or an ellipse: these are written and unread.
+// A triangle is never a distance field, an ellipse or a rounded box: these are written and unread.
 layout(location = 6) out flat float out_field_range;
 layout(location = 7) out vec2 out_local;
 layout(location = 8) out flat float out_ellipse_hole;
 layout(location = 9) out flat uint out_extra;
+layout(location = 10) out flat vec4 out_box;
 
 void main() {
   uint corner = uint(gl_VertexIndex) % 3u;
@@ -67,5 +68,6 @@ void main() {
   out_local = vec2(0.0);
   out_ellipse_hole = 0.0;
   out_extra = triangle.extra;
+  out_box = vec4(0.0);
   gl_Position = push_constants.view_projection * vec4(triangle.corners[corner], triangle.depth, 1.0);
 }

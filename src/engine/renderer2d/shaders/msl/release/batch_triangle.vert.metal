@@ -96,6 +96,7 @@ struct main0_out
     float2 m_81 [[user(locn7)]];
     float m_83 [[user(locn8)]];
     uint m_84 [[user(locn9)]];
+    float4 m_88 [[user(locn10)]];
     float4 gl_Position [[position]];
 };
 
@@ -118,11 +119,11 @@ vertex main0_out main0(constant _25& _32 [[buffer(0)]], uint gl_VertexIndex [[ve
     _44._m5 = _32._m1->_m0[_40]._m5;
     _44._m6 = _32._m1->_m0[_40]._m6;
     _44._m7 = _32._m1->_m0[_40]._m7;
-    spvUnsafeArray<float2, 3> _117 = _44._m0;
-    spvUnsafeArray<float2, 3> _120 = _44._m3;
-    out.m_46 = _120[_15];
-    out.m_53 = _44._m2 & 33554431u;
-    out.m_59 = _44._m2 & 4261412864u;
+    spvUnsafeArray<float2, 3> _120 = _44._m0;
+    spvUnsafeArray<float2, 3> _123 = _44._m3;
+    out.m_46 = _123[_15];
+    out.m_53 = _44._m2 & 16777215u;
+    out.m_59 = _44._m2 & 4278190080u;
     out.m_64 = _44._m4;
     out.m_69 = _44._m7;
     out.m_74 = _44._m6;
@@ -130,7 +131,8 @@ vertex main0_out main0(constant _25& _32 [[buffer(0)]], uint gl_VertexIndex [[ve
     out.m_81 = float2(0.0);
     out.m_83 = 0.0;
     out.m_84 = _44._m5;
-    out.gl_Position = _32._m0 * float4(_117[_15], _44._m1, 1.0);
+    out.m_88 = float4(0.0);
+    out.gl_Position = _32._m0 * float4(_120[_15], _44._m1, 1.0);
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;
 }

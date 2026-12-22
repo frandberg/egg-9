@@ -361,10 +361,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     buffer needs no rebinding because the next frame simply asks again.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere.
-  - **The flags ride in the texture word's top seven bits** — a silhouette's composite in bit 25,
-    ellipse in 26, unlit in 27, distance in 28, nearest in 29, solid in 30, rotated in 31 — and `render`
-    asserts no texture index reaches them: 25 bits of index is far past any device's table (a million
-    entries is 20 bits), so one that does cannot happen, not an error a caller handles. A normal map's index has a word of its own (`normal_index`), since the
+  - **The flags ride in the texture word's top eight bits** — a rounded box in bit 24, a silhouette's
+    composite in 25, ellipse in 26, unlit in 27, distance in 28, nearest in 29, solid in 30, rotated in
+    31 — and `render` asserts no texture index reaches them: 24 bits of index is far past any device's
+    table (a million entries is 20 bits), so one that does cannot happen, not an error a caller handles. A normal map's index has a word of its own (`normal_index`), since the
     texture word has no bit to spare, a distance field's range takes another and an ellipse's hole a
     third; the record is 80 B, five 16-byte rows. The shaders read the same bits from `shaders/quad_flags.glsl`, and `"the texture
     word's bits are the ones the shaders read"` reads that header and compares, so a bit moved on one
@@ -401,7 +401,20 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     texcoords, which are the source rect's — an atlas sprite cut to a circle is the quad's circle. The
     golden test `"an ellipse quad covers the ellipse inscribed in it…"` checks a disc, a ring and a
     textured quad drawn from part of its texture: the tint inside and the clear outside exactly, a
-    pixel on the edge between.
+    pixel on the edge between. **It may taper into an egg** (`Ellipse.taper`, in the word a distance
+    field's range takes): its height at each x the ellipse's share of a straight line's between its
+    two ends' heights — a rig's ellipse part wider at its head (`asset.Rig.Shape`).
+  - **`.rounded` cuts a solid quad to a box along its x axis**, tapering in a straight line from its
+    left end's height to its right's, its corners rounded (`Quad.Rounded`) — a rig's capsule, rounded
+    rectangle or tapered limb. **A signed distance, not a texture or a mesh**, so its edge is spread
+    over one screen pixel from the distance's own derivatives at any size, turn or stretch, as the
+    ellipse's is; measured in the quad's heights, so a quad stretched further stretches the box as it
+    would a texture. Its corners' radii are worked out once on the CPU (`computeRadii`) and ride with
+    the box in the source rect's words, which a solid quad leaves unread, the right radius in the field
+    range's — so the record stays 80 B and the shader only measures. A solid quad's alone, asserted:
+    its texture coordinates are its box. `measureDistance` is the shader's `measureRounded` on the
+    CPU, what `Placed.contains` — picking — reads, and what the unit tests derive by hand; the golden
+    tests of what draws it probe the GPU's.
 - **Triangles are a second record and a second pipeline in the one stream** (`Triangle`,
   `GpuTriangle`, `batch_triangle.vert`): three corners, each its own texture coordinates, at one depth
   — what a rig's mesh part draws (`renderer2d/rig/`), and `Renderer2D.drawTriangle` records. **Not

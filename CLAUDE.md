@@ -146,7 +146,7 @@ At the root:
     read back — a BGRA readback as the PNG of its pixels in RGBA order — a format with no 8-bit RGBA
     form refused by name, a path not writable a warning and the rest written, and out of memory a
     capture not taken; an 8-bit format's channel order;
-  - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order — triangles among quads, ties kept across both kinds — quad and triangle packing, a triangle's image axes the quad's it was cut from, and view culling — in clip space,
+  - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order — triangles among quads, ties kept across both kinds — quad and triangle packing, a rounded box's corners and its distance derived by hand — tapered, square and shorter than it is tall — and a placed one and an egg covering only their outlines, a triangle's image axes the quad's it was cut from, and view culling — in clip space,
     through a perspective matrix too, a triangle by its corners — the camera and its controllers, a camera's answers through its
     union, a camera blended between two, a perspective camera's frustum corners on clip space's, a pixel through its focus plane and
     back, its zoom by field of view, the quaternion, the 3D placement against the 2D one and the
@@ -1338,7 +1338,7 @@ live`).
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — its drawables kept in groups,
   each ready to draw and reached by a handle, plus what is drawn for one frame alone: tiled parallax
   background layers, then depth-sorted sprites (per-quad filter and `sort_order`, view culling,
-  growing capacity, solid quads, lines, distance-field quads, quads cut to an ellipse, quads clipped to
+  growing capacity, solid quads, lines, distance-field quads, quads cut to an ellipse, an egg or a tapering rounded box, quads clipped to
   a rectangle by the scissor, textured triangles in the same depth-sorted stream), into scene
   images it owns, drawn by a post pass onto whatever output it is handed, then a screen layer over it in the output's
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);

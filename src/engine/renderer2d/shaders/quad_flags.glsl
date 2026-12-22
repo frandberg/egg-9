@@ -1,7 +1,10 @@
 // `GpuQuad.texture_and_flags` in `SpritePass.zig`: the texture's index in the device's global table in
-// the low 25 bits, the flags above it. The Zig constants of the same names are the other half of this
+// the low 24 bits, the flags above it. The Zig constants of the same names are the other half of this
 // agreement, and a test in `SpritePass.zig` reads this file to compare them.
-const uint index_mask = 0x01FFFFFFu;
+const uint index_mask = 0x00FFFFFFu;
+// Cut to its rounded box (`Quad.Coverage.rounded`): solid, the box in the record's source rect and its
+// right radius in its field range.
+const uint rounded_bit = 0x01000000u;
 // A rig group's composite (`QuadData.silhouette`): the index is the silhouette color image's, the rank
 // image's rides in the record's last word and the window of ranks it keeps in its two before.
 const uint silhouette_bit = 0x02000000u;

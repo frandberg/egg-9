@@ -15,12 +15,14 @@ struct Quad {
   vec3 origin;
   // The texture's index and the flags above it (`quad_flags.glsl`), one word.
   uint texture_and_flags;
-  // The source rect in texture space: origin (u, v of its top-left) and size.
+  // The source rect in texture space: origin (u, v of its top-left) and size; a rounded quad's box
+  // (`GpuQuad.source`).
   vec4 source;
   vec4 tint;
   // The normal map's global index, or `no_normal_map` (`quad_flags.glsl`) for a quad lit flat.
   uint normal_index;
-  // A distance field's range in texels (`Quad.DistanceField.range`); 0 and unread for any other quad.
+  // A distance field's range in texels (`Quad.DistanceField.range`), an ellipse's taper, a rounded
+  // quad's right radius; 0 and unread for any other quad.
   float field_range;
   // An ellipse's hole (`Quad.Ellipse.hole`); 0 and unread for any other quad.
   float ellipse_hole;
@@ -58,6 +60,8 @@ layout(location = 6) out flat float out_field_range;
 layout(location = 7) out vec2 out_local;
 layout(location = 8) out flat float out_ellipse_hole;
 layout(location = 9) out flat uint out_extra;
+// A rounded quad's box: its length in heights, its half heights at its left and right, its left radius.
+layout(location = 10) out flat vec4 out_box;
 
 // Where each corner samples within the source rect, as fractions of its size from its top-left. V runs
 // opposite to Y: texel (0,0) is the image's top-left, and with +y up the quad's *top* corners (2, 3)
@@ -97,5 +101,6 @@ void main() {
   out_local = local;
   out_ellipse_hole = quad.ellipse_hole;
   out_extra = quad.extra;
+  out_box = quad.source;
   gl_Position = push_constants.view_projection * vec4(world, 1.0);
 }

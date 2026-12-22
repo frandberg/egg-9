@@ -16,6 +16,8 @@ layout(location = 7) in vec2 v_local;
 layout(location = 8) in flat float v_ellipse_hole;
 // A draw into the silhouette images, its slot's rank; a group's composite, its rank image's index.
 layout(location = 9) in flat uint v_extra;
+// A rounded quad's box (`batch.vert`); its right radius is `v_field_range`.
+layout(location = 10) in flat vec4 v_box;
 
 #include "quad_flags.glsl"
 
@@ -103,13 +105,45 @@ float coverDistance(uint sampler_index) {
 // shrunk to `v_ellipse_hole` of its size. `d` is 1 on the edge, in the quad's own half-sizes, so the
 // ellipse fills the quad whatever its proportions, and the edge is spread over one screen pixel from
 // how fast `d` moves across it, as a distance field's is. Where `d` is flat — the center, never an
-// edge — a floor keeps `smoothstep`'s edges apart.
+// edge — a floor keeps `smoothstep`'s edges apart. Tapered (`Quad.Ellipse.taper`, in `v_field_range`),
+// its height at each x is the ellipse's share of a straight line's from 1 at the left to the taper at
+// the right, the taller end the quad's — an egg; at a taper of 1, the ellipse.
 float coverEllipse() {
-  float d = length(2.0 * v_local);
+  float height = mix(1.0, v_field_range, v_local.x + 0.5) / max(1.0, v_field_range);
+  float d = length(2.0 * vec2(v_local.x, v_local.y / height));
   float width = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 1e-4);
   float coverage = 1.0 - smoothstep(1.0 - width, 1.0 + width, d);
   if (v_ellipse_hole > 0.0) coverage *= smoothstep(v_ellipse_hole - width, v_ellipse_hole + width, d);
   return coverage;
+}
+
+// How far `p`, in a rounded quad's heights from its center, is outside its box: negative inside, exact
+// near the edge — `Quad.Rounded.measureDistance` in `SpritePass.zig`, which a unit test derives by hand.
+// The box runs `box.x` long, half `box.y` high at its left end and `box.z` at its right, its corners
+// rounded by `box.w` at the left and `right_radius` at the right. Past a corner's center toward its end
+// and its side, the corner's arc is the nearest edge; elsewhere the nearest of the ends and the side.
+float measureRounded(vec2 p, vec4 box, float right_radius) {
+  p.y = abs(p.y);
+  float left = -0.5 * box.x;
+  float right = 0.5 * box.x;
+  vec2 along = normalize(vec2(box.x, box.z - box.y));
+  vec2 left_center = vec2(left + box.w, box.y - box.w * (1.0 - along.y) / along.x);
+  vec2 right_center = vec2(right - right_radius, box.z - right_radius * (1.0 + along.y) / along.x);
+  vec2 from_left = p - left_center;
+  if (from_left.y >= 0.0 && dot(from_left, along) <= 0.0) return length(from_left) - box.w;
+  vec2 from_right = p - right_center;
+  if (from_right.y >= 0.0 && dot(from_right, along) >= 0.0) return length(from_right) - right_radius;
+  float side = -(along.y * (p.x - left) - along.x * (p.y - box.y));
+  return max(max(left - p.x, p.x - right), side);
+}
+
+// How much of the pixel a rounded quad's box covers: its distance spread over one screen pixel from how
+// fast it moves across the pixel, as an ellipse's is — so the edge is as sharp at any size, turn or
+// stretch.
+float coverRounded() {
+  float distance = measureRounded(vec2(v_local.x * v_box.x, v_local.y), v_box, v_field_range);
+  float width = max(0.5 * length(vec2(dFdx(distance), dFdy(distance))), 1e-4);
+  return 1.0 - smoothstep(-width, width, distance);
 }
 
 // A rig group's composite: the silhouette color image's pixel under the fragment — its texture
@@ -149,5 +183,6 @@ vec4 shadeSprite() {
   vec4 color = findColor();
   // Per primitive, as `findColor`'s branches are, so the derivatives `coverEllipse` takes are its own.
   if ((v_flags & ellipse_bit) != 0u) color.a *= coverEllipse();
+  if ((v_flags & rounded_bit) != 0u) color.a *= coverRounded();
   return color;
 }

@@ -188,8 +188,9 @@ pub const Quad = struct {
     /// in front is lit again.
     unlit: bool = false,
     /// What covers the quad: its texel's color (`.texture`), how far each point is from an edge
-    /// (`.distance_field`, a font's glyph), or the ellipse inscribed in it (`.ellipse`, a circle on a
-    /// square quad). A solid quad samples nothing, so a distance field is meaningless on one.
+    /// (`.distance_field`, a font's glyph), the ellipse inscribed in it (`.ellipse`, a circle on a
+    /// square quad), or a tapering box with rounded corners (`.rounded`, a capsule). A solid quad
+    /// samples nothing, so a distance field is meaningless on one; a rounded quad is solid.
     coverage: Coverage = .texture,
     /// The texture's normal map, sampled where the texture is — an atlas's normal page
     /// (`Assets.Atlas.normal_page`), which `sprite.resolve` copies here — or `null` for a quad lit
@@ -216,6 +217,10 @@ pub const Quad = struct {
         /// spread over one screen pixel at any size. Its color is the texel's times `tint`, or `tint`
         /// for a solid quad.
         ellipse: Ellipse,
+        /// The quad cut to a box along its x axis, tapering from its left edge to its right, its corners
+        /// rounded — a capsule, a rounded rectangle — the edge spread over one screen pixel at any size
+        /// and turn, stretched as the quad is. A solid quad's alone (`texture = null`): it is `tint`.
+        rounded: Rounded,
     };
 
     pub const DistanceField = struct {
@@ -229,6 +234,75 @@ pub const Quad = struct {
         /// above 0 it is a ring, its inner edge the same ellipse shrunk by this much — a circle's
         /// `1 - width / radius` for a stroke `width` wide.
         hole: f32 = 0,
+        /// Its height at the quad's right edge over its height at its left, above 0: 1 is the ellipse,
+        /// any other an egg — its height at each point along x the ellipse's share of the height a
+        /// straight line between the two ends has there, the taller end the quad's height.
+        taper: f32 = 1,
+    };
+
+    /// A box along the quad's x axis, filling its width, centered on its x axis and tapering in a
+    /// straight line from its height at the left edge to its height at the right — a limb's shape —
+    /// with its corners rounded. Measured in the quad's heights, as its transform sizes it before any
+    /// turn, so a quad stretched further stretches it as it stretches a texture.
+    pub const Rounded = struct {
+        /// The quad's width over its height, as its transform sizes it: how many heights long the box is.
+        /// Above 0.
+        aspect: f32,
+        /// Half the box's height at the quad's left edge and at its right, in the quad's heights: each
+        /// above 0 and at most 0.5, the taller end 0.5 for a box as tall as the quad.
+        half_heights: [2]f32,
+        /// How round its corners are, from 0 (square) to 1: each end's corners a radius of this much of
+        /// the largest that end takes — the circle touching the end and both sides, half the end's height
+        /// when it does not taper — both ends' made smaller alike where the length cannot hold them.
+        roundness: f32 = 1,
+
+        /// Each end's corners' radius, left then right, in the quad's heights (`roundness`).
+        pub fn computeRadii(self: Rounded) [2]f32 {
+            const along = self.measureAlong();
+            const half_heights = self.half_heights;
+            // The largest each end takes: the circle on the axis touching the end and both sides.
+            var radii: [2]f32 = .{
+                self.roundness * half_heights[0] * along[0] / (1 - along[1]),
+                self.roundness * half_heights[1] * along[0] / (1 + along[1]),
+            };
+            // Each corner's arc meets the side as far from its end as `radius · (1 ∓ slope) / along.x`:
+            // together no more than the side.
+            const needed = radii[0] * (1 - along[1]) + radii[1] * (1 + along[1]);
+            if (needed > self.aspect) {
+                for (&radii) |*radius| radius.* *= self.aspect / needed;
+            }
+            return radii;
+        }
+
+        /// How far `point`, in the quad's own square (`-0.5..0.5` on each axis), is outside the box, in
+        /// the quad's heights: negative inside, 0 on its edge — exact near the edge, where its sign and
+        /// size decide coverage. `sprite.glsl`'s `measureRounded` is the same, on the GPU.
+        pub fn measureDistance(self: Rounded, point: math.Vec2f) f32 {
+            const Vector = math.Vector;
+            const radii = self.computeRadii();
+            const along_array = self.measureAlong();
+            const along: math.Vec2f = .{ .x = along_array[0], .y = along_array[1] };
+            const at: math.Vec2f = .{ .x = point.x * self.aspect, .y = @abs(point.y) };
+            const left = -0.5 * self.aspect;
+            const right = 0.5 * self.aspect;
+            const left_center: math.Vec2f = .{ .x = left + radii[0], .y = self.half_heights[0] - radii[0] * (1 - along.y) / along.x };
+            const right_center: math.Vec2f = .{ .x = right - radii[1], .y = self.half_heights[1] - radii[1] * (1 + along.y) / along.x };
+            // Past a corner's center toward its end and its side, the corner's arc is the nearest edge.
+            const from_left = Vector.sub(at, left_center);
+            if (from_left.y >= 0 and Vector.dot(from_left, along) <= 0) return Vector.length(from_left) - radii[0];
+            const from_right = Vector.sub(at, right_center);
+            if (from_right.y >= 0 and Vector.dot(from_right, along) >= 0) return Vector.length(from_right) - radii[1];
+            // Elsewhere the nearest of the ends and the side, the side's inward normal `(along.y, -along.x)`.
+            const side = -(along.y * (at.x - left) - along.x * (at.y - self.half_heights[0]));
+            return @max(@max(left - at.x, at.x - right), side);
+        }
+
+        /// The direction of the top side from left to right, unit length.
+        fn measureAlong(self: Rounded) [2]f32 {
+            const rise = self.half_heights[1] - self.half_heights[0];
+            const length = @sqrt(self.aspect * self.aspect + rise * rise);
+            return .{ self.aspect / length, rise / length };
+        }
     };
 };
 
@@ -465,7 +539,7 @@ pub const Placed = struct {
 
     /// Whether this quad covers `point`, in the space it is placed in: inside the unit square its
     /// affine places, or for a quad cut to its ellipse (`Quad.Coverage.ellipse`), inside the ellipse
-    /// and outside its hole. Its texels are not read: a sprite covers its whole rectangle, transparent
+    /// and outside its hole, and for a rounded one (`Quad.Coverage.rounded`), inside its box. Its texels are not read: a sprite covers its whole rectangle, transparent
     /// texels too. A quad of no area covers nothing.
     pub fn contains(self: Placed, point: math.Vec2f) bool {
         const axes = self.data.affine.axes;
@@ -479,10 +553,14 @@ pub const Placed = struct {
         const v = (axes[0] * dy - axes[1] * dx) / determinant;
         return switch (self.data.coverage) {
             .ellipse => |ellipse| ellipse: {
-                // The inscribed ellipse is the unit circle at twice the square's coordinates.
-                const reach = 4 * (u * u + v * v);
-                break :ellipse reach <= 1 and reach >= ellipse.hole * ellipse.hole;
+                // The inscribed ellipse is the unit circle at twice the square's coordinates, its height
+                // at each x shrunk by the taper's share there.
+                const height = ((1 - (u + 0.5)) + ellipse.taper * (u + 0.5)) / @max(1, ellipse.taper);
+                const across = v / height;
+                const reach = 4 * (u * u + across * across);
+                break :ellipse @abs(u) <= 0.5 and reach <= 1 and reach >= ellipse.hole * ellipse.hole;
             },
+            .rounded => |rounded| @abs(u) <= 0.5 and rounded.measureDistance(.{ .x = u, .y = v }) <= 0,
             .texture, .distance_field => @abs(u) <= 0.5 and @abs(v) <= 0.5,
         };
     }
@@ -496,22 +574,25 @@ const GpuQuad = extern struct {
     axes: [4]f32,
     /// `Affine.origin`.
     origin: [3]f32,
-    /// The table index in the low 25 bits (`index_mask`) and seven flags above it: `silhouette_bit` for
+    /// The table index in the low 24 bits (`index_mask`) and eight flags above it: `rounded_bit` for a
+    /// quad cut to its rounded box (`Quad.Coverage.rounded`), `silhouette_bit` for
     /// a rig group's composite (`QuadData.silhouette`), whose index is its silhouette color image's,
     /// `ellipse_bit` for a quad cut to its ellipse (`Quad.Coverage.ellipse`), `unlit_bit` for a quad the light does not
     /// reach (`Quad.unlit`), `distance_bit` for a texel that is a distance
     /// (`Quad.Coverage.distance_field`), `nearest_bit` for a quad sampled nearest, `solid_bit` for one
     /// that samples nothing (index 0, unread), and `rotated_bit` for a source rect holding the sprite
-    /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 25 bits of index is far
+    /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 24 bits of index is far
     /// beyond any device's table (a million entries is 20 bits).
     texture_and_flags: u32,
-    /// `(u, v, width, height)` of the source rect, top-left origin.
+    /// `(u, v, width, height)` of the source rect, top-left origin; a rounded quad, which samples
+    /// nothing, its `Rounded.aspect`, its two half heights and its left radius (`Rounded.computeRadii`).
     source: [4]f32,
     tint: [4]f32,
     /// The normal map's index in the global table, or `no_normal_map` for a quad lit flat. A word
     /// of its own, since the texture word has no bits to spare.
     normal_index: u32,
-    /// A distance field's `Quad.DistanceField.range`, or 0 for any other quad, unread.
+    /// A distance field's `Quad.DistanceField.range`, an ellipse's `Quad.Ellipse.taper`, a rounded
+    /// quad's right radius, or 0 for any other quad, unread.
     field_range: f32,
     /// An ellipse's `Quad.Ellipse.hole`, or 0 for any other quad, unread.
     ellipse_hole: f32,
@@ -522,7 +603,8 @@ const GpuQuad = extern struct {
     extra: u32 = 0,
 
     const no_normal_map: u32 = std.math.maxInt(u32);
-    const index_mask: u32 = (1 << 25) - 1;
+    const index_mask: u32 = (1 << 24) - 1;
+    const rounded_bit: u32 = 1 << 24;
     const silhouette_bit: u32 = 1 << 25;
     const ellipse_bit: u32 = 1 << 26;
     const unlit_bit: u32 = 1 << 27;
@@ -971,6 +1053,14 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
         .origin = .{ .x = 0, .y = 0 },
         .size = .{ .width = 1, .height = 1 },
     };
+    // A rounded quad is solid: its box rides in the words its source rect leaves unread.
+    const radii: [2]f32 = switch (quad_data.coverage) {
+        .rounded => |rounded| radii: {
+            std.debug.assert(texture_index == null and quad_data.silhouette == null);
+            break :radii rounded.computeRadii();
+        },
+        else => .{ 0, 0 },
+    };
     return .{
         .axes = affine.axes,
         .origin = affine.origin,
@@ -981,19 +1071,25 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
             (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
             (if (quad_data.coverage == .distance_field) GpuQuad.distance_bit else 0) |
             (if (quad_data.coverage == .ellipse) GpuQuad.ellipse_bit else 0) |
+            (if (quad_data.coverage == .rounded) GpuQuad.rounded_bit else 0) |
             (if (quad_data.unlit) GpuQuad.unlit_bit else 0) |
             (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0) |
             (if (quad_data.silhouette != null) GpuQuad.silhouette_bit else 0),
-        .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
+        .source = switch (quad_data.coverage) {
+            .rounded => |rounded| .{ rounded.aspect, rounded.half_heights[0], rounded.half_heights[1], radii[0] },
+            else => .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
+        },
         .tint = quad_data.tint.toArray(),
         .normal_index = normal_index orelse GpuQuad.no_normal_map,
         // A composite's window rides in the two words a texture quad leaves unread.
         .field_range = if (quad_data.silhouette) |window| @floatFromInt(window.first) else switch (quad_data.coverage) {
-            .texture, .ellipse => 0,
+            .texture => 0,
+            .ellipse => |ellipse| ellipse.taper,
             .distance_field => |field| field.range,
+            .rounded => radii[1],
         },
         .ellipse_hole = if (quad_data.silhouette) |window| @floatFromInt(window.last) else switch (quad_data.coverage) {
-            .texture, .distance_field => 0,
+            .texture, .distance_field, .rounded => 0,
             .ellipse => |ellipse| ellipse.hole,
         },
         .extra = packRanked(quad_data.rank, quad_data.member),
@@ -1463,7 +1559,10 @@ test "an ellipse quad sets its own bit, apart from the index and every other fla
     const ring = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .ellipse = .{ .hole = 0.75 } } }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.ellipse_bit, ring.texture_and_flags);
     try std.testing.expectEqual(@as(f32, 0.75), ring.ellipse_hole);
-    try std.testing.expectEqual(@as(f32, 0), ring.field_range);
+    // Its taper, 1 for the ellipse itself, in the word a distance field's range takes.
+    try std.testing.expectEqual(@as(f32, 1), ring.field_range);
+    const egg = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .ellipse = .{ .taper = 0.5 } } }, null, null);
+    try std.testing.expectEqual(@as(f32, 0.5), egg.field_range);
     // A solid one with every other flag but the distance's, which is a coverage of its own: each reads
     // back alone.
     const all = packQuad(.{ .affine = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .unlit = true, .coverage = .{ .ellipse = .{} } }, null, null);
@@ -1475,6 +1574,82 @@ test "an ellipse quad sets its own bit, apart from the index and every other fla
     try std.testing.expectEqual(@as(f32, 0), field.ellipse_hole);
 }
 
+test "a rounded quad sets its own bit, apart from the index and every other flag, and carries its box and radii where a solid quad samples nothing" {
+    const rounded: Quad.Rounded = .{ .aspect = 3, .half_heights = .{ 0.5, 0.25 }, .roundness = 0.5 };
+    const radii = rounded.computeRadii();
+    const quad = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .rounded = rounded } }, null, null);
+    try std.testing.expectEqual(GpuQuad.rounded_bit | GpuQuad.solid_bit, quad.texture_and_flags);
+    try std.testing.expectEqual([4]f32{ 3, 0.5, 0.25, radii[0] }, quad.source);
+    try std.testing.expectEqual(radii[1], quad.field_range);
+    try std.testing.expectEqual(@as(f32, 0), quad.ellipse_hole);
+    // With every other flag a solid quad may carry, each reads back alone, and none reaches the index.
+    const all = packQuad(.{ .affine = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .unlit = true, .coverage = .{ .rounded = rounded } }, null, null);
+    try std.testing.expectEqual(GpuQuad.rounded_bit | GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.unlit_bit | GpuQuad.rotated_bit, all.texture_and_flags);
+    try std.testing.expectEqual(@as(u32, 0), GpuQuad.index_mask & GpuQuad.rounded_bit);
+    // Any other coverage leaves it clear.
+    const ring = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .ellipse = .{} } }, GpuQuad.index_mask, null);
+    try std.testing.expectEqual(@as(u32, 0), ring.texture_and_flags & GpuQuad.rounded_bit);
+}
+
+test "a rounded box's corners are as round as asked, never more than its length holds, and its distance is the distance to its edge" {
+    // A capsule three heights long: each end a half circle of the half height.
+    const capsule: Quad.Rounded = .{ .aspect = 3, .half_heights = .{ 0.5, 0.5 } };
+    try std.testing.expectEqual([2]f32{ 0.5, 0.5 }, capsule.computeRadii());
+    // Its end on the axis is on the edge, its middle half a height inside, its top on the edge, and the
+    // quad's corner (1.5, 0.5) is √0.5 − 0.5 from the end circle centered at (1, 0).
+    try std.testing.expectApproxEqAbs(@as(f32, 0), capsule.measureDistance(.{ .x = 0.5, .y = 0 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, -0.5), capsule.measureDistance(.{ .x = 0, .y = 0 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), capsule.measureDistance(.{ .x = 0, .y = 0.5 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@sqrt(@as(f32, 0.5)) - 0.5, capsule.measureDistance(.{ .x = 0.5, .y = 0.5 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@sqrt(@as(f32, 0.5)) - 0.5, capsule.measureDistance(.{ .x = -0.5, .y = -0.5 }), 1e-6);
+    // Half as round: corners of a quarter height, the corner √(2 · 0.25²) − 0.25 from its circle at
+    // (1.25, 0.25); the end's middle on the edge.
+    const half: Quad.Rounded = .{ .aspect = 3, .half_heights = .{ 0.5, 0.5 }, .roundness = 0.5 };
+    try std.testing.expectEqual([2]f32{ 0.25, 0.25 }, half.computeRadii());
+    try std.testing.expectApproxEqAbs(@sqrt(@as(f32, 0.125)) - 0.25, half.measureDistance(.{ .x = 0.5, .y = 0.5 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), half.measureDistance(.{ .x = 0.5, .y = 0.1 }), 1e-6);
+    // Square: the quad's corner is on the edge, and a tenth of the quad's width past the end is 0.3 of
+    // its height out.
+    const square: Quad.Rounded = .{ .aspect = 3, .half_heights = .{ 0.5, 0.5 }, .roundness = 0 };
+    try std.testing.expectApproxEqAbs(@as(f32, 0), square.measureDistance(.{ .x = 0.5, .y = 0.5 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), square.measureDistance(.{ .x = 0.6, .y = 0.2 }), 1e-5);
+    // A box shorter than it is tall, fully round: its ends' radii cut to half its length, 0.3, so it is
+    // a rounded box across, not two circles overlapping.
+    const short: Quad.Rounded = .{ .aspect = 0.6, .half_heights = .{ 0.5, 0.5 } };
+    const short_radii = short.computeRadii();
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), short_radii[0], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), short_radii[1], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), short.measureDistance(.{ .x = 0, .y = 0.5 }), 1e-6);
+    // Tapering from half heights 0.5 to 0.25 over 2: fully round, each end's circle touches the end on
+    // the axis, so both ends' middles are on the edge; the side runs from (−1, 0.5) to (1, 0.25), so at
+    // x = 0 it is 0.375 high, and 0.1 above it is 0.1 · cos of its slope out, the slope's cosine
+    // 2 / √(2² + 0.25²).
+    const tapered: Quad.Rounded = .{ .aspect = 2, .half_heights = .{ 0.5, 0.25 } };
+    try std.testing.expectApproxEqAbs(@as(f32, 0), tapered.measureDistance(.{ .x = -0.5, .y = 0 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), tapered.measureDistance(.{ .x = 0.5, .y = 0 }), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), tapered.measureDistance(.{ .x = 0, .y = 0.375 }), 1e-6);
+    try std.testing.expectApproxEqAbs(0.1 * 2 / @sqrt(@as(f32, 4.0625)), tapered.measureDistance(.{ .x = 0, .y = 0.475 }), 1e-6);
+    // Its sides close toward its tail, so the circle touching the wide end and both sides is smaller
+    // than half that end — 0.5 · 0.992 / 1.124 — and the narrow end's larger — 0.25 · 0.992 / 0.876.
+    const tapered_radii = tapered.computeRadii();
+    try std.testing.expectApproxEqAbs(@as(f32, 0.4413), tapered_radii[0], 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2831), tapered_radii[1], 1e-4);
+}
+
+test "a placed rounded quad covers its box, an egg its tapered ellipse" {
+    // A capsule 6 by 2 centered on the origin: its round end leaves the quad's corner out.
+    const capsule: Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 6, .y = 2 } }, .texture = null, .coverage = .{ .rounded = .{ .aspect = 3, .half_heights = .{ 0.5, 0.5 } } } });
+    try std.testing.expect(capsule.contains(.{ .x = 2.9, .y = 0 }));
+    try std.testing.expect(capsule.contains(.{ .x = 0, .y = 0.95 }));
+    try std.testing.expect(!capsule.contains(.{ .x = 2.9, .y = 0.9 }));
+    try std.testing.expect(!capsule.contains(.{ .x = 3.1, .y = 0 }));
+    // An egg twice as tall at its left as at its right, 4 by 2: near its right end, it is half as tall.
+    const egg: Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 4, .y = 2 } }, .texture = null, .coverage = .{ .ellipse = .{ .taper = 0.5 } } });
+    try std.testing.expect(egg.contains(.{ .x = -1, .y = 0.6 }));
+    try std.testing.expect(!egg.contains(.{ .x = 1, .y = 0.6 }));
+    try std.testing.expect(egg.contains(.{ .x = 1, .y = 0.4 }));
+}
+
 test "the texture word's bits are the ones the shaders read" {
     // `quad_flags.glsl` is the shaders' half of the agreement; read it, so a bit moved on one side
     // alone fails here rather than drawing the wrong flag with no error anywhere.
@@ -1482,6 +1657,7 @@ test "the texture word's bits are the ones the shaders read" {
     const bits = .{
         .{ "index_mask", GpuQuad.index_mask },
         .{ "ellipse_bit", GpuQuad.ellipse_bit },
+        .{ "rounded_bit", GpuQuad.rounded_bit },
         .{ "unlit_bit", GpuQuad.unlit_bit },
         .{ "distance_bit", GpuQuad.distance_bit },
         .{ "nearest_bit", GpuQuad.nearest_bit },

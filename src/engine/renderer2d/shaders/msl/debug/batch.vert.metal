@@ -102,6 +102,7 @@ struct main0_out
     float2 out_local [[user(locn7)]];
     float out_ellipse_hole [[user(locn8)]];
     uint out_extra [[user(locn9)]];
+    float4 out_box [[user(locn10)]];
     float4 gl_Position [[position]];
 };
 
@@ -163,8 +164,8 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     }
     uint sample_corner = _142;
     out.out_texcoord = quad.source.xy + (quad.source.zw * _164[sample_corner]);
-    out.out_texture_index = quad.texture_and_flags & 33554431u;
-    out.out_flags = quad.texture_and_flags & 4261412864u;
+    out.out_texture_index = quad.texture_and_flags & 16777215u;
+    out.out_flags = quad.texture_and_flags & 4278190080u;
     out.out_normal_index = quad.normal_index;
     float2 param = quad.axes.xy;
     float2 param_1 = quad.axes.zw;
@@ -174,6 +175,7 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     out.out_local = local;
     out.out_ellipse_hole = quad.ellipse_hole;
     out.out_extra = quad.extra;
+    out.out_box = quad.source;
     out.gl_Position = push_constants.view_projection * float4(world, 1.0);
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;
