@@ -1762,7 +1762,7 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   such a page rect does not hold. Packing a rig's atlas untrimmed for its meshes is the artist's
   setting, as Spine's export is. A matrix for a mesh part, vertices for a region, a count other than
   its uvs' or an index past them are caller faults, asserted: the rig format refuses such a file.
-- **Skeletons and clips own copies of their files** (`owned.zig`): a reload replaces the asset — its
+- **Skeletons and clips own copies of their files** (`asset.plain_data.copy`, the one deep copy the formats, the engine and the editor share): a reload replaces the asset — its
   memory freed — and a rig playing goes on with its copy until the world is made again. Not borrowed
   slices, which a reload would leave pointing at freed memory under a running rig.
 - **Constraints move bones toward where another says** (`constraints.zig`, `asset.Rig.Constraint`):

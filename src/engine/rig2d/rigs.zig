@@ -24,5 +24,4 @@ test {
     _ = @import("Pose.zig");
     _ = @import("RigSet.zig");
     _ = @import("constraints.zig");
-    _ = @import("owned.zig");
 }

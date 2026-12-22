@@ -114,6 +114,7 @@
 
 const std = @import("std");
 const envelope = @import("envelope.zig");
+const plain_data = @import("plain_data.zig");
 const isUuidText = @import("uuid_text.zig").isUuidText;
 
 const Rig = @This();
@@ -1005,7 +1006,7 @@ fn checkFinite(values: []const f32) error{RigValueNotFinite}!void {
 /// checked or not: `validate` is the caller's. Does not flush.
 pub fn write(self: Rig, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n  \"pixels_per_unit\": ", .{ format_name, format_version });
-    try writeNumber(writer, self.pixels_per_unit);
+    try plain_data.writeNumber(writer, self.pixels_per_unit);
     try writeList(Bone, writer, "bones", self.bones, true);
     try writeList(Slot, writer, "slots", self.slots, false);
     try writeList(Attachment, writer, "attachments", self.attachments, false);
@@ -1021,99 +1022,16 @@ fn writeList(comptime T: type, writer: *std.Io.Writer, comptime name: []const u8
     try writer.writeAll(",\n  \"" ++ name ++ "\": [");
     for (items, 0..) |item, index| {
         try writer.writeAll(if (index == 0) "\n    " else ",\n    ");
-        try writeValue(T, writer, item);
+        try plain_data.writeValue(T, writer, item);
     }
     try writer.writeAll(if (items.len == 0) "]" else "\n  ]");
-}
-
-/// `value` as JSON on one line: a struct's fields in order, each holding its default left out.
-fn writeValue(comptime T: type, writer: *std.Io.Writer, value: T) std.Io.Writer.Error!void {
-    switch (@typeInfo(T)) {
-        .@"struct" => |info| {
-            try writer.writeAll("{");
-            var first = true;
-            inline for (info.field_names, info.field_types, info.field_attrs) |name, Field, attrs| {
-                const held = @field(value, name);
-                const skip = if (comptime attrs.defaultValue(Field)) |default| isSame(Field, held, default) else false;
-                if (!skip) {
-                    try writer.writeAll(if (first) " \"" ++ name ++ "\": " else ", \"" ++ name ++ "\": ");
-                    first = false;
-                    try writeValue(Field, writer, held);
-                }
-            }
-            try writer.writeAll(if (first) "}" else " }");
-        },
-        .optional => |info| if (value) |payload| try writeValue(info.child, writer, payload) else try writer.writeAll("null"),
-        .pointer => |info| if (info.child == u8) {
-            try std.json.Stringify.encodeJsonString(value, .{}, writer);
-        } else {
-            try writer.writeAll("[");
-            for (value, 0..) |item, index| {
-                if (index > 0) try writer.writeAll(", ");
-                try writeValue(info.child, writer, item);
-            }
-            try writer.writeAll("]");
-        },
-        .array => |info| {
-            try writer.writeAll("[");
-            for (value, 0..) |item, index| {
-                if (index > 0) try writer.writeAll(", ");
-                try writeValue(info.child, writer, item);
-            }
-            try writer.writeAll("]");
-        },
-        .float => try writeNumber(writer, value),
-        .int => try writer.print("{d}", .{value}),
-        .bool => try writer.writeAll(if (value) "true" else "false"),
-        .@"enum" => try writer.print("\"{t}\"", .{value}),
-        else => @compileError("a rig holds no " ++ @typeName(T)),
-    }
-}
-
-/// The shortest decimal that reads back as `value`, which JSON's number is.
-fn writeNumber(writer: *std.Io.Writer, value: f32) std.Io.Writer.Error!void {
-    try writer.print("{d}", .{value});
-}
-
-/// Whether `a` and `b` say the same: text by its bytes, lists by their items, structs by their fields.
-fn isSame(comptime T: type, a: T, b: T) bool {
-    return switch (@typeInfo(T)) {
-        .@"struct" => |info| inline for (info.field_names, info.field_types) |name, Field| {
-            if (!isSame(Field, @field(a, name), @field(b, name))) break false;
-        } else true,
-        .optional => |info| if (a) |x| (if (b) |y| isSame(info.child, x, y) else false) else b == null,
-        .pointer => |info| a.len == b.len and for (a, b) |x, y| {
-            if (!isSame(info.child, x, y)) break false;
-        } else true,
-        .array => |info| for (a, b) |x, y| {
-            if (!isSame(info.child, x, y)) break false;
-        } else true,
-        else => a == b,
-    };
 }
 
 /// A copy owning every slice and string it holds, in `allocator` — pass an arena, as to `parse`: the
 /// copy is many allocations with no `deinit`. What a tool editing a rig keeps of it while the file it
 /// was read from is freed.
 pub fn clone(self: Rig, allocator: std.mem.Allocator) std.mem.Allocator.Error!Rig {
-    return cloneValue(Rig, allocator, self);
-}
-
-fn cloneValue(comptime T: type, allocator: std.mem.Allocator, value: T) std.mem.Allocator.Error!T {
-    switch (@typeInfo(T)) {
-        .@"struct" => |info| {
-            var copy: T = value;
-            inline for (info.field_names, info.field_types) |name, Field| @field(copy, name) = try cloneValue(Field, allocator, @field(value, name));
-            return copy;
-        },
-        .optional => |info| return if (value) |payload| try cloneValue(info.child, allocator, payload) else null,
-        .pointer => |info| {
-            const items = try allocator.alloc(info.child, value.len);
-            for (items, value) |*item, held| item.* = try cloneValue(info.child, allocator, held);
-            return items;
-        },
-        else => return value,
-    }
+    return plain_data.copy(allocator, Rig, self);
 }
 
 const test_atlas = "00000000-0000-4000-8000-000000000001";
@@ -1659,7 +1577,7 @@ test "a rig written is read back as it was and written again to the same bytes, 
     defer first.deinit();
     try rig.write(&first.writer);
     const again = try parse(allocator, first.written());
-    try std.testing.expect(isSame(Rig, rig, again));
+    try std.testing.expect(plain_data.isSame(Rig, rig, again));
     var second: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer second.deinit();
     try again.write(&second.writer);

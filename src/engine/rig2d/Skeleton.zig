@@ -22,7 +22,6 @@
 const std = @import("std");
 const asset = @import("asset");
 const math = @import("math");
-const owned = @import("owned.zig");
 
 const Skeleton = @This();
 
@@ -251,7 +250,7 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
-    const rig = try owned.copy(arena, asset.Rig, file.*);
+    const rig = try asset.plain_data.copy(arena, asset.Rig, file.*);
     const bones = try arena.alloc(Bone, rig.bones.len);
     for (rig.bones, bones) |bone, *made| made.* = .{
         .parent = if (bone.parent) |parent| @intCast(rig.findBone(parent).?) else null,

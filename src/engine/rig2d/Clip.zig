@@ -9,7 +9,6 @@ const std = @import("std");
 const asset = @import("asset");
 const math = @import("math");
 const Skeleton = @import("Skeleton.zig");
-const owned = @import("owned.zig");
 
 const Clip = @This();
 const RigClip = asset.RigClip;
@@ -152,7 +151,7 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *cons
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
-    const clip = try owned.copy(arena, RigClip, file.*);
+    const clip = try asset.plain_data.copy(arena, RigClip, file.*);
 
     const bones = try arena.alloc(BoneTracks, clip.bones.len);
     for (clip.bones, bones) |*tracks, *made| made.* = .{ .bone = @intCast(rig.findBone(tracks.bone).?), .tracks = tracks };
