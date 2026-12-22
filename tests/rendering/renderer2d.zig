@@ -2222,3 +2222,46 @@ test "a shape part's edge between pixels is spread over a pixel either side of i
         .{ .column = 48, .row = 8, .rgba = .{ 0, 128, 0, 255 }, .what = "0.2 past the turned capsule's side, past its quad's edge" },
     });
 }
+
+test "a rig handed to the renderer by RigFigure is drawn as its rig set posed it, each part's tint times the figure's" {
+    // A rig of one bone at the origin turned a quarter, a white capsule 16 long and 8 wide on it from
+    // its joint: x −4..4, y 0..16, posed by a real rig set and handed on by `engine.RigFigure` — once
+    // at white, its color, and once tinted green, as the editor draws a silhouette preview in black.
+    // (0.5, 8.5) is inside it, (6.5, 8.5) beside it, where a capsule left lying along x is not.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    var context: u8 = 0;
+    var assets: engine.AssetSet = .init(allocator, .{ .ctx = &context, .vtab = &RigAtlas.vtab });
+    defer assets.deinit();
+    const bones = [_]asset.Rig.Bone{ .{ .name = "root" }, .{ .name = "arm", .parent = "root", .rotation = 90, .length = 16 } };
+    const slots = [_]asset.Rig.Slot{.{ .name = "arm", .bone = "arm", .attachment = "arm" }};
+    const attachments = [_]asset.Rig.Attachment{.{ .name = "arm", .shape = .{ .length = 16, .widths = .{ 8, 8 }, .color = "#ffffff" } }};
+    const file: asset.Rig = .{ .pixels_per_unit = 1, .bones = &bones, .slots = &slots, .attachments = &attachments };
+    var skeleton = try engine.rig2d.Skeleton.init(allocator, &file, &.{.{ 0, 0 }}, null);
+    defer skeleton.deinit();
+    var rigs: engine.rig2d.RigSet = .init(allocator);
+    defer rigs.deinit();
+    const played = try rigs.add(&skeleton);
+    _ = try rigs.update(0);
+
+    const Renderer2D = engine.renderer2d.Renderer2D;
+    var renderer = try Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    renderer.setClearColor(group, .black);
+    var figure: engine.RigFigure = .init(allocator);
+    defer figure.deinit();
+    const placement: math.Transform2D = .{ .position = .{ .x = 0, .y = -8, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 };
+    const drawn = try figure.add(&renderer, group, &assets, &skeleton, placement.mat4());
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    try figure.pose(&renderer, &rigs, played, drawn, &skeleton, .white);
+    try renderSized(backend, &renderer, group, pixel_camera, rig_size, .r8g8b8a8_srgb, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 32, .row = 15, .rgba = .{ 255, 255, 255, 255 }, .what = "the capsule up its turned bone, white" },
+        .{ .column = 38, .row = 15, .rgba = Fixtures.black, .what = "beside the turned capsule" },
+    });
+    try figure.pose(&renderer, &rigs, played, drawn, &skeleton, .{ .r = 0, .g = 1, .b = 0, .a = 1 });
+    try renderSized(backend, &renderer, group, pixel_camera, rig_size, .r8g8b8a8_srgb, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 32, .row = 15, .rgba = Fixtures.green, .what = "the capsule tinted green by the figure" }});
+}
