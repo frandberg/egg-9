@@ -42,6 +42,8 @@ layout(push_constant) uniform PushConstants {
   // what the vertex stage needs.
   uint linear_sampler;
   uint nearest_sampler;
+  // The target's size in pixels: what a solid quad cut to a shape is padded by a pixel of.
+  layout(offset = 96) vec2 target_size;
 } push_constants;
 
 layout(location = 0) out vec2 out_texcoord;
@@ -80,6 +82,19 @@ void main() {
   Quad quad = push_constants.quads.quads[quad_index];
 
   vec2 local = corner_positions[corner];
+  // A solid quad cut to its rounded box or its ellipse is drawn a pixel larger along each of its axes,
+  // its place in its own square carried on past ±0.5, so where the shape touches the quad's edge the
+  // outer half of its edge's spread is drawn too. A textured one is not: past its source rect it would
+  // sample its neighbors in the page.
+  uint flags = quad.texture_and_flags & ~index_mask;
+  if ((flags & solid_bit) != 0u && (flags & (rounded_bit | ellipse_bit)) != 0u) {
+    vec4 center = push_constants.view_projection * vec4(quad.origin, 1.0);
+    vec2 to_pixels = 0.5 * push_constants.target_size / max(abs(center.w), 1e-6);
+    vec2 x_pixels = (push_constants.view_projection * vec4(quad.axes.xy, 0.0, 0.0)).xy * to_pixels;
+    vec2 y_pixels = (push_constants.view_projection * vec4(quad.axes.zw, 0.0, 0.0)).xy * to_pixels;
+    vec2 pixel = 1.0 / max(vec2(length(x_pixels), length(y_pixels)), vec2(1e-6));
+    local *= 1.0 + 2.0 * min(pixel, vec2(1e6));
+  }
   // Every vertex of a quad lands on exactly `origin.z`, which is what the sprite pass sorts by — the
   // sort and the depth test cannot disagree.
   vec3 world = vec3(quad.axes.xy * local.x + quad.axes.zw * local.y, 0.0) + quad.origin;

@@ -2196,3 +2196,29 @@ test "a shape part in a silhouette is drawn into it, outlined round its own roun
         .{ .column = 27, .row = 9, .rgba = Fixtures.black, .what = "past the outline above it" },
     });
 }
+
+test "a shape part's edge between pixels is spread over a pixel either side of it, past its quad's edge too, turned or not" {
+    // Red, a capsule 16 long and 8 wide from (−12, 0.3): its sides at y 4.3 and −3.7, on its quad's top
+    // and bottom edges. (−4.5, 4.5) is 0.2 outside the top side — outside the quad, which a quad drawn
+    // only to its edge leaves the clear — and (−4.5, −3.5) 0.2 inside the bottom one. Spread over a
+    // pixel, a pixel d past an edge is covered `1 − smoothstep(−0.5, 0.5, d)`: 0.216 at 0.2 out, sRGB
+    // 128, and 0.784 at 0.2 in, sRGB 229.
+    // Green, the same capsule turned 45° from (13.813, −1.127): 8 along its axis and 4.2 across it,
+    // (13.813, −1.127) + (8 − 4.2, 8 + 4.2) / √2 = (16.5, 7.5), a pixel's center 0.2 outside its side
+    // and outside its quad; 8 along its axis, (19.47, 4.53), inside it.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const pieces = [_]ShapePiece{
+        .{ .part = .{ .shape = .{ .length = 16, .widths = .{ 8, 8 }, .color = "#ff0000" } }, .x = -12, .y = 0.3 },
+        .{ .part = .{ .shape = .{ .length = 16, .widths = .{ 8, 8 }, .color = "#00ff00" } }, .x = 13.813, .y = -1.127, .rotation = std.math.pi / 4.0 },
+    };
+    try renderShapes(backend, &pieces, &.{ 0, 1 }, null, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 27, .row = 15, .rgba = Fixtures.red, .what = "inside the capsule" },
+        .{ .column = 27, .row = 11, .rgba = .{ 128, 0, 0, 255 }, .what = "0.2 past the capsule's side, past its quad's edge" },
+        .{ .column = 27, .row = 19, .rgba = .{ 229, 0, 0, 255 }, .what = "0.2 inside the capsule's other side" },
+        .{ .column = 27, .row = 10, .rgba = Fixtures.black, .what = "1.2 past the capsule's side" },
+        .{ .column = 51, .row = 11, .rgba = Fixtures.green, .what = "inside the turned capsule" },
+        .{ .column = 48, .row = 8, .rgba = .{ 0, 128, 0, 255 }, .what = "0.2 past the turned capsule's side, past its quad's edge" },
+    });
+}

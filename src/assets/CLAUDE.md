@@ -325,7 +325,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
       1, its default — a rectangle one at 0, so three looks are two kinds. **Its roundness is a share
       of the largest radius each end takes**: the circle touching the end and both sides, half the
       end's width when the shape does not taper, both ends' made smaller alike where the length cannot
-      hold them. Not half the end's width alone, which on a tapering shape leaves a flat at a fully
+      hold them, and none larger than the shape — a corner whose sides are nearly in line, on a shape
+      nearly no length long and steeply tapering, is rounded to no visible effect past that. Not half the end's width alone, which on a tapering shape leaves a flat at a fully
       round end, the sides meeting it at a slant. **A tapering ellipse is an egg** — its half-width at
       each point the ellipse's share of the straight taper's there — rather than refused, as the art
       studio's prototype draws it; a roundness on an ellipse is refused (`RigShapeRoundnessUnused`),

@@ -208,7 +208,8 @@ pub const Shape = struct {
     /// A rounded shape's ends, from 0 (square corners) to 1 (fully round, a capsule); none is 1. A
     /// corner's radius is this much of the largest that end takes — half its width when the shape does
     /// not taper, the circle touching the end and both sides when it does — both ends' made smaller
-    /// alike where the whole length cannot hold them. An ellipse has none.
+    /// alike where the whole length cannot hold them, and none larger than the shape. An ellipse has
+    /// none.
     roundness: ?f32 = null,
     /// Its color as sRGB hex, `#rrggbb` or `#rrggbbaa` with a linear alpha — what a color picker shows;
     /// multiplied by its slot's tint.

@@ -412,9 +412,26 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     would a texture. Its corners' radii are worked out once on the CPU (`computeRadii`) and ride with
     the box in the source rect's words, which a solid quad leaves unread, the right radius in the field
     range's — so the record stays 80 B and the shader only measures. A solid quad's alone, asserted:
-    its texture coordinates are its box. `measureDistance` is the shader's `measureRounded` on the
-    CPU, what `Placed.contains` — picking — reads, and what the unit tests derive by hand; the golden
-    tests of a rig's shape parts (below) probe the GPU's.
+    its texture coordinates are its box. **The distance is to the nearest of the edge's pieces** — each
+    end's straight, each corner's arc within the directions it spans, the side between — signed by
+    whether the point is in the box and out of both corners' pockets. Not the arc's distance wherever a
+    point lies past its center, which a short, steep box breaks: a corner's center lands past the other
+    end and its cone sweeps the inside, measuring a point beside an end as deep. **A radius is held to
+    the box's size** (`aspect` and both half heights), and each end's largest written so a side near
+    upright divides by nothing that rounds to 0: a box nearly no length long and steeply tapering
+    otherwise asks a radius of infinity, and draws nothing. `measureDistance` is the shader's
+    `measureRounded` on the CPU, what `Placed.contains` — picking — reads, and what the unit tests
+    derive by hand; the golden tests of a rig's shape parts (below) probe the GPU's.
+  - **A solid quad cut to a shape is drawn a pixel larger than its quad** (`batch.vert`), its place in
+    its own square carried on past ±0.5: where the rounded box or the ellipse meets the quad's edge —
+    every side of a capsule, the four ends of an ellipse — the outer half of the edge's spread would
+    otherwise fall off the quad, half-strength stairs along a turned limb. The pixel is the target's,
+    from its size (`PushConstants.target_size`) and how far the quad's axes reach on it at its center.
+    Not a textured ellipse, which past its source rect would sample its neighbors in the page; and not
+    a box inset in a quad padded on the CPU, which knows no pixel size. Inside the quad a pixel's place
+    in its square is the same interpolated from the larger quad, so what was drawn is drawn as it was;
+    the golden test `"a shape part's edge between pixels…"` probes a side off the pixel grid past the
+    quad's edge, straight and turned.
 - **Triangles are a second record and a second pipeline in the one stream** (`Triangle`,
   `GpuTriangle`, `batch_triangle.vert`): three corners, each its own texture coordinates, at one depth
   — what a rig's mesh part draws (`renderer2d/rig/`), and `Renderer2D.drawTriangle` records. **Not

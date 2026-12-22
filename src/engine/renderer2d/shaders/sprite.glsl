@@ -109,7 +109,8 @@ float coverDistance(uint sampler_index) {
 // its height at each x is the ellipse's share of a straight line's from 1 at the left to the taper at
 // the right, the taller end the quad's — an egg; at a taper of 1, the ellipse.
 float coverEllipse() {
-  float height = mix(1.0, v_field_range, v_local.x + 0.5) / max(1.0, v_field_range);
+  // Held above 0 past the quad's narrow end, where a solid ellipse's pixel of padding reaches.
+  float height = max(mix(1.0, v_field_range, v_local.x + 0.5) / max(1.0, v_field_range), 1e-4);
   float d = length(2.0 * vec2(v_local.x, v_local.y / height));
   float width = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 1e-4);
   float coverage = 1.0 - smoothstep(1.0 - width, 1.0 + width, d);
@@ -117,24 +118,38 @@ float coverEllipse() {
   return coverage;
 }
 
-// How far `p`, in a rounded quad's heights from its center, is outside its box: negative inside, exact
-// near the edge — `Quad.Rounded.measureDistance` in `SpritePass.zig`, which a unit test derives by hand.
-// The box runs `box.x` long, half `box.y` high at its left end and `box.z` at its right, its corners
-// rounded by `box.w` at the left and `right_radius` at the right. Past a corner's center toward its end
-// and its side, the corner's arc is the nearest edge; elsewhere the nearest of the ends and the side.
+float measureToSegment(vec2 p, vec2 start, vec2 end) {
+  vec2 span = end - start;
+  float length_squared = dot(span, span);
+  float share = length_squared > 0.0 ? clamp(dot(p - start, span) / length_squared, 0.0, 1.0) : 0.0;
+  return length(p - (start + span * share));
+}
+
+// How far `p`, in a rounded quad's heights from its center, is from its box's edge: negative inside,
+// 0 on it — `Quad.Rounded.measureDistance` in `SpritePass.zig`, which a unit test derives by hand. The
+// box runs `box.x` long, half `box.y` high at its left end and `box.z` at its right, its corners
+// rounded by `box.w` at the left and `right_radius` at the right. The nearest of the edge's pieces —
+// each end's straight, each corner's arc, the side between — on the side of the edge `p` is on.
 float measureRounded(vec2 p, vec4 box, float right_radius) {
   p.y = abs(p.y);
   float left = -0.5 * box.x;
   float right = 0.5 * box.x;
   vec2 along = normalize(vec2(box.x, box.z - box.y));
+  vec2 inward = vec2(along.y, -along.x);
   vec2 left_center = vec2(left + box.w, box.y - box.w * (1.0 - along.y) / along.x);
   vec2 right_center = vec2(right - right_radius, box.z - right_radius * (1.0 + along.y) / along.x);
+  float nearest = min(measureToSegment(p, vec2(left, 0.0), vec2(left, left_center.y)),
+                      measureToSegment(p, vec2(right, 0.0), vec2(right, right_center.y)));
+  nearest = min(nearest, measureToSegment(p, left_center - inward * box.w, right_center - inward * right_radius));
   vec2 from_left = p - left_center;
-  if (from_left.y >= 0.0 && dot(from_left, along) <= 0.0) return length(from_left) - box.w;
+  bool in_left_cone = from_left.y >= 0.0 && dot(from_left, along) <= 0.0;
   vec2 from_right = p - right_center;
-  if (from_right.y >= 0.0 && dot(from_right, along) >= 0.0) return length(from_right) - right_radius;
-  float side = -(along.y * (p.x - left) - along.x * (p.y - box.y));
-  return max(max(left - p.x, p.x - right), side);
+  bool in_right_cone = from_right.y >= 0.0 && dot(from_right, along) >= 0.0;
+  if (in_left_cone) nearest = min(nearest, abs(length(from_left) - box.w));
+  if (in_right_cone) nearest = min(nearest, abs(length(from_right) - right_radius));
+  bool in_box = p.x >= left && p.x <= right && dot(p - vec2(left, box.y), inward) >= 0.0;
+  bool in_pocket = (in_left_cone && length(from_left) > box.w) || (in_right_cone && length(from_right) > right_radius);
+  return in_box && !in_pocket ? -nearest : nearest;
 }
 
 // How much of the pixel a rounded quad's box covers: its distance spread over one screen pixel from how

@@ -215,11 +215,14 @@ pub const Quad = struct {
         distance_field: DistanceField,
         /// The quad cut to the ellipse inscribed in it — a circle when the quad is square — the edge
         /// spread over one screen pixel at any size. Its color is the texel's times `tint`, or `tint`
-        /// for a solid quad.
+        /// for a solid quad — which is drawn a pixel larger than its quad, so the ellipse's edge is
+        /// spread whole where it meets the quad's.
         ellipse: Ellipse,
         /// The quad cut to a box along its x axis, tapering from its left edge to its right, its corners
         /// rounded — a capsule, a rounded rectangle — the edge spread over one screen pixel at any size
-        /// and turn, stretched as the quad is. A solid quad's alone (`texture = null`): it is `tint`.
+        /// and turn, stretched as the quad is, the quad drawn a pixel larger so the box's edge is spread
+        /// whole along the quad's. A solid quad's alone, `tint`: a texture with it is a caller's fault,
+        /// asserted, since its box takes the words a texture's source rect would.
         rounded: Rounded,
     };
 
@@ -256,15 +259,23 @@ pub const Quad = struct {
         /// when it does not taper — both ends' made smaller alike where the length cannot hold them.
         roundness: f32 = 1,
 
-        /// Each end's corners' radius, left then right, in the quad's heights (`roundness`).
+        /// Each end's corners' radius, left then right, in the quad's heights (`roundness`). `aspect`
+        /// must be above 0.
         pub fn computeRadii(self: Rounded) [2]f32 {
+            std.debug.assert(self.aspect > 0);
             const along = self.measureAlong();
             const half_heights = self.half_heights;
-            // The largest each end takes: the circle on the axis touching the end and both sides.
+            // The largest each end takes: the circle on the axis touching the end and both sides,
+            // `h · along.x / (1 ∓ slope)`, written `h · (1 ± slope) / along.x` so a side near upright
+            // divides by nothing that rounds to 0.
             var radii: [2]f32 = .{
-                self.roundness * half_heights[0] * along[0] / (1 - along[1]),
-                self.roundness * half_heights[1] * along[0] / (1 + along[1]),
+                self.roundness * half_heights[0] * (1 + along[1]) / along[0],
+                self.roundness * half_heights[1] * (1 - along[1]) / along[0],
             };
+            // No larger than the box: a corner whose sides are nearly in line is rounded to no effect
+            // past that, and an arc far larger than the box would be measured by cancellation.
+            const largest = self.aspect + half_heights[0] + half_heights[1];
+            for (&radii) |*radius| radius.* = @min(radius.*, largest);
             // Each corner's arc meets the side as far from its end as `radius · (1 ∓ slope) / along.x`:
             // together no more than the side.
             const needed = radii[0] * (1 - along[1]) + radii[1] * (1 + along[1]);
@@ -274,27 +285,51 @@ pub const Quad = struct {
             return radii;
         }
 
-        /// How far `point`, in the quad's own square (`-0.5..0.5` on each axis), is outside the box, in
-        /// the quad's heights: negative inside, 0 on its edge — exact near the edge, where its sign and
-        /// size decide coverage. `sprite.glsl`'s `measureRounded` is the same, on the GPU.
+        /// How far `point`, in the quad's own square (`-0.5..0.5` on each axis), or past it, is from the
+        /// box's edge, in the quad's heights: negative inside, 0 on the edge. The nearest of the edge's
+        /// pieces — each end's straight, each corner's arc, the side between — on the side of the
+        /// edge it is on. `sprite.glsl`'s `measureRounded` is the same, on the GPU.
         pub fn measureDistance(self: Rounded, point: math.Vec2f) f32 {
             const Vector = math.Vector;
             const radii = self.computeRadii();
             const along_array = self.measureAlong();
             const along: math.Vec2f = .{ .x = along_array[0], .y = along_array[1] };
+            // The side's inward normal.
+            const inward: math.Vec2f = .{ .x = along.y, .y = -along.x };
+            // Folded onto the top half: the bottom half's pieces are no nearer to it.
             const at: math.Vec2f = .{ .x = point.x * self.aspect, .y = @abs(point.y) };
             const left = -0.5 * self.aspect;
             const right = 0.5 * self.aspect;
             const left_center: math.Vec2f = .{ .x = left + radii[0], .y = self.half_heights[0] - radii[0] * (1 - along.y) / along.x };
             const right_center: math.Vec2f = .{ .x = right - radii[1], .y = self.half_heights[1] - radii[1] * (1 + along.y) / along.x };
-            // Past a corner's center toward its end and its side, the corner's arc is the nearest edge.
+            // Where each arc meets the side.
+            const left_touch = Vector.sub(left_center, Vector.mulScalar(inward, radii[0]));
+            const right_touch = Vector.sub(right_center, Vector.mulScalar(inward, radii[1]));
+            var nearest = @min(
+                measureToSegment(at, .{ .x = left, .y = 0 }, .{ .x = left, .y = left_center.y }),
+                measureToSegment(at, .{ .x = right, .y = 0 }, .{ .x = right, .y = right_center.y }),
+            );
+            nearest = @min(nearest, measureToSegment(at, left_touch, right_touch));
+            // An arc spans the directions from its center between its end's outward normal and the
+            // side's; a point outside that cone is nearer one of its ends, which the straights hold.
             const from_left = Vector.sub(at, left_center);
-            if (from_left.y >= 0 and Vector.dot(from_left, along) <= 0) return Vector.length(from_left) - radii[0];
+            const in_left_cone = from_left.y >= 0 and Vector.dot(from_left, along) <= 0;
             const from_right = Vector.sub(at, right_center);
-            if (from_right.y >= 0 and Vector.dot(from_right, along) >= 0) return Vector.length(from_right) - radii[1];
-            // Elsewhere the nearest of the ends and the side, the side's inward normal `(along.y, -along.x)`.
-            const side = -(along.y * (at.x - left) - along.x * (at.y - self.half_heights[0]));
-            return @max(@max(left - at.x, at.x - right), side);
+            const in_right_cone = from_right.y >= 0 and Vector.dot(from_right, along) >= 0;
+            if (in_left_cone) nearest = @min(nearest, @abs(Vector.length(from_left) - radii[0]));
+            if (in_right_cone) nearest = @min(nearest, @abs(Vector.length(from_right) - radii[1]));
+            // Inside the tapering box, and in neither corner's pocket between its arc and its corner.
+            const in_box = at.x >= left and at.x <= right and Vector.dot(Vector.sub(at, .{ .x = left, .y = self.half_heights[0] }), inward) >= 0;
+            const in_pocket = (in_left_cone and Vector.length(from_left) > radii[0]) or (in_right_cone and Vector.length(from_right) > radii[1]);
+            return if (in_box and !in_pocket) -nearest else nearest;
+        }
+
+        fn measureToSegment(point: math.Vec2f, start: math.Vec2f, end: math.Vec2f) f32 {
+            const Vector = math.Vector;
+            const span = Vector.sub(end, start);
+            const length_squared = Vector.dot(span, span);
+            const share = if (length_squared > 0) std.math.clamp(Vector.dot(Vector.sub(point, start), span) / length_squared, 0, 1) else 0;
+            return Vector.length(Vector.sub(point, Vector.add(start, Vector.mulScalar(span, share))));
         }
 
         /// The direction of the top side from left to right, unit length.
@@ -682,13 +717,17 @@ const PushConstants = extern struct {
     encode_srgb: u32,
     /// `Ranked.members`, for the fragment stage of a pass drawing the silhouette images; 0 otherwise.
     members: u64,
+    /// `Target.size` in pixels, for the vertex stage: a solid quad cut to a shape is padded a pixel
+    /// along its axes, so the outer half of its edge's spread is drawn where the shape meets its edge.
+    target_size: [2]f32,
 
     comptime {
         std.debug.assert(@offsetOf(PushConstants, "linear_sampler") == 72);
         std.debug.assert(@offsetOf(PushConstants, "nearest_sampler") == 76);
         std.debug.assert(@offsetOf(PushConstants, "encode_srgb") == 80);
         std.debug.assert(@offsetOf(PushConstants, "members") == 88);
-        std.debug.assert(@sizeOf(PushConstants) == 96);
+        std.debug.assert(@offsetOf(PushConstants, "target_size") == 96);
+        std.debug.assert(@sizeOf(PushConstants) == 104);
     }
 };
 
@@ -923,6 +962,7 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
         .nearest_sampler = try self.gpu.samplerIndex(self.nearest_sampler),
         .encode_srgb = @intFromBool(target.encode_srgb),
         .members = if (target.ranked) |ranked| try cmd_buffer.gpuAddress(ranked.members) else 0,
+        .target_size = .{ @floatFromInt(target.size.width), @floatFromInt(target.size.height) },
     };
     // One draw per run of one kind and one clip in the draw order, each under its scissor, and no
     // buffers bound: each vertex shader derives its record and its corner from `gl_VertexIndex`. A run
@@ -1000,7 +1040,7 @@ fn writeRecords(self: *SpritePass, cmd_buffer: CommandBuffer, comptime kind: Kin
             else => continue,
         };
         const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
-        // The flags take the top seven bits; no device's table reaches them.
+        // The flags take the top eight bits; no device's table reaches them.
         std.debug.assert((texture_index orelse 0) <= GpuQuad.index_mask);
         const normal_index: ?u32 = if (normal_maps[draw_index]) |normal_map| try self.gpu.textureIndex(normal_map) else null;
         var record = switch (kind) {
@@ -1634,6 +1674,32 @@ test "a rounded box's corners are as round as asked, never more than its length 
     const tapered_radii = tapered.computeRadii();
     try std.testing.expectApproxEqAbs(@as(f32, 0.4413), tapered_radii[0], 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, 0.2831), tapered_radii[1], 1e-4);
+}
+
+test "a short, steeply tapering box measures inside to its nearest edge, not to a corner centered past its other end" {
+    // 0.145 heights long, half 0.5 high at its left and 0.18 at its right, fully round: its right
+    // corner's circle — radius about 0.43, cut to fit the length — is centered left of its left end, so
+    // its cone sweeps the inside. A point on the axis 0.014 inside the left end is nearest that end's
+    // straight, which runs from the axis to the left corner's center, about 0.24 up.
+    const steep: Quad.Rounded = .{ .aspect = 0.145, .half_heights = .{ 0.5, 0.18 } };
+    const point: math.Vec2f = .{ .x = (-0.5 * 0.145 + 0.014) / 0.145, .y = 0 };
+    try std.testing.expectApproxEqAbs(@as(f32, -0.014), steep.measureDistance(point), 1e-5);
+    // And as far outside past it.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.014), steep.measureDistance(.{ .x = (-0.5 * 0.145 - 0.014) / 0.145, .y = 0 }), 1e-5);
+}
+
+test "a box nearly no length long and tapering steeply has finite radii and distances" {
+    // 0.00001 heights long from a half height of 0.5 to 0.1: its side rises 0.4 over it, so its
+    // direction's x rounds to 0.000025 and its y to −1, which divides the narrow end's largest radius
+    // by nothing at all written as `h · along.x / (1 + slope)`.
+    const flat: Quad.Rounded = .{ .aspect = 0.00001, .half_heights = .{ 0.5, 0.1 } };
+    const radii = flat.computeRadii();
+    for (radii) |radius| try std.testing.expect(std.math.isFinite(radius) and radius >= 0);
+    // Its middle is inside, a tenth above its wide end's height outside — each a number.
+    const middle = flat.measureDistance(.{ .x = 0, .y = 0 });
+    try std.testing.expect(std.math.isFinite(middle) and middle < 0);
+    const above = flat.measureDistance(.{ .x = 0, .y = 0.6 });
+    try std.testing.expect(std.math.isFinite(above) and above > 0);
 }
 
 test "a placed rounded quad covers its box, an egg its tapered ellipse" {
