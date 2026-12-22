@@ -258,7 +258,7 @@ fn build(self: *RigView, document: *RigDocument, owned: *engine.AssetSet) ShowEr
     errdefer skeleton.deinit();
     const played = try self.rigs.add(skeleton);
     errdefer self.rigs.remove(played);
-    const placement = self.findPlacement(document.rig.pixels_per_unit, .{ .x = 0, .y = 0 });
+    const placement = findPlacement(document.rig.pixels_per_unit, .{ .x = 0, .y = 0 });
     _ = self.rigs.setPlacement(played, placement) catch unreachable; // made above
     const drawn = self.figure.add(&self.renderer, self.look, owned, skeleton, placement) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
@@ -289,8 +289,7 @@ fn build(self: *RigView, document: *RigDocument, owned: *engine.AssetSet) ShowEr
 
 /// The rig's placement: its pixels made world units again, so the world the camera sees is in the
 /// rig's pixels, moved by `offset`.
-fn findPlacement(self: *const RigView, pixels_per_unit: f32, offset: math.Vec2f) math.Mat4f {
-    _ = self;
+fn findPlacement(pixels_per_unit: f32, offset: math.Vec2f) math.Mat4f {
     return .{
         .{ pixels_per_unit, 0, 0, 0 },
         .{ 0, pixels_per_unit, 0, 0 },
@@ -362,8 +361,8 @@ fn pose(self: *RigView, document: *RigDocument) ShowError!void {
     try self.figure.pose(&self.preview_renderer, &self.rigs, built.played, built.preview_black, skeleton, .{ .r = 0, .g = 0, .b = 0, .a = 1 });
     const width = if (bounds.isEmpty()) 0 else bounds.max.x - bounds.min.x;
     const gap = width * 0.6 + 8;
-    self.preview_renderer.setTransform(.{ .rig = built.preview_color }, self.findPlacement(ppu, .{ .x = -gap, .y = 0 }));
-    self.preview_renderer.setTransform(.{ .rig = built.preview_black }, self.findPlacement(ppu, .{ .x = gap, .y = 0 }));
+    self.preview_renderer.setTransform(.{ .rig = built.preview_color }, findPlacement(ppu, .{ .x = -gap, .y = 0 }));
+    self.preview_renderer.setTransform(.{ .rig = built.preview_black }, findPlacement(ppu, .{ .x = gap, .y = 0 }));
 }
 
 /// Each reference image shown, drawn under the figure for this frame: its texture at its place and
