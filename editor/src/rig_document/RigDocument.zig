@@ -1583,7 +1583,14 @@ test "an index held across frames is stale once the bones are replaced, reordere
 
 test "an editor file that cannot be read is never written over unless the user chooses, and the rig still saves" {
     var fixture: Fixture = undefined;
-    try fixture.tmpWrite(starter.rig, "chibi.editor.json", "{\"format\": \"egg9.rig_editor\", \"version\": 2, \"data\": {}}");
+    // The warning the unreadable file is opened with is this test's to provoke.
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    fixture.tmpWrite(starter.rig, "chibi.editor.json", "{\"format\": \"egg9.rig_editor\", \"version\": 2, \"data\": {}}") catch |err| {
+        std.testing.log_level = level;
+        return err;
+    };
+    std.testing.log_level = level;
     defer fixture.deinit();
     const document = &fixture.document;
     try std.testing.expectEqual(@as(?anyerror, error.RigEditorVersionUnsupported), document.authoring_refused);
