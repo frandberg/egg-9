@@ -439,6 +439,14 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     version-4 one without group tracks, any a version-5 one whose draw-order keys have no anchor. The version is
     bumped so that a reader of an older version refuses a file that may hold them by its version, not
     by an unknown field; an older file that holds them anyway is read, since nothing it means changes.
+  - **A rig is written in one form** (`Rig.write`), what a tool editing rigs saves — the editor's rig
+    document: one bone, slot, part, constraint, group or mask a line, a field left out where it holds
+    its default, so a rig written and read back writes the same bytes and an edit to one bone is a
+    one-line diff. A hand-written rig in another form is rewritten in this one at its first save.
+    `Rig.clone` copies one out of the memory it was read into. Both are `format/plain_data.zig`'s —
+    the one deep copy of a format's plain data and the one-line writer that leaves defaults out —
+    which the engine's skeletons and the editor's rig file use too, so no copy of either is written
+    twice.
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot,
     attachment, constraint and group it names is its rig's, each slot keyed under a group is that
     group's, each draw order names a slot once and its anchor is the rig's, each deform names a mesh of as many vertices as its

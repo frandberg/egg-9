@@ -1762,7 +1762,7 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   such a page rect does not hold. Packing a rig's atlas untrimmed for its meshes is the artist's
   setting, as Spine's export is. A matrix for a mesh part, vertices for a region, a count other than
   its uvs' or an index past them are caller faults, asserted: the rig format refuses such a file.
-- **Skeletons and clips own copies of their files** (`owned.zig`): a reload replaces the asset — its
+- **Skeletons and clips own copies of their files** (`asset.plain_data.copy`, the one deep copy the formats, the engine and the editor share): a reload replaces the asset — its
   memory freed — and a rig playing goes on with its copy until the world is made again. Not borrowed
   slices, which a reload would leave pointing at freed memory under a running rig.
 - **Constraints move bones toward where another says** (`constraints.zig`, `asset.Rig.Constraint`):
@@ -1856,7 +1856,11 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   scale, points left as points, the light's degrees a direction — and each pose names every drawn
   part's member by its slot (`Skeleton.Slot.group`, `RigSet.Draw.slot`) with its fades' bones where
   the pose put them (`RigSet.boneOrigin`), its look as posed (`RigSet.Draw.look`), and each group's light
-  as posed (`RigSet.groupLight`, a `RigSilhouettePose`): a game draws its groups with no code of its own. Nothing of
+  as posed (`RigSet.groupLight`, a `RigSilhouettePose`): a game draws its groups with no code of its own. **The hand-off
+  is `RigFigure`'s** (`world2d/RigFigure.zig`, `engine.RigFigure`): a skeleton's parts and groups
+  added to a renderer as a figure, and each pose handed on — written once, for `World2D` and for an
+  app running a `RigSet` itself (the editor's rig document). Not inside either system, which name
+  neither the other; above both, where the world is. Nothing of
   a group is set by the game at run time yet — a team's outline color would be the first call, with
   generated group ids. Poses are a
   step's, not blended between steps: the figure's placement is blended as every drawable's is, the

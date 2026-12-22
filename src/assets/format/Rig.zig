@@ -114,6 +114,7 @@
 
 const std = @import("std");
 const envelope = @import("envelope.zig");
+const plain_data = @import("plain_data.zig");
 const isUuidText = @import("uuid_text.zig").isUuidText;
 
 const Rig = @This();
@@ -998,6 +999,41 @@ fn checkFinite(values: []const f32) error{RigValueNotFinite}!void {
     for (values) |value| if (!std.math.isFinite(value)) return error.RigValueNotFinite;
 }
 
+/// The file, in the shape `parse` reads, at `format_version`: one bone, slot, part, constraint, group
+/// or mask per line, each field its declaration's order and left out where it holds its default, a list
+/// left out where it is empty — `bones` and `pixels_per_unit` always there. So a rig written and read
+/// back writes the same bytes, and a change to one bone is a one-line diff. Writes what it is handed,
+/// checked or not: `validate` is the caller's. Does not flush.
+pub fn write(self: Rig, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+    try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n  \"pixels_per_unit\": ", .{ format_name, format_version });
+    try plain_data.writeNumber(writer, self.pixels_per_unit);
+    try writeList(Bone, writer, "bones", self.bones, true);
+    try writeList(Slot, writer, "slots", self.slots, false);
+    try writeList(Attachment, writer, "attachments", self.attachments, false);
+    try writeList(Constraint, writer, "constraints", self.constraints, false);
+    try writeList(Group, writer, "groups", self.groups, false);
+    try writeList(Mask, writer, "masks", self.masks, false);
+    try writer.writeAll("\n}\n");
+}
+
+/// `items` as `"name": [` and one per line, or nothing for none unless `always`.
+fn writeList(comptime T: type, writer: *std.Io.Writer, comptime name: []const u8, items: []const T, always: bool) std.Io.Writer.Error!void {
+    if (items.len == 0 and !always) return;
+    try writer.writeAll(",\n  \"" ++ name ++ "\": [");
+    for (items, 0..) |item, index| {
+        try writer.writeAll(if (index == 0) "\n    " else ",\n    ");
+        try plain_data.writeValue(T, writer, item);
+    }
+    try writer.writeAll(if (items.len == 0) "]" else "\n  ]");
+}
+
+/// A copy owning every slice and string it holds, in `allocator` — pass an arena, as to `parse`: the
+/// copy is many allocations with no `deinit`. What a tool editing a rig keeps of it while the file it
+/// was read from is freed.
+pub fn clone(self: Rig, allocator: std.mem.Allocator) std.mem.Allocator.Error!Rig {
+    return plain_data.copy(allocator, Rig, self);
+}
+
 const test_atlas = "00000000-0000-4000-8000-000000000001";
 
 test "a rig is read with its defaults, its bones' parents earlier, its slots and parts by name" {
@@ -1519,4 +1555,64 @@ test "a shape that is not whole, and a part neither a sprite nor a shape or both
     try (Shape{ .length = 1, .widths = .{ 1, 1 } }).validate();
     const nan_roundness = [_]Attachment{.{ .name = "x", .shape = .{ .length = 1, .widths = .{ 1, 1 }, .roundness = std.math.nan(f32) } }};
     try std.testing.expectError(error.RigShapeRoundnessInvalid, (Rig{ .bones = &bones, .attachments = &nan_roundness }).validate());
+}
+
+test "a rig written is read back as it was and written again to the same bytes, its defaults left out" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    // Every list and an optional of each kind, at values a float must round-trip exactly.
+    const rig = try parse(allocator,
+        \\{"format": "egg9.rig", "version": 8, "pixels_per_unit": 32,
+        \\ "bones": [{"name": "root"}, {"name": "arm", "parent": "root", "x": 0.1, "y": -2.5, "rotation": 33.3, "length": 12, "scale_y": 0.75, "inherit": "no_scale"},
+        \\           {"name": "hand", "parent": "arm", "x": 12, "length": 4}, {"name": "target", "parent": "root", "x": 20}],
+        \\ "slots": [{"name": "arm", "bone": "arm", "attachment": "arm"}, {"name": "item", "bone": "hand", "color": [1, 0.5, 0.25, 1]}],
+        \\ "attachments": [{"name": "arm", "shape": {"kind": "rounded", "length": 12, "widths": [5, 4.5], "overlaps": [2, 1], "roundness": 0.4, "color": "#8b5a37"}},
+        \\                 {"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword", "rotation": -90, "points": [{"name": "tip", "x": 40}]}],
+        \\ "constraints": [{"name": "reach", "ik": {"bones": ["arm", "hand"], "target": "target", "bend": "negative", "compress": true}}],
+        \\ "groups": [{"name": "body", "outline": {"width": 2.5}, "slots": [{"slot": "arm", "tone": 0.82}, {"slot": "item", "edge": false}]}],
+        \\ "masks": [{"name": "upper", "bones": [{"bone": "arm", "children": true}]}]}
+    );
+    var first: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer first.deinit();
+    try rig.write(&first.writer);
+    const again = try parse(allocator, first.written());
+    try std.testing.expect(plain_data.isSame(Rig, rig, again));
+    var second: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer second.deinit();
+    try again.write(&second.writer);
+    try std.testing.expectEqualStrings(first.written(), second.written());
+    // A default is left out — the root's whole transform, a slot's white — and what differs is there.
+    try std.testing.expect(std.mem.indexOf(u8, first.written(), "{ \"name\": \"root\" }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, first.written(), "\"x\": 0.1, \"y\": -2.5, \"rotation\": 33.3") != null);
+    try std.testing.expect(std.mem.indexOf(u8, first.written(), "\"scale_x\"") == null);
+    // A list the rig has none of is left out; the bones are always there.
+    const bare = try parse(allocator, "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": [{\"name\": \"root\"}]}");
+    var bare_out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer bare_out.deinit();
+    try bare.write(&bare_out.writer);
+    try std.testing.expectEqualStrings(
+        \\{
+        \\  "format": "egg9.rig",
+        \\  "version": 8,
+        \\  "pixels_per_unit": 100,
+        \\  "bones": [
+        \\    { "name": "root" }
+        \\  ]
+        \\}
+        \\
+    , bare_out.written());
+}
+
+test "a rig cloned owns everything it holds, and is the rig it was copied from" {
+    var source: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    const rig = try parse(source.allocator(), shape_test_head ++ "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 2], \"color\": \"#102030\"}}]}");
+    var copy_arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer copy_arena.deinit();
+    const copy = try rig.clone(copy_arena.allocator());
+    // The source's memory gone: a copy pointing into it would read freed bytes.
+    source.deinit();
+    try std.testing.expectEqualStrings("arm", copy.bones[1].name);
+    try std.testing.expectEqualStrings("#102030", copy.attachments[0].shape.?.color);
+    try copy.validate();
 }

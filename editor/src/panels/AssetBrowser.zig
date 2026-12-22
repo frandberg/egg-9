@@ -82,6 +82,8 @@ pub const Request = union(enum) {
     open_scene: RegistryIndex.Scene,
     /// Opened over the scene, to be edited and saved for every instance.
     edit_prefab: RegistryIndex.Prefab,
+    /// Opened in the Rig tab, to be edited and saved.
+    edit_rig: RegistryIndex.Rig,
     /// The metadata's strings point into the panel's form, valid until the next draw.
     register: struct { source_path: []const u8, name: ?[]const u8, metadata: asset.MetaData },
 };
@@ -151,12 +153,12 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's Viewport to place it where it lands, or onto a mesh's Mesh");
         _ = listDraggable(RegistryIndex.CollisionMesh, "Collision meshes", registry_index.collision_meshes, payload_kinds.collision_mesh, null, "Drag onto a static body's mesh shape: the triangles it collides as");
         try self.listSounds(registry_index.sounds, audio, owned);
-        _ = listDraggable(RegistryIndex.Rig, "Rigs", registry_index.rigs, payload_kinds.rig, null, "Drag onto a rig field");
+        if (listDraggable(RegistryIndex.Rig, "Rigs", registry_index.rigs, payload_kinds.rig, "Edit rig", "Double-click to edit it in the Rig tab, or drag onto a rig field")) |rig| request = .{ .edit_rig = rig };
         _ = listDraggable(RegistryIndex.RigClip, "Rig clips", registry_index.rig_clips, payload_kinds.rig_clip, null, "Drag onto a rig clip field");
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();
-            inline for (.{ .new_scene_2d, .new_scene_3d, .new_prefab, .new_animator }) |id| commands.menuItem(id);
+            inline for (.{ .new_scene_2d, .new_scene_3d, .new_prefab, .new_animator, .new_rig }) |id| commands.menuItem(id);
         }
     }
     ig.endChild();

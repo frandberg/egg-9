@@ -56,6 +56,8 @@ pub const SoundClip = @import("SoundClip.zig");
 pub const pages = @import("pages.zig");
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with, checked once for all.
 pub const envelope = @import("envelope.zig");
+/// Plain data copied, compared and written on one line: what the formats share.
+pub const plain_data = @import("plain_data.zig");
 /// A game's own components described for a tool built without the game. See `game_components.zig`.
 pub const game_components = @import("game_components.zig");
 /// A project's description, its `project.zon`, and where its build installs its game.
@@ -105,6 +107,7 @@ test {
     _ = @import("SoundClip.zig");
     _ = @import("Project.zig");
     _ = @import("envelope.zig");
+    _ = @import("plain_data.zig");
     _ = @import("Collections.zig");
     _ = @import("animator.zig");
     _ = @import("Rig.zig");

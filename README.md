@@ -102,7 +102,7 @@ there is to learn here.
 - **The editor** — 2D and 3D scenes in a dockable scene view with a gizmo, grid, multi-selection, undo,
   a hierarchy with drag-to-reparent, an inspector; a 3D scene flown through, orbited, picked by its
   triangles and its meshes dropped where they land; a tile brush, animators edited in the inspector with every entity
-  they animate following, sound sources shown by how far they carry and sounds heard from the Assets panel, prefab placement, and prefabs edited with every instance following; play the scene with your game's own code without saving; build, run and export
+  they animate following, sound sources shown by how far they carry and sounds heard from the Assets panel, prefab placement, and prefabs edited with every instance following; rigs built in a tab of their own — bones added, dragged by joint and end and mirrored side to side, shapes on them, posed by dragging a hand or a foot through ik, test poses and reference images kept beside the rig, a ruler in heads and a silhouette preview — and autosaved; play the scene with your game's own code without saving; build, run and export
   the project, a game played heard on a bus of the editor's own that its pause and stop hold; and keep it
   open while you change the game's code — it reloads the game when it is
   rebuilt, and a game being played carries on where it was on its new code, unless its state's layout
@@ -288,9 +288,9 @@ Per area, as a game needs them:
   multisampled targets kept in tile memory alone on Apple GPUs, for a target whose samples are never
   stored.
 - **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
-- **Rigs**: a rig editor of its own in the editor, next — bones added, dragged and mirrored, shape
-  parts drawn on them in their slots' order, posed by dragging a hand or foot through ik, test poses and
-  reference images kept in an editor file beside the rig — then its timeline, meshes and weights; a
+- **Rigs**: in the editor's rig document, clips next — a rig's clips opened, scrubbed, a key nudged
+  and played back at once — then a timeline of keys and easing, meshes and their weights painted, groups
+  and masks edited, a reference image moved by dragging it; a
   group's look set per instance by the game — a team's outline — with ids generated for
   groups; a group lit by the scene's lights; outlines wider than eight pixels, through a distance field.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;

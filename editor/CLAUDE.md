@@ -45,6 +45,10 @@ the ImGui integration's rules.
     one `Playing`;
   - `project/Project` — the project: its game built, run as its own program and exported, and new
     projects made and others opened, each a `zig build` it watches (below);
+  - `rig_document/RigDocument` — a rig opened to edit, beside the scene: its file as the engine reads
+    it, its editor file, its selection and history, and what changes it; `rig_view/RigView` — the rig
+    seen, by a renderer of its own; and `panels/RigPanel`, the tab both are shown in (the rig document,
+    below);
   - `panels/` — the `Hierarchy` tree, the `Inspector` with its widgets, the `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (which rows are closed and a rename under way; the
     sprite filter; the log's lines and its debug toggle; the unregistered files, the form and the sound
@@ -68,7 +72,9 @@ the ImGui integration's rules.
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, its kinds' parts `Parts2D` and `Parts3D`, `Selection`, `history` — `History(Scene)`, over either kind's store — `clipboard`, `tags`, `instances`, `parenting`,
   `TileEdits`, `AnimatorEdits`, `Collections` — a scene's named lists of entities — `Authoring` —
-  what the editor keeps beside a scene or prefab — and `fitting`, bodies fitted to what they draw), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
+  what the editor keeps beside a scene or prefab — and `fitting`, bodies fitted to what they draw),
+  `rig_document/` (`RigDocument`, its `history`, `RigAuthoring` — what the editor keeps beside a rig —
+  `angles`, `sides` and the `starter` a new rig is), `rig_view/` (`RigView` and its `picking`), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
   `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`, and `GameLibraries` — the one loaded and those a play still runs on), `project/`
@@ -682,6 +688,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   `src/tools/asset_registry/CLAUDE.md`) — the same calls `asset-reg -- add` makes, built for the app's
   target — so a name is checked and a uuid minted exactly as the command line does. A failure is a
   sentence in the status line, never the end of the editor.
+- **A rig double-clicked in the Assets panel opens in the Rig tab** (the rig document, below), and
+  Rig → New rig makes one; both are also on its context menu and the panel's right-click.
 - **File → New 2D scene and New 3D scene** each write an empty `scenes/<name>.json` of their kind
   beside the registry's others, register it and open it (asking first over unsaved edits); a file already there is refused. New prefab is the
   same for a prefab (Prefab instances, above), and New animator for an animator (Animators, above). The
@@ -1071,6 +1079,132 @@ what it is fitted to.
   `{ transform, text }` writing "Text" in it, tagged `text`, and dropped on a text's Font it sets that.
   The font is a registry picker; the string, size, color and alignment are reflection's.
 
+## The rig document (`rig_document/`, `rig_view/`, `panels/RigPanel.zig`)
+
+**A rig is edited in a tab of its own, the Rig panel, beside the scene** — opened from the Assets
+panel's Rigs, made new by Rig → New rig — with its own selection, undo and save, while the scene, its
+panels and its unsaved edits stay as they are behind it. One rig at a time (`Application.rig`, on the
+heap); opening another saves the open one first.
+
+- **A document of its own, not a third kind of `Document(format)`.** `Document` is generic over a
+  scene's *store* — entities of components keyed by uuid, which its selection, clipboard, tags,
+  parents, collections and history all are about; a rig is bones, slots and parts named in lists, so
+  each of those would be an arm a rig refuses, the "runtime union" the scene document avoids. What it
+  shares is the editor's machinery, not the scene document's code: the frame's session — begun at the
+  top of `onRender`, committed once no widget and no drag is held — undo by diffing, the commands, the
+  panels' declaration, the registry's one write path, the status line and the editor file beside what
+  it edits.
+- **Undo diffs whole copies** (`rig_document/history.zig`): a session copies the rig and its editor
+  file and compares, at its end, the bytes each saves; a change is one command of the copy before and
+  after, restored whole — a reparent that reorders the bones included. A rig is a few kilobytes, so the
+  copy per gesture costs nothing a finer scheme would save. Unsaved is a place in the history, as a
+  scene's is.
+- **The rig as the engine reads it, edited in place** (`asset.Rig`, every slice in the document's
+  arena): a widget writes into a bone, a list that grows is a new slice, and each commit takes the rig
+  from the history's copy (`asset.plain_data.copy`, the one deep copy the formats, the engine's
+  skeletons and the editor share), dropping what the edits left behind. Whatever holds an index into
+  the bones across frames — a drag in the view, a click to cycle — holds the document's `revision`
+  with it, moved whenever the bones may be replaced, reordered or fewer, and lets go when it moved. Every edit is made whole or not at all —
+  the lists an edit needs made before any is set — so out of memory leaves a rig the engine reads.
+- **Saved in the engine's own form** (`asset.Rig.write`, `src/assets/CLAUDE.md`), refused — the file
+  left as it was, the reason by name in the status line — when the engine would refuse to read it
+  (`Rig.validate`). A rig saved unchanged writes the bytes it was read from once it is in that form.
+- **Autosaved two seconds after its last change** (`RigDocument.tick`, between frames, with no gesture
+  open), as well as by Save: the editor's unsaved-edit guard asks before it closes, but nothing of it
+  covers a crash, and a rig is what someone builds for an hour at a time. One the engine would refuse
+  is tried once and again after the next change; closing the tab or opening another rig saves first,
+  and asks only when the save is refused (`Confirm.close_rig`, `.open_rig`). Closing the editor or
+  switching projects asks over every document with unsaved changes, the rig named among them
+  (`Application.hasUnsavedEdits`, `describeUnsaved`), and Don't save drops the rig's too. Revert asks
+  (`.revert_rig`). A save the build watches reloads the assets, as any save does.
+- **Never written over what changed on disk** (`RigDocument.checkDisk`, the bytes last read or written
+  hashed): the art studio's scripts rewrite rigs. Once a second, between frames, a file changed by
+  something else is read again at once while the rig has no unsaved change; with one, every save —
+  autosave or Save — waits, and the Rig tab asks, in the tab rather than a dialog that stops
+  everything: **Reload from disk** or **Keep mine**. The editor file is watched the same way.
+- **An editor file that cannot be read is never written over** (`RigDocument.authoring_refused`): a
+  typo, an unknown field or a newer version opens it as empty — its poses and references not shown —
+  and the rig still saves, the status line and the tab saying the file is left as it is, until it is
+  fixed and read again, or the user chooses **Write over it**. Not opened as empty and saved: the next
+  autosave would have written the defaults over what it held.
+- **What the editor keeps beside a rig** — whether sides are linked, the test pose and the named
+  poses, the reference images, the ruler's head height and the previews' scale — is
+  `<stem>.editor.json` (`RigAuthoring`, `{"format":"egg9.rig_editor","version":1,"data":{…}}`), as
+  fitted bodies are beside a scene: committed with the rig, read with it, saved after it, written once
+  it holds anything, never read by a build or a game. The rig file stays exactly the engine's.
+  Edits to it are undone with the rig's.
+- **Its own tree and properties, in its tab** (`panels/RigPanel.zig`), not the Hierarchy and the
+  Inspector, which stay the scene's: the bones as a tree — a click selects, a drag onto a bone hangs it
+  there, onto the space below makes it a root — the rig drawn in the middle, and on the right the
+  selected bone, its part, the slots' draw order, the test poses, the reference images and the teaching
+  aids' measures. Drawn by hand, not by the inspector's reflection, which refuses the slices a rig
+  holds its names in.
+- **While its tab is in front** (`Application.rig_front`: which document's panel last took the focus —
+  the Rig tab, or the Viewport, Hierarchy or Inspector — by `panels.followFocus`), Save, Revert,
+  Undo, Redo, Delete, Rename and Frame are the rig's, and the scene's own edits are off — the scene is
+  not what is seen (`Commands.findForRig`). Not the window focused this frame: opening a menu or the
+  palette focuses the menu bar or the popup, and Edit → Undo chosen there acts on what was in front
+  before it. The Assets and the Log are neither document's, and leave it. The rig's own commands — New rig, Add bone, Build, Pose,
+  Back to rest, Save pose, Link sides, Close rig — are in the Rig menu and offered whenever a rig is
+  open.
+- **Drawn as the game draws it** (`rig_view/RigView.zig`): its shapes, sprites and silhouettes by a
+  `Renderer2D` of the view's own through the engine's hand-off (`engine.RigFigure`), posed through a
+  `rig2d.RigSet`. Its own renderer and viewport, since a renderer draws one output a frame and the rig
+  is beside the scene; a second renderer draws the previews. The skeleton is made again only when the
+  rig's bytes change; one the engine refuses keeps the last drawn, the reason over the view. **Its world
+  is in the rig's pixels** — the figure placed scaled by its `pixels_per_unit` — so a bone's place, a
+  drag's point and a typed number are one unit.
+- **Bones are lines from joint to end over the figure**, the selected one red, its joint and end
+  handles. Built at rest, a drag of its joint moves it (and what hangs from it), of its end sets its turn
+  and length; X, Y, length and both angles are typed — **World angle** (0 right, 90 up) and **To
+  parent**, what the file stores, each turned into the other through the engine's own composition
+  (`rig_document/angles.zig`). Reparenting keeps a bone where it rests, its own scale and shear kept,
+  the bones reordered parents first — refused, saying why, between parents that are scaled, sheared
+  or mirrored, where its place and size could not both be kept. Deleting takes what is under the bone,
+  the slots on them, the parts only they show, every constraint, group entry and mask entry naming
+  them, and their turns and reaches in every test pose; undo is the net, so nothing asks. A mesh the
+  rig keeps weighted to or laid on one of them refuses the deletion, naming the part: its weights are
+  art, which dropping a bone would change without anyone choosing how. Renaming renames every
+  reference in the rig and in every test pose, and the slot and part named as the bone was, so a bone
+  and its shape keep one name; a clip naming the bone, its slot or its part by the old name is then
+  refused by the build's check of the clip against its rig (`RigClip.checkAgainst`), named, to be
+  renamed in the clip.
+- **An edit is refused where it would leave a rig the engine refuses** (`refuseUnreadable`, after a
+  deletion and a reparent): the rig put back as it was and why in the status line — an ik chain whose
+  child would no longer hang from its parent, named — never found later by a save that will not write.
+- **A click picks what is under the cursor, the frontmost first; a click again in one place takes the
+  next** (`rig_view/picking.zig`) — a near arm drawn over a far one never hides it — and the tree picks
+  any bone.
+- **A shape per bone**: a bone added has a capsule along it in a slot of its own, drawn in front; a
+  shape's kind, length, widths, overlaps, roundness and color are edited; **Shows** picks which of the
+  rig's parts the bone's slot shows, and **Show a new shape** on a slot showing a sprite adds a shape
+  the slot shows instead, the sprite's part kept among the parts; **Far side (darker)** sets
+  its slot's tone in its group (`starter.far_tone`) where a group draws it. A shape as long as its bone
+  stays so as the bone's length changes, and a bone hanging at its end stays there
+  (`RigDocument.followEdits`). The draw order is the slots', moved up and down.
+- **Linked sides** (on by default, a toggle kept in the editor file): an edit to a bone ending `_l` or
+  `_r` copies its place, turn, length and shape to its other side (`sides.zig`) — the far side's tone
+  stays its own. Built at rest only: a test pose turns each side on its own. Found as a difference from
+  the last frame, for the selected bone alone, so it follows every way a bone is edited.
+- **Posing tests proportions without clips**: the rest stays as built, and a test pose lays over it
+  the game's own levers — each bone's turn from rest and the roots' move (a crouch) as overrides, each
+  ik chain's reach as its target — so the engine's solver bends what it bends in the game. A press on a
+  bone turns it, on a bone an ik chain ends at reaches with the chain, on a root's joint moves the roots.
+  Poses are kept by name (Save pose) and shown again; Back to rest clears. The line over the view says
+  what the rest is: what every clip is relative to, a side-view A-pose with the arms forward.
+- **Reference images are textures of the project's**, picked or dropped from the Assets panel, drawn
+  under the figure at their place, scale and opacity. Not a file picked from anywhere: the editor has
+  no single-file picker, and an image is drawn once it is a texture the build baked — registering one is
+  a click in Unregistered.
+- **Teaching aids, always shown**: a ruler beside the figure counting its height in heads — the span
+  of the shape on the bone named `head`, or a height set — and in the view's corner the figure at
+  about the size the game shows it and as a black silhouette.
+- **A new rig is a starter** (`rig_document/starter.zig`): a side-view A-pose of eleven bones — a root
+  between the feet, a torso, a head, and upper and lower arms and legs in `_l` and `_r` pairs — each in
+  a shape, the far side drawn first and toned darker in one outlined body group, and an ik chain per
+  limb reaching for nothing until a hand or a foot is dragged. Written and registered through the
+  registry's one write path, as every new file is.
+
 ## The inspector (`panels/Inspector.zig`)
 
 - **The Hierarchy and the Inspector are written once for either kind** (`For(format)` in each), and
@@ -1280,6 +1414,11 @@ what it is fitted to.
 - Registering a collision mesh of a model already registered as a mesh: the model is named, so the
   Unregistered list does not offer it again; the command line does (`asset-reg -- add
   --collision-mesh=`).
+- In the rig document: clips — opened, scrubbed, a key nudged, played (next); a timeline of keys and
+  easing; meshes and their weights; groups, masks and constraints edited (kept and saved as they are,
+  and kept in step when a bone is renamed or removed; a mesh weighted to a bone refuses its removal); a
+  reference image dragged in the view; a rig
+  drawn in a scene's edit view.
 - In the 3D view: thumbnails of meshes in the Assets panel; top, front and side orthographic views;
   snapping a drop or a move to a surface's normal; a grid and outlines drawn with the scene's depth; a
   light's reach and a sun's shadow volume drawn. Prefabs in a 3D scene wait for the engine's.

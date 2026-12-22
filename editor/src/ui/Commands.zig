@@ -8,6 +8,10 @@
 //! (`runAsked`), inside the frame's history session, so an action from a context menu is one undo step
 //! like any other edit.
 //!
+//! **What acts on the document in front acts on the rig while its tab is in front** (`findForRig`):
+//! Save, Revert, Undo, Redo, Delete, Rename and Frame are the rig's then, and the scene's own edits are
+//! off; the rig's own commands are offered whenever a rig is open.
+//!
 //! **Four rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits
 //! the scene (`Spec.edits`) is off while the game plays, wherever it is offered. An action that is a
 //! scene's alone (`Spec.only_scene`) — moving to the top, saving a selection as a prefab, making a
@@ -81,6 +85,14 @@ pub const Id = enum {
     export_game,
     new_project,
     open_project,
+    new_rig,
+    add_bone,
+    rig_build,
+    rig_pose,
+    rig_rest,
+    save_pose,
+    link_sides,
+    close_rig,
 };
 
 /// A key and the modifiers held with it. `ctrl` is Cmd on a Mac, as ImGui maps it there.
@@ -174,6 +186,14 @@ pub fn spec(id: Id) Spec {
         .export_game => .{ .label = "Export…", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
         .new_project => .{ .label = "New project…", .icon = icons.new_project, .only_scene = true, .tooltip = "Make a project, build it and open it here" },
         .open_project => .{ .label = "Open project…", .icon = icons.open_project, .only_scene = true, .tooltip = "Open another project here, built first if it never was" },
+        .new_rig => .{ .label = "New rig…", .icon = icons.rig, .edits = true, .tooltip = "Make a rig of a small side-view skeleton in shapes, register it and open it" },
+        .add_bone => .{ .label = "Add bone", .icon = icons.add, .edits = true, .tooltip = "A bone at the end of the selected one, or at the root, with a capsule along it" },
+        .rig_build => .{ .label = "Build the rest pose", .icon = icons.rest, .tooltip = "Edit the rig as it rests: what every clip is relative to" },
+        .rig_pose => .{ .label = "Pose to test", .icon = icons.pose, .tooltip = "Turn bones and drag hands and feet to test the proportions, the rest left as built" },
+        .rig_rest => .{ .label = "Back to rest", .icon = icons.rest, .edits = true, .tooltip = "The test pose back at the rest: nothing turned, moved or reached for" },
+        .save_pose => .{ .label = "Save pose…", .icon = icons.pose, .edits = true, .tooltip = "Keep the test pose by name beside the rig, to show again" },
+        .link_sides => .{ .label = "Link sides", .icon = icons.link, .edits = true, .tooltip = "An edit to a bone ending _l or _r copied to its other side: its place, turn, length and shape" },
+        .close_rig => .{ .label = "Close rig", .icon = icons.back, .tooltip = "Close the rig open in the Rig tab, saved first" },
     };
 }
 
@@ -300,8 +320,37 @@ pub fn runAsked(self: *Commands, app: *Application) (document_file.Document(.sce
 
 /// The state of `id` in the editor as it is: the one place each command's condition is written.
 fn find(app: *Application, id: Id) State {
+    if (findForRig(app, id)) |state| return state;
     return switch (app.editing()) {
         inline else => |document, format| findIn(format, app, document, id),
+    };
+}
+
+/// `find` for the rig's own commands, and — while the rig is in front (`Application.rig_front`) — for
+/// what acts on the document in front: saved, reverted, undone, deleted and framed on the rig, and the
+/// scene's own edits off, since the scene is not what is seen. `null` for a command the scene decides.
+fn findForRig(app: *Application, id: Id) ?State {
+    const label = spec(id).label;
+    const open = app.rig != null;
+    switch (id) {
+        .new_rig => return .{ .enabled = true, .label = label },
+        .add_bone, .rig_rest, .save_pose, .close_rig => return .{ .enabled = open, .label = label },
+        .rig_build => return .{ .enabled = open, .label = label, .checked = if (app.rig) |rig| rig.mode == .build else false },
+        .rig_pose => return .{ .enabled = open, .label = label, .checked = if (app.rig) |rig| rig.mode == .pose else false },
+        .link_sides => return .{ .enabled = open, .label = label, .checked = if (app.rig) |rig| rig.authoring.link_sides else false },
+        else => {},
+    }
+    const rig = app.rig orelse return null;
+    if (!app.rig_front) return null;
+    return switch (id) {
+        .save => .{ .enabled = true, .label = label },
+        .revert => .{ .enabled = rig.isDirty(), .label = label },
+        .undo => .{ .enabled = rig.history.canUndo(), .label = label },
+        .redo => .{ .enabled = rig.history.canRedo(), .label = label },
+        .delete, .rename => .{ .enabled = rig.selected != null, .label = label },
+        .frame_selection => .{ .enabled = true, .label = label },
+        .cut, .copy, .paste, .duplicate, .select_all, .new_entity, .new_child, .unparent, .save_as_prefab, .new_collection, .brush => .{ .enabled = false, .label = label },
+        else => null,
     };
 }
 
@@ -351,6 +400,8 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         },
         .back_to_scene => .{ .enabled = app.prefab_document != null, .label = label },
         .save, .paste, .select_all, .new_entity, .command_palette, .new_scene_2d, .new_scene_3d, .new_prefab, .new_animator, .reset_layout => .{ .enabled = true, .label = label },
+        // The rig's, decided by `findForRig` before this.
+        .new_rig, .add_bone, .rig_build, .rig_pose, .rig_rest, .save_pose, .link_sides, .close_rig => unreachable,
     };
 }
 
@@ -361,6 +412,7 @@ fn hasParented(comptime format: Format, document: *document_file.Document(format
 
 /// What `id` does: the one place each command's effect is written.
 fn run(app: *Application, id: Id) !void {
+    if (try runForRig(app, id)) return;
     switch (app.editing()) {
         inline else => |document, format| try runIn(format, app, document, id),
     }
@@ -370,7 +422,10 @@ fn run(app: *Application, id: Id) !void {
 fn runIn(comptime format: Format, app: *Application, document: *document_file.Document(format), id: Id) !void {
     switch (id) {
         .save => try document.save(),
-        .revert => app.confirm = .revert,
+        .revert => {
+            app.clearConfirm();
+            app.confirm = .revert;
+        },
         .undo => try document.undo(),
         .redo => try document.redo(),
         .cut => try document.cutSelection(),
@@ -419,7 +474,49 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .export_game => app.project_dialog.begin(.export_game, app),
         .new_project => app.project_dialog.begin(.new_project, app),
         .open_project => app.folder_pick = .open_project,
+        // The rig's, run by `runForRig` before this.
+        .new_rig, .add_bone, .rig_build, .rig_pose, .rig_rest, .save_pose, .link_sides, .close_rig => unreachable,
     }
+}
+
+/// `run` for what `findForRig` decides; whether it was one.
+fn runForRig(app: *Application, id: Id) std.mem.Allocator.Error!bool {
+    switch (id) {
+        .new_rig => app.naming.begin(.new_rig, ""),
+        .close_rig => try app.closeRig(false),
+        else => {
+            const rig = app.rig orelse return false;
+            switch (id) {
+                .add_bone => _ = try rig.addBone(rig.selected),
+                .rig_build => rig.mode = .build,
+                .rig_pose => rig.mode = .pose,
+                .rig_rest => rig.restPose(),
+                .save_pose => app.naming.begin(.save_pose, ""),
+                .link_sides => rig.authoring.link_sides = !rig.authoring.link_sides,
+                else => {
+                    if (!app.rig_front) return false;
+                    switch (id) {
+                        .save => _ = try rig.save(),
+                        .revert => {
+                            app.clearConfirm();
+                            app.confirm = .revert_rig;
+                        },
+                        .undo => try rig.undo(),
+                        .redo => try rig.redo(),
+                        // One refused is said in the status line by the document.
+                        .delete => if (rig.selected) |bone| rig.removeBone(bone) catch |err| switch (err) {
+                            error.OutOfMemory => |e| return e,
+                            error.BoneLastRoot, error.BoneInMesh, error.RigWouldBeRefused => {},
+                        },
+                        .rename => app.rig_panel.focus_name = true,
+                        .frame_selection => app.rig_view.frameRig(),
+                        else => return false,
+                    }
+                },
+            }
+        },
+    }
+    return true;
 }
 
 fn keyName(key: ig.Key) []const u8 {

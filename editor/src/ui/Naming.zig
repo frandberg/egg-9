@@ -17,7 +17,7 @@ const Naming = @This();
 purpose: ?Purpose = null,
 text: [64:0]u8 = @splat(0),
 
-pub const Purpose = enum { new_scene_2d, new_scene_3d, new_prefab, new_animator, save_as_prefab, new_collection };
+pub const Purpose = enum { new_scene_2d, new_scene_3d, new_prefab, new_animator, save_as_prefab, new_collection, new_rig, save_pose };
 
 /// The dialog's title: what it makes. One popup whatever the purpose, its id after the `###`.
 fn titleOf(purpose: Purpose) [:0]const u8 {
@@ -28,6 +28,8 @@ fn titleOf(purpose: Purpose) [:0]const u8 {
         .new_animator => "New animator###naming",
         .save_as_prefab => "Save as prefab###naming",
         .new_collection => "New collection###naming",
+        .new_rig => "New rig###naming",
+        .save_pose => "Save pose###naming",
     };
 }
 
@@ -50,6 +52,8 @@ pub fn show(self: *Naming, app: *Application) (Application.OpenSceneError || err
         .new_animator => icons.animation ++ "  A new animator, registered, for an entity's Animation to name",
         .save_as_prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
         .new_collection => icons.collection ++ "  A new collection of the selected entities, its name a constant code finds them by",
+        .new_rig => icons.rig ++ "  A new rig, a small side-view skeleton in shapes to start from, registered and opened",
+        .save_pose => icons.pose ++ "  The test pose kept by name beside the rig, to show again",
     }));
     // What is under it stops being the scene's own: code naming those entities by the scene's names
     // will not build until it names them through the prefab.
@@ -78,5 +82,7 @@ pub fn show(self: *Naming, app: *Application) (Application.OpenSceneError || err
         .new_collection => switch (app.editing()) {
             inline else => |document| try document.collectSelection(name),
         },
+        .new_rig => try app.createRig(name),
+        .save_pose => if (app.rig) |rig| try rig.savePose(name),
     }
 }

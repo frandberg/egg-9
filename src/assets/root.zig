@@ -56,6 +56,9 @@ pub const SoundClip = format.SoundClip;
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with — this module's, and an
 /// app's own files — checked by one function.
 pub const envelope = format.envelope;
+/// Plain data — a format's structs — copied whole, compared by content and written as one line of
+/// JSON its defaults left out (`format/plain_data.zig`).
+pub const plain_data = format.plain_data;
 /// A game's own components described — names, fields, kinds and defaults — as its library exports
 /// them for an editor built without the game.
 pub const game_components = format.game_components;
