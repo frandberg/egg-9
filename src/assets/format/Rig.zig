@@ -1,10 +1,10 @@
 //! The rig format: a 2D skeleton of bones, the slots its parts are drawn in, and the parts — atlas
-//! sprites — that a slot can show. What a clip (`RigClip.zig`) animates, and what entities name to be
+//! sprites, or shapes in one color — that a slot can show. What a clip (`RigClip.zig`) animates, and what entities name to be
 //! drawn as a jointed figure (`engine.rig2d`).
 //!
 //! ```json
 //! {
-//!   "format": "egg9.rig", "version": 7,
+//!   "format": "egg9.rig", "version": 8,
 //!   "pixels_per_unit": 100,
 //!   "bones": [
 //!     { "name": "root" },
@@ -23,7 +23,9 @@
 //!     { "name": "sword", "atlas": "<atlas uuid>", "sprite": "sword", "x": 28, "rotation": -90,
 //!       "points": [{ "name": "tip", "x": 40 }] },
 //!     { "name": "belly", "atlas": "<atlas uuid>", "sprite": "belly", "y": 20,
-//!       "mesh": { "grid": { "columns": 2, "rows": 4 }, "bone": "torso", "skin": { "bones": ["root", "torso"] } } }
+//!       "mesh": { "grid": { "columns": 2, "rows": 4 }, "bone": "torso", "skin": { "bones": ["root", "torso"] } } },
+//!     { "name": "arm_r_shape", "shape": { "kind": "rounded", "length": 30, "widths": [10, 8], "overlaps": [4, 1],
+//!       "roundness": 1, "color": "#8b5a37" } }
 //!   ],
 //!   "constraints": [
 //!     { "name": "reach_r", "ik": { "bones": ["torso", "arm_r"], "target": "hand_target", "bend": "negative" } },
@@ -58,6 +60,13 @@
 //! file order, the first behind. **An attachment is a part**: an atlas sprite placed on the bone of the
 //! slot showing it, its center at (`x`, `y`) turned and scaled as it says, with named points — a blade's
 //! tip, a grip — that a game reads where they are. Any slot may show any attachment.
+//!
+//! **A part may be a shape in one color instead of a sprite** (`shape`, `Shape`): a rounded box or an
+//! ellipse laid along its frame's x axis — from its head at the attachment's (`x`, `y`) to its tail
+//! `length` on, reaching `overlaps` before the head and past the tail so neighbors overlap at a joint —
+//! `widths` wide at its head and its tail, so it tapers. What a figure's proportions are built from
+//! before any art exists; the part is later given a sprite in its place, the slots and clips naming it
+//! as they did.
 //!
 //! **A part may be a mesh** (`mesh`): its sprite drawn as triangles whose corners move apart, so it
 //! squashes, stretches and bends where a quad could only turn and scale. Its vertices are places on the
@@ -94,8 +103,8 @@
 //! **Versions.** A version-1 file is read as a version-2 file without meshes, either as a version-3
 //! file without constraints, any before 4 as a version-4 file without groups, any before 5 as a
 //! version-5 file whose groups are lit in the world and edge every slot, any before 6 as a version-6
-//! file whose ik constraints neither compress nor stretch one bone, and any as a version-7 file
-//! without masks: the version says which reader a file
+//! file whose ik constraints neither compress nor stretch one bone, any before 7 as a version-7 file
+//! without masks, and any as a version-8 file without shapes: the version says which reader a file
 //! needs, so a reader of an older version refuses a file that may hold what it lacks by its version, not
 //! by a field it does not know.
 //!
@@ -113,7 +122,7 @@ const Rig = @This();
 pub const MetaData = struct {};
 
 pub const format_name = "egg9.rig";
-pub const format_version = 7;
+pub const format_version = 8;
 /// The oldest version read, as a file of this version without what later ones added.
 pub const oldest_format_version = 1;
 
@@ -159,13 +168,16 @@ pub const Slot = struct {
     color: [4]f32 = .{ 1, 1, 1, 1 },
 };
 
+/// A part: an atlas's sprite (`atlas` and `sprite`), or a shape (`shape`) — exactly one of them.
 pub const Attachment = struct {
     name: []const u8,
-    /// The atlas's uuid, as text.
-    atlas: []const u8,
-    /// A sprite name in that atlas.
-    sprite: []const u8,
-    /// The sprite's center, on the bone, in the rig's pixels.
+    /// The atlas's uuid, as text; none for a shape.
+    atlas: ?[]const u8 = null,
+    /// A sprite name in that atlas; none for a shape.
+    sprite: ?[]const u8 = null,
+    /// The part drawn as a shape in one color, in place of a sprite; none for a sprite.
+    shape: ?Shape = null,
+    /// A sprite's center, or a shape's head, on the bone, in the rig's pixels.
     x: f32 = 0,
     y: f32 = 0,
     rotation: f32 = 0,
@@ -174,9 +186,82 @@ pub const Attachment = struct {
     /// Named places on the part, in its own frame: what a game reads to spawn an effect at a blade's
     /// tip or line a weapon's grip up with a hand.
     points: []const Point = &.{},
-    /// The sprite drawn as a mesh, in place of its quad; none draws the quad.
+    /// The sprite drawn as a mesh, in place of its quad; none draws the quad. A shape has none.
     mesh: ?Mesh = null,
 };
+
+/// A part drawn as a shape in one flat color: laid along the part's x axis from its head at the origin
+/// to its tail `length` on, and reaching `overlaps[0]` before the head and `overlaps[1]` past the tail,
+/// so a limb's shape overlaps its neighbors at the joints; `widths[0]` wide across at the head end and
+/// `widths[1]` at the tail end, centered on the axis, so it tapers between. Its own length, not its
+/// bone's: an attachment is any slot's, on any bone. Placed, turned and scaled by its attachment as a
+/// sprite is — a bone stretched along or across stretches it — and drawn antialiased at any size.
+pub const Shape = struct {
+    kind: ShapeKind = .rounded,
+    /// From the head to the tail, in the rig's pixels: 0 or more.
+    length: f32,
+    /// How wide it is at the head end and at the tail end, in the rig's pixels: each above 0.
+    widths: [2]f32,
+    /// How far it reaches before the head and past the tail, in the rig's pixels: each 0 or more, the
+    /// whole of it — `length` and both — above 0.
+    overlaps: [2]f32 = .{ 0, 0 },
+    /// A rounded shape's ends, from 0 (square corners) to 1 (fully round, a capsule); none is 1. A
+    /// corner's radius is this much of the largest that end takes — half its width when the shape does
+    /// not taper, the circle touching the end and both sides when it does — both ends' made smaller
+    /// alike where the whole length cannot hold them, and none larger than the shape. An ellipse has
+    /// none.
+    roundness: ?f32 = null,
+    /// Its color as sRGB hex, `#rrggbb` or `#rrggbbaa` with a linear alpha — what a color picker shows;
+    /// multiplied by its slot's tint.
+    color: []const u8 = "#ffffff",
+
+    /// Its color's four channels: sRGB red, green and blue, then alpha. `validate` refuses a color it
+    /// cannot read.
+    pub fn readColor(self: Shape) [4]u8 {
+        return parseHexColor(self.color) orelse unreachable;
+    }
+
+    /// Refuses a shape that is not whole: a number not finite, a length or an overlap below 0 or a span
+    /// not above it, a width not above 0, a roundness not from 0 to 1 or on an ellipse, and a color that
+    /// is not `#rrggbb` or `#rrggbbaa` — what `Rig.validate` refuses of a rig's shapes, for a shape a
+    /// game hands a running rig.
+    pub fn validate(self: Shape) ShapeError!void {
+        try checkFinite(&.{ self.length, self.widths[0], self.widths[1], self.overlaps[0], self.overlaps[1] });
+        if (self.length < 0 or self.overlaps[0] < 0 or self.overlaps[1] < 0 or !(self.span() > 0)) return error.RigShapeLengthInvalid;
+        if (!(self.widths[0] > 0 and self.widths[1] > 0)) return error.RigShapeWidthInvalid;
+        if (self.roundness) |roundness| {
+            if (self.kind == .ellipse) return error.RigShapeRoundnessUnused;
+            // Not finite is outside 0 to 1 too: NaN compares false.
+            if (!(roundness >= 0 and roundness <= 1)) return error.RigShapeRoundnessInvalid;
+        }
+        if (parseHexColor(self.color) == null) return error.RigShapeColorInvalid;
+    }
+
+    /// From where it starts before the head to where it ends past the tail, in the rig's pixels.
+    pub fn span(self: Shape) f32 {
+        return self.overlaps[0] + self.length + self.overlaps[1];
+    }
+};
+
+pub const ShapeKind = enum {
+    /// A box with its corners rounded by `Shape.roundness` — a capsule fully round, a rectangle square.
+    rounded,
+    /// An ellipse filling the span and its width, egg-shaped when it tapers: its half-width at each
+    /// point along it the ellipse's, of the width there.
+    ellipse,
+};
+
+/// `#rrggbb` or `#rrggbbaa` as four bytes, alpha 255 when it is left out; none for other text.
+fn parseHexColor(text: []const u8) ?[4]u8 {
+    if (text.len != 7 and text.len != 9) return null;
+    if (text[0] != '#') return null;
+    var channels: [4]u8 = .{ 0, 0, 0, 255 };
+    var index: usize = 0;
+    while (1 + index * 2 < text.len) : (index += 1) {
+        channels[index] = std.fmt.parseInt(u8, text[1 + index * 2 ..][0..2], 16) catch return null;
+    }
+    return channels;
+}
 
 /// A part's sprite as triangles. Its vertices are given by `vertices` and `triangles` together or by
 /// `grid` alone. Weighted by `weights` or `skin`, or by neither, when it follows the bone of the slot
@@ -478,6 +563,20 @@ pub const ValidateError = error{
     RigSlotAttachmentMissing,
     RigAttachmentRepeated,
     RigAttachmentAtlasNotUuid,
+    /// An attachment that is neither a sprite — an atlas and a sprite name — nor a shape, or both.
+    RigAttachmentKindInvalid,
+    /// A shape's length or overlap below 0, or its span — the length and both overlaps — not above it.
+    RigShapeLengthInvalid,
+    /// A shape's width not above 0.
+    RigShapeWidthInvalid,
+    /// A roundness not from 0 to 1.
+    RigShapeRoundnessInvalid,
+    /// A roundness on an ellipse, whose outline it would not change.
+    RigShapeRoundnessUnused,
+    /// A color that is not `#rrggbb` or `#rrggbbaa`.
+    RigShapeColorInvalid,
+    /// A shape with a mesh: a mesh is a sprite's triangles.
+    RigShapeMeshUnsupported,
     RigPointRepeated,
     RigValueNotFinite,
     /// Neither vertices with triangles nor a grid, both, or vertices without triangles or triangles
@@ -588,8 +687,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Rig {
 
 /// Refuses a rig that is not whole: `pixels_per_unit` not positive and finite, no bone, a name empty or
 /// not UTF-8, two bones, slots, attachments or points of one attachment of one name, a parent not
-/// earlier among the bones, a slot on no bone or showing no attachment of the rig, an atlas that is not
-/// a version-4 uuid, a number that is not finite, a mesh that is not whole (`ValidateError`'s
+/// earlier among the bones, a slot on no bone or showing no attachment of the rig, an attachment neither
+/// a sprite nor a shape or both, an atlas that is not a version-4 uuid, a number that is not finite, a
+/// shape that is not whole (`RigShape…`), a mesh that is not whole (`ValidateError`'s
 /// `RigMesh…` errors), a constraint that is not (`RigConstraint…`), a group that is not
 /// (`RigGroup…`) and a mask that is not (`RigMask…`).
 pub fn validate(self: Rig) ValidateError!void {
@@ -606,8 +706,16 @@ pub fn validate(self: Rig) ValidateError!void {
     for (self.attachments, 0..) |attachment, index| {
         try checkName(attachment.name);
         if (findName(Attachment, self.attachments[0..index], attachment.name) != null) return error.RigAttachmentRepeated;
-        if (!isUuidText(attachment.atlas)) return error.RigAttachmentAtlasNotUuid;
-        try checkName(attachment.sprite);
+        if (attachment.shape) |shape| {
+            if (attachment.atlas != null or attachment.sprite != null) return error.RigAttachmentKindInvalid;
+            if (attachment.mesh != null) return error.RigShapeMeshUnsupported;
+            try shape.validate();
+        } else {
+            const atlas = attachment.atlas orelse return error.RigAttachmentKindInvalid;
+            const sprite = attachment.sprite orelse return error.RigAttachmentKindInvalid;
+            if (!isUuidText(atlas)) return error.RigAttachmentAtlasNotUuid;
+            try checkName(sprite);
+        }
         try checkFinite(&.{ attachment.x, attachment.y, attachment.rotation, attachment.scale_x, attachment.scale_y });
         for (attachment.points, 0..) |point, point_index| {
             try checkName(point.name);
@@ -672,6 +780,9 @@ pub fn isInMask(self: Rig, mask: Mask, bone: usize) bool {
     }
     return false;
 }
+
+/// What `Shape.validate` refuses.
+pub const ShapeError = error{ RigValueNotFinite, RigShapeLengthInvalid, RigShapeWidthInvalid, RigShapeRoundnessInvalid, RigShapeRoundnessUnused, RigShapeColorInvalid };
 
 fn validateGroup(self: Rig, group: Group) ValidateError!void {
     if (group.slots.len == 0) return error.RigGroupEmpty;
@@ -917,7 +1028,7 @@ test "a rig that is not whole is refused by name" {
     const Case = struct { error_name: anyerror, json: []const u8 };
     const cases = [_]Case{
         .{ .error_name = error.RigFileUnrecognized, .json = "{\"format\": \"egg9.tilemap\", \"version\": 1}" },
-        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 8, \"bones\": []}" },
+        .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 9, \"bones\": []}" },
         .{ .error_name = error.RigVersionUnsupported, .json = "{\"format\": \"egg9.rig\", \"version\": 0, \"bones\": []}" },
         .{ .error_name = error.RigBonesEmpty, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"bones\": []}" },
         .{ .error_name = error.RigPixelsPerUnitInvalid, .json = "{\"format\": \"egg9.rig\", \"version\": 1, \"pixels_per_unit\": 0, \"bones\": [{\"name\": \"a\"}]}" },
@@ -944,16 +1055,17 @@ test "a rig that is not whole is refused by name" {
     try std.testing.expectError(error.RigNameNotUtf8, (Rig{ .bones = &bad_name }).validate());
 }
 
-test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, any before 4 without groups, any before 5 lit in the world, any before 6 compressing nothing and any before 7 without masks" {
+test "a version-1 rig is read without meshes, a version-1 or 2 rig without constraints, any before 4 without groups, any before 5 lit in the world, any before 6 compressing nothing, any before 7 without masks and any before 8 without shapes" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const head = "\"bones\": [{\"name\": \"a\"}], \"attachments\": [{\"name\": \"x\", \"atlas\": \"" ++ test_atlas ++ "\", \"sprite\": \"x\"}]}";
-    for ([_][]const u8{ "1", "2", "3", "4", "5", "6", "7" }) |version| {
+    for ([_][]const u8{ "1", "2", "3", "4", "5", "6", "7", "8" }) |version| {
         const rig = try parse(arena.allocator(), try std.mem.concat(arena.allocator(), u8, &.{ "{\"format\": \"egg9.rig\", \"version\": ", version, ", ", head }));
         try std.testing.expectEqual(@as(?Mesh, null), rig.attachments[0].mesh);
         try std.testing.expectEqual(@as(usize, 0), rig.constraints.len);
         try std.testing.expectEqual(@as(usize, 0), rig.groups.len);
         try std.testing.expectEqual(@as(usize, 0), rig.masks.len);
+        try std.testing.expectEqual(@as(?Shape, null), rig.attachments[0].shape);
     }
     const v4 = try parse(arena.allocator(), "{\"format\": \"egg9.rig\", \"version\": 4, \"bones\": [{\"name\": \"a\"}], \"slots\": [{\"name\": \"s\", \"bone\": \"a\"}], " ++
         "\"groups\": [{\"name\": \"g\", \"slots\": [{\"slot\": \"s\"}]}]}");
@@ -1328,4 +1440,83 @@ test "a mask that is not whole is refused by name" {
         const json = try std.mem.concat(allocator, u8, &.{ mask_test_head, case.masks, "}" });
         try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, json));
     }
+}
+
+const shape_test_head = "{\"format\": \"egg9.rig\", \"version\": 8, \"bones\": [{\"name\": \"root\"}, {\"name\": \"arm\", \"parent\": \"root\", \"length\": 30}], " ++
+    "\"slots\": [{\"name\": \"arm\", \"bone\": \"arm\", \"attachment\": \"limb\"}], \"attachments\": ";
+
+test "a shape part is read with its defaults, its color in sRGB, and shown by a slot as any part is" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try parse(arena.allocator(), shape_test_head ++
+        \\[{"name": "limb", "shape": {"length": 30, "widths": [10, 8]}, "x": 2, "rotation": 5, "points": [{"name": "hand", "x": 30}]},
+        \\ {"name": "egg", "shape": {"kind": "ellipse", "length": 20, "widths": [16, 12], "overlaps": [1, 2], "color": "#8b5a3780"}},
+        \\ {"name": "box", "shape": {"length": 4, "widths": [6, 6], "roundness": 0, "color": "#0B0A11"}}]}
+    );
+    const limb = rig.attachments[0];
+    try std.testing.expectEqual(@as(?[]const u8, null), limb.atlas);
+    try std.testing.expectEqual(@as(?[]const u8, null), limb.sprite);
+    const shape = limb.shape.?;
+    // A rounded shape, fully round, white, reaching no further than its length.
+    try std.testing.expectEqual(ShapeKind.rounded, shape.kind);
+    try std.testing.expectEqual(@as(?f32, null), shape.roundness);
+    try std.testing.expectEqual([2]f32{ 0, 0 }, shape.overlaps);
+    try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, shape.readColor());
+    try std.testing.expectEqual(@as(f32, 30), shape.span());
+    try std.testing.expectEqual(@as(f32, 2), limb.x);
+    try std.testing.expectEqual(@as(f32, 30), limb.points[0].x);
+    const egg = rig.attachments[1].shape.?;
+    try std.testing.expectEqual(ShapeKind.ellipse, egg.kind);
+    try std.testing.expectEqual([2]f32{ 16, 12 }, egg.widths);
+    try std.testing.expectEqual(@as(f32, 23), egg.span());
+    try std.testing.expectEqual([4]u8{ 0x8b, 0x5a, 0x37, 0x80 }, egg.readColor());
+    // Either case of hex digit.
+    try std.testing.expectEqual([4]u8{ 0x0b, 0x0a, 0x11, 255 }, rig.attachments[2].shape.?.readColor());
+    try std.testing.expectEqual(@as(?f32, 0), rig.attachments[2].shape.?.roundness);
+    try std.testing.expectEqual(@as(?usize, 0), rig.findAttachment(rig.slots[0].attachment.?));
+}
+
+test "a shape that is not whole, and a part neither a sprite nor a shape or both, are refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const Case = struct { error_name: anyerror, attachments: []const u8 };
+    const cases = [_]Case{
+        .{ .error_name = error.RigAttachmentKindInvalid, .attachments = "[{\"name\": \"limb\"}]" },
+        .{ .error_name = error.RigAttachmentKindInvalid, .attachments = "[{\"name\": \"limb\", \"atlas\": \"" ++ test_atlas ++ "\"}]" },
+        .{ .error_name = error.RigAttachmentKindInvalid, .attachments = "[{\"name\": \"limb\", \"sprite\": \"arm\"}]" },
+        .{ .error_name = error.RigAttachmentKindInvalid, .attachments = "[{\"name\": \"limb\", \"atlas\": \"" ++ test_atlas ++ "\", \"sprite\": \"arm\", \"shape\": {\"length\": 1, \"widths\": [1, 1]}}]" },
+        .{ .error_name = error.RigAttachmentKindInvalid, .attachments = "[{\"name\": \"limb\", \"sprite\": \"arm\", \"shape\": {\"length\": 1, \"widths\": [1, 1]}}]" },
+        .{ .error_name = error.RigShapeMeshUnsupported, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 1, \"widths\": [1, 1]}, \"mesh\": {\"grid\": {\"columns\": 1, \"rows\": 1}}}]" },
+        .{ .error_name = error.RigShapeLengthInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": -1, \"widths\": [1, 1], \"overlaps\": [2, 2]}}]" },
+        .{ .error_name = error.RigShapeLengthInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 1], \"overlaps\": [-1, 0]}}]" },
+        .{ .error_name = error.RigShapeLengthInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 1], \"overlaps\": [0, -1]}}]" },
+        // A shape of no span at all.
+        .{ .error_name = error.RigShapeLengthInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 0, \"widths\": [1, 1]}}]" },
+        .{ .error_name = error.RigShapeWidthInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [0, 1]}}]" },
+        .{ .error_name = error.RigShapeWidthInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, -2]}}]" },
+        .{ .error_name = error.RigShapeRoundnessInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 1], \"roundness\": 1.5}}]" },
+        .{ .error_name = error.RigShapeRoundnessInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 1], \"roundness\": -0.5}}]" },
+        .{ .error_name = error.RigShapeRoundnessUnused, .attachments = "[{\"name\": \"limb\", \"shape\": {\"kind\": \"ellipse\", \"length\": 4, \"widths\": [1, 1], \"roundness\": 1}}]" },
+        .{ .error_name = error.RigShapeColorInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 1], \"color\": \"8b5a37\"}}]" },
+        .{ .error_name = error.RigShapeColorInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 1], \"color\": \"#8b5a3\"}}]" },
+        .{ .error_name = error.RigShapeColorInvalid, .attachments = "[{\"name\": \"limb\", \"shape\": {\"length\": 4, \"widths\": [1, 1], \"color\": \"#8b5a3g\"}}]" },
+        .{ .error_name = error.InvalidEnumTag, .attachments = "[{\"name\": \"limb\", \"shape\": {\"kind\": \"capsule\", \"length\": 4, \"widths\": [1, 1]}}]" },
+    };
+    for (cases) |case| {
+        const json = try std.mem.concat(allocator, u8, &.{ shape_test_head, case.attachments, "}" });
+        try std.testing.expectError(@as(ParseError, @errorCast(case.error_name)), parse(allocator, json));
+    }
+    // A shape of no length reaching past its head and tail has a span, and its ends at the bound pass.
+    _ = try parse(allocator, shape_test_head ++ "[{\"name\": \"limb\", \"shape\": {\"length\": 0, \"widths\": [1, 1], \"overlaps\": [1, 0], \"roundness\": 1}}]}");
+    _ = try parse(allocator, shape_test_head ++ "[{\"name\": \"limb\", \"shape\": {\"length\": 1, \"widths\": [1, 1], \"roundness\": 0}}]}");
+    // Values no JSON number spells, when a rig is made in code.
+    const bones = [_]Bone{.{ .name = "a" }};
+    const infinite = [_]Attachment{.{ .name = "x", .shape = .{ .length = std.math.inf(f32), .widths = .{ 1, 1 } } }};
+    try std.testing.expectError(error.RigValueNotFinite, (Rig{ .bones = &bones, .attachments = &infinite }).validate());
+    // A shape a game hands a running rig, checked by itself.
+    try std.testing.expectError(error.RigShapeColorInvalid, (Shape{ .length = 1, .widths = .{ 1, 1 }, .color = "red" }).validate());
+    try (Shape{ .length = 1, .widths = .{ 1, 1 } }).validate();
+    const nan_roundness = [_]Attachment{.{ .name = "x", .shape = .{ .length = 1, .widths = .{ 1, 1 }, .roundness = std.math.nan(f32) } }};
+    try std.testing.expectError(error.RigShapeRoundnessInvalid, (Rig{ .bones = &bones, .attachments = &nan_roundness }).validate());
 }

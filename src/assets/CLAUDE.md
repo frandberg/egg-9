@@ -278,7 +278,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 - **A rig is a 2D skeleton in a format of its own** (`format/Rig.zig`, `egg9.rig`): bones, each
   relative to its parent and after it in the file, the slots its parts are drawn in, in order, and the
-  parts — atlas sprites placed on a bone, with named points. **A rig clip is one animation of a rig**
+  parts — atlas sprites or shapes placed on a bone, with named points. **A rig clip is one animation of a rig**
   (`format/RigClip.zig`, `egg9.rig_clip`): tracks per bone and per slot relative to the rig's pose,
   draw orders and events, each key eased. Two kinds (`asset-reg -- add --rig=rigs/knight.json`,
   `--rig-clip=rigs/knight_attack.json`), copied as authored to `rigs/` and `rig_clips/`, parsed by the
@@ -309,6 +309,42 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     - **What a weight or a skin names is checked in the rig** (`validate`); what a deform names — a
       mesh of the rig, with as many vertices as it has offsets — is `checkAgainst`'s, as every name a
       clip holds is.
+  - **A part may be a shape instead of a sprite** (`Rig.Shape`, version 8): a rounded box or an
+    ellipse in one flat color, laid along the part's x axis from its head at the attachment's place to
+    its tail `length` on, reaching `overlaps` before the head and past the tail, `widths` wide at each
+    end — what a figure's proportions are built from on its bones before any art exists, a capsule
+    limb, a tapered torso, an egg of a head, and later given a sprite in its place with the slots and
+    clips naming it unchanged. **A part of its own kind, not a sprite stand-in**: a game loads and draws
+    it as it is, with no conversion, so a rig built in shapes runs before its art does.
+    - **One struct, exactly one of a sprite (`atlas` and `sprite`) or a `shape`**, as a constraint is
+      one of two kinds (`RigAttachmentKindInvalid`); a shape has no mesh (`RigShapeMeshUnsupported`),
+      a mesh being a sprite's triangles, and a clip's deform of one is refused as a quad's is
+      (`Mismatch.What.deform_not_mesh`). Everything else a part does — slots, attachment keys, a
+      game's swap, points, a group's silhouette — a shape does unchanged.
+    - **Two kinds, `rounded` and `ellipse`**: a capsule is a rounded shape fully round — `roundness`
+      1, its default — a rectangle one at 0, so three looks are two kinds. **Its roundness is a share
+      of the largest radius each end takes**: the circle touching the end and both sides, half the
+      end's width when the shape does not taper, both ends' made smaller alike where the length cannot
+      hold them, and none larger than the shape — a corner whose sides are nearly in line, on a shape
+      nearly no length long and steeply tapering, is rounded to no visible effect past that. Not half the end's width alone, which on a tapering shape leaves a flat at a fully
+      round end, the sides meeting it at a slant. **A tapering ellipse is an egg** — its half-width at
+      each point the ellipse's share of the straight taper's there — rather than refused, as the art
+      studio's prototype draws it; a roundness on an ellipse is refused (`RigShapeRoundnessUnused`),
+      since it would change nothing.
+    - **Its own `length`, not its bone's**: an attachment is any slot's on any bone, so a length read
+      from the bone would make one part two sizes in two slots, and the part could not be drawn
+      without the slot. What keeps a shape as long as its bone is whoever edits both.
+    - **A width at each end and an overlap at each end** (`widths`, `overlaps`, arrays of two, head
+      then tail): an upper arm thicker at the shoulder, a torso wider at the shoulders, a limb reaching
+      past its joints so neighbors overlap with no gap as the joint bends.
+    - **Its color is sRGB hex** (`#rrggbb`, or `#rrggbbaa` with a linear alpha): what a person picks
+      and what the art studio's prototype writes, where every other color of the rig is linear RGBA —
+      those are an outline's and a tint's, set by number, this one is art. Made linear where it is
+      drawn, and multiplied by its slot's tint as a sprite's texels are. A darker far limb is a
+      group's tone (`GroupSlot.tone`), not a second color.
+    - **What a shape refuses is `Shape.validate`'s** — a length or an overlap below 0 or no span at
+      all, a width not above 0, a roundness outside 0 to 1, a color it cannot read — each a
+      `RigShape…` error, called by `Rig.validate` and by a running rig taking a shape from the game.
   - **A rig may hold constraints** (`Rig.Constraint`, applied in file order after clips and the game
     have posed the bones): a `transform` constraint eases a bone toward another's transform, channel by
     channel by its mixes, in local or world space — a helper bone keeping a skinned joint from
@@ -393,12 +429,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     (`after` or `before` a slot it does not name), its slots are drawn together beside that slot; not,
     they take the places they hold. A key naming every slot is the whole order, as every key before
     version 5 is. Anchored both ways, or on a slot it names, is `RigClipDrawOrderAnchorInvalid`.
-  - **Versions grow by what they add**: a rig at version 7 and a clip at version 5 are read from
+  - **Versions grow by what they add**: a rig at version 8 and a clip at version 5 are read from
     version 1 (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without
     meshes or deforms, either a version-3 one without constraints or constraint tracks, a rig of any
     earlier version a version-4 one without groups, any before 5 a version-5 one whose groups are lit
     in the world and edge every slot, any before 6 a version-6 one whose ik constraints neither
-    compress nor stretch one bone, and any a version-7 one without masks, and a clip before 4 a
+    compress nor stretch one bone, any before 7 a version-7 one without masks, and any a version-8
+    one without shapes, and a clip before 4 a
     version-4 one without group tracks, any a version-5 one whose draw-order keys have no anchor. The version is
     bumped so that a reader of an older version refuses a file that may hold them by its version, not
     by an unknown field; an older file that holds them anyway is read, since nothing it means changes.

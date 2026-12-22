@@ -448,7 +448,8 @@ pub const Mismatch = struct {
         slot,
         attachment,
         draw_order,
-        /// A deform of a part drawn as its quad, which has no vertices to move; `name` the attachment.
+        /// A deform of a part drawn as its quad or as a shape, which has no vertices to move; `name` the
+        /// attachment.
         deform_not_mesh,
         /// A deform whose offsets are not one per vertex of its mesh; `name` the attachment.
         deform_miscounted,
@@ -613,19 +614,21 @@ test "a version-1 clip is read, and a deform with its keys' defaults" {
     try std.testing.expectEqual([2]f32{ 3, 4 }, deform.keys[0].offsets[1]);
 }
 
-test "what a clip names is checked against its rig: each bone, slot and attachment, a draw order's slots once each and its anchor, and a deform's mesh" {
+test "what a clip names is checked against its rig: each bone, slot and attachment, a draw order's slots once each and its anchor, and a deform's mesh, never a shape" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
     const rig = try Rig.parse(allocator,
-        \\{"format": "egg9.rig", "version": 2, "bones": [{"name": "root"}, {"name": "arm", "parent": "root"}],
+        \\{"format": "egg9.rig", "version": 8, "bones": [{"name": "root"}, {"name": "arm", "parent": "root"}],
         \\ "slots": [{"name": "body", "bone": "root"}, {"name": "hand", "bone": "arm"}],
         \\ "attachments": [{"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"},
         \\                 {"name": "flag", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "flag",
-        \\                  "mesh": {"vertices": [[0, 0], [1, 0], [0, 1]], "triangles": [[0, 1, 2]]}}]}
+        \\                  "mesh": {"vertices": [[0, 0], [1, 0], [0, 1]], "triangles": [[0, 1, 2]]}},
+        \\                 {"name": "limb", "shape": {"length": 10, "widths": [4, 3]}}]}
     );
     const head = "{\"format\": \"egg9.rig_clip\", \"version\": 2, \"rig\": \"" ++ test_rig_uuid ++ "\", \"duration\": 1";
-    const whole = try parse(allocator, head ++ ", \"bones\": [{\"bone\": \"arm\"}], \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"sword\"}], " ++
+    // A shape part is keyed as any part is.
+    const whole = try parse(allocator, head ++ ", \"bones\": [{\"bone\": \"arm\"}], \"slots\": [{\"slot\": \"hand\", \"attachment\": [{\"time\": 0, \"name\": \"sword\"}, {\"time\": 0.5, \"name\": \"limb\"}], " ++
         "\"deform\": [{\"attachment\": \"flag\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0], [0, 1], [1, 0]]}]}]}], \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"body\"]}]}");
     try std.testing.expectEqual(@as(?Mismatch, null), whole.checkAgainst(rig));
     // A draw order naming some slots places those alone, anchored or not.
@@ -644,6 +647,8 @@ test "what a clip names is checked against its rig: each bone, slot and attachme
         .{ .what = .draw_order, .name = "hat", .json = head ++ ", \"draw_order\": [{\"time\": 0, \"order\": [\"hand\", \"hat\"]}]}" },
         .{ .what = .attachment, .name = "cape", .json = head ++ ", \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"cape\", \"keys\": []}]}]}" },
         .{ .what = .deform_not_mesh, .name = "sword", .json = head ++ ", \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"sword\", \"keys\": [{\"time\": 0, \"offsets\": []}]}]}]}" },
+        // A shape has no vertices to move either.
+        .{ .what = .deform_not_mesh, .name = "limb", .json = head ++ ", \"slots\": [{\"slot\": \"hand\", \"deform\": [{\"attachment\": \"limb\", \"keys\": [{\"time\": 0, \"offsets\": []}]}]}]}" },
         // The flag has three vertices.
         .{ .what = .deform_miscounted, .name = "flag", .json = head ++ ", \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"flag\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0], [0, 0]]}]}]}]}" },
     };

@@ -58,10 +58,11 @@ pub fn findSkeleton(self: *RigAssets, assets: *AssetSet, handle: asset.RigHandle
     for (file.attachments, sizes) |attachment, *size| {
         size.* = .{ 0, 0 };
         if (attachment.mesh == null) continue;
-        const atlas_handle = asset.AtlasHandle.parse(attachment.atlas) catch unreachable; // the rig's own validation checked it
+        // The rig's own validation checked that a mesh is a sprite's, and its atlas a uuid.
+        const atlas_handle = asset.AtlasHandle.parse(attachment.atlas.?) catch unreachable;
         const atlas = try assets.loadAtlas(atlas_handle);
-        const index = atlas.find(attachment.sprite) orelse {
-            log.warn("rig {f}: atlas {f} has no sprite named '{s}'", .{ handle, atlas_handle, attachment.sprite });
+        const index = atlas.find(attachment.sprite.?) orelse {
+            log.warn("rig {f}: atlas {f} has no sprite named '{s}'", .{ handle, atlas_handle, attachment.sprite.? });
             return error.AtlasSpriteUnknown;
         };
         const sprite = atlas.sprite(index) orelse unreachable; // found above
@@ -134,11 +135,14 @@ pub fn findClipHandle(clip: *const rig2d.Clip) asset.RigClipHandle {
     return loaded.handle;
 }
 
-/// `part` with its name and points copied into memory kept for the world's life, as a rig's own parts
-/// are in its skeleton.
+/// `part` with its sprite's name or its shape's color, and its points, copied into memory kept for the
+/// world's life, as a rig's own parts are in its skeleton.
 pub fn keepPart(self: *RigAssets, part: rig2d.Skeleton.Attachment) std.mem.Allocator.Error!rig2d.Skeleton.Attachment {
     var kept = part;
-    kept.sprite = try self.added.allocator().dupe(u8, part.sprite);
+    switch (kept.source) {
+        .sprite => |*sprite| sprite.name = try self.added.allocator().dupe(u8, sprite.name),
+        .shape => |*shape| shape.color = try self.added.allocator().dupe(u8, shape.color),
+    }
     const points = try self.added.allocator().alloc(asset.Rig.Point, part.points.len);
     for (part.points, points) |point, *copied| copied.* = .{ .name = try self.added.allocator().dupe(u8, point.name), .x = point.x, .y = point.y, .rotation = point.rotation };
     kept.points = points;

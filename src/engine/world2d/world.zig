@@ -429,11 +429,7 @@ pub fn World(comptime GameComponents: type) type {
             _ = self.rigs.setPlacement(played, placement) catch unreachable; // made above; no target set yet
             const parts = try self.allocator.alloc(Renderer2D.RigPart, skeleton.attachments.len);
             defer self.allocator.free(parts);
-            for (skeleton.attachments, parts) |attachment, *part| part.* = .{
-                .atlas = attachment.atlas,
-                .sprite = attachment.sprite,
-                .mesh = if (attachment.mesh) |mesh| .{ .uvs = mesh.uvs, .triangles = mesh.triangles } else null,
-            };
+            for (skeleton.attachments, parts) |attachment, *part| part.* = drawnPart(attachment);
             const silhouettes = try makeSilhouettes(self.allocator, skeleton);
             defer freeSilhouettes(self.allocator, silhouettes);
             const drawn = try self.renderer.addRig(self.group, &self.assets, parts, silhouettes, placement);
@@ -446,6 +442,18 @@ pub fn World(comptime GameComponents: type) type {
                 self.rigs.play(played, resolved, .{}) catch unreachable;
             }
             return .{ .asset = rig.rig, .played = played, .drawn = drawn };
+        }
+
+        /// What the renderer draws of `attachment`, a part of a skeleton's or one the game added.
+        fn drawnPart(attachment: rig2d.Skeleton.Attachment) Renderer2D.RigPart {
+            return switch (attachment.source) {
+                .sprite => |sprite| .{ .sprite = .{
+                    .atlas = sprite.atlas,
+                    .sprite = sprite.name,
+                    .mesh = if (attachment.mesh) |mesh| .{ .uvs = mesh.uvs, .triangles = mesh.triangles } else null,
+                } },
+                .shape => |shape| .{ .shape = shape },
+            };
         }
 
         /// The silhouettes `skeleton`'s groups are drawn as, their lengths in the rig's pixels made the
@@ -852,19 +860,29 @@ pub fn World(comptime GameComponents: type) type {
             self.rigs.setAttachment(rig.played, slot.index, index) catch unreachable;
         }
 
-        /// A part added to `id`'s rig alone — a weapon its rig file does not name — drawn from `atlas`'s
-        /// sprite `sprite`, placed on the bone of the slot showing it, with named points; its index, which
-        /// `setRigPart` takes as `.added`. Its name and points are copied.
-        pub fn addRigPart(self: *World2D, id: Id, atlas: asset.AtlasHandle, sprite: []const u8, placement: rig2d.Skeleton.Local, points: []const asset.Rig.Point) (RigError || Renderer2D.AddRigError)!u16 {
+        /// What `addRigPart` fails with: the entity, and the renderer's resolving of the part — a shape that
+        /// is not whole (`asset.Rig.ShapeError`) among it.
+        pub const AddRigPartError = RigError || Renderer2D.AddRigError;
+
+        /// A part added to `id`'s rig alone — a weapon its rig file does not name, or a shape standing in for
+        /// art not yet drawn — drawn from `source`, a sprite of an atlas or a shape in one color, placed on
+        /// the bone of the slot showing it, with named points; its index, which `setRigPart` takes as
+        /// `.added`. Its names, color and points are copied. A shape is checked whole as a rig file's are.
+        pub fn addRigPart(self: *World2D, id: Id, source: rig2d.Skeleton.Attachment.Source, placement: rig2d.Skeleton.Local, points: []const asset.Rig.Point) AddRigPartError!u16 {
             const rig = try self.findRig(id);
-            const kept = try self.rig_assets.keepPart(.{ .placement = placement, .atlas = atlas, .sprite = sprite, .points = points });
+            // Checked before its copy is kept, which a refused shape would leave in the world's memory.
+            switch (source) {
+                .sprite => {},
+                .shape => |shape| try shape.validate(),
+            }
+            const kept = try self.rig_assets.keepPart(.{ .placement = placement, .source = source, .points = points });
             // The rig's room first, so neither the renderer nor the rig holds the part without the other:
             // what fails after it — the renderer's resolving — leaves both as they were.
             self.rigs.reserveAttachment(rig.played) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 error.HandleStale, error.HandleInvalid => unreachable,
             };
-            const drawn = try self.renderer.addRigPart(rig.drawn, &self.assets, .{ .atlas = atlas, .sprite = kept.sprite });
+            const drawn = try self.renderer.addRigPart(rig.drawn, &self.assets, drawnPart(kept));
             // Reserved above, on the entity's live rig.
             const played = self.rigs.addAttachment(rig.played, kept) catch unreachable;
             // The renderer and the rig count the rig's parts alike.

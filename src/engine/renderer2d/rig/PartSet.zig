@@ -1,7 +1,8 @@
-//! The renderer's rigs: each a figure of parts — atlas sprites — drawn where its rig system posed them
-//! and placed by its entity as a whole, in a group, reached by a handle (`Renderer2D.addRig`). Each part
-//! is resolved once: a region part its quad in its own frame sized in pixels, a mesh part its triangles
-//! and where each vertex samples its page. A pose hands each drawn part a matrix in the rig's frame, or
+//! The renderer's rigs: each a figure of parts — atlas sprites and shapes — drawn where its rig system
+//! posed them and placed by its entity as a whole, in a group, reached by a handle (`Renderer2D.addRig`).
+//! Each part is resolved once: a region part its quad in its own frame sized in pixels — a sprite's, or
+//! a shape's solid quad cut to its outline — a mesh part its triangles and where each vertex samples its
+//! page. A pose hands each drawn part a matrix in the rig's frame, or
 //! a mesh part each vertex's place there, and the placement takes the whole figure into the world, so
 //! moving the entity re-places it without posing it again. Its parts are drawn in the pose's order at
 //! one depth, the first behind, a mesh's triangles in its order, and rigs in the order they were added.
@@ -35,8 +36,19 @@ pub const Handle = utils.SlotHandle(.rig_parts);
 
 pub const Silhouette = silhouette.Silhouette;
 
-/// A part a rig can draw: a sprite of an atlas, by name — its rectangle, or a mesh of its image.
-pub const Part = struct {
+/// A part a rig can draw: a sprite of an atlas, by name — its rectangle, or a mesh of its image — or a
+/// shape in one color.
+pub const Part = union(enum) {
+    sprite: SpritePart,
+    /// A rounded box or an ellipse laid along the part's x axis from its head at the origin, in pixels
+    /// as a sprite is, its color multiplied by a pose's tint; drawn as one solid quad cut to its outline,
+    /// antialiased at any size, turn and stretch, and lit flat. One that is not whole is refused by
+    /// `asset.Rig.Shape.validate`'s error.
+    shape: asset.Rig.Shape,
+};
+
+/// A part drawn from a sprite of an atlas, by name.
+pub const SpritePart = struct {
     atlas: asset.AtlasHandle,
     sprite: []const u8,
     /// The sprite's image drawn as these triangles, each vertex placed by the pose, rather than as its
@@ -76,7 +88,8 @@ pub const PartPose = struct {
 /// A part as resolved at its add.
 const Resolved = union(enum) {
     /// A region part's quad in its own frame, in pixels: its sprite's untrimmed size centered on the
-    /// origin, trimmed and flipped as its atlas says.
+    /// origin, trimmed and flipped as its atlas says, or a shape's quad around it, cut to it, its tint the
+    /// shape's color.
     region: SpritePass.Placed,
     mesh: ResolvedMesh,
 };
@@ -208,8 +221,9 @@ pub fn deinit(self: *PartSet) void {
 }
 
 /// What adding a rig or a part fails with: its atlas's load, a sprite its atlas lacks, a mesh part's
-/// sprite trimmed or rotated in its atlas — each logged with the name — and out of memory.
-pub const AddError = core.Assets.Error || error{ AtlasSpriteUnknown, RigMeshSpriteTrimmed };
+/// sprite trimmed or rotated in its atlas — each logged with the name — a shape that is not whole
+/// (`asset.Rig.ShapeError`, not logged: the caller handed it), and out of memory.
+pub const AddError = core.Assets.Error || asset.Rig.ShapeError || error{ AtlasSpriteUnknown, RigMeshSpriteTrimmed };
 
 /// A rig of `parts` and `silhouettes`, drawing none until posed, placed at `placement`, its atlases
 /// loaded into `assets`. The silhouettes are copied; at most 256, each of at most 255 members.
@@ -246,7 +260,14 @@ pub fn addPart(self: *PartSet, handle: Handle, assets: *AssetSet, part: Part) Ad
     return @intCast(entry.parts.items.len - 1);
 }
 
-fn resolvePart(self: *PartSet, assets: *AssetSet, part: Part) AddError!Resolved {
+fn resolvePart(self: *PartSet, assets: *AssetSet, given: Part) AddError!Resolved {
+    const part = switch (given) {
+        .sprite => |sprite| sprite,
+        .shape => |shape| {
+            try shape.validate();
+            return .{ .region = .fromQuad(makeShapeQuad(shape)) };
+        },
+    };
     const atlas = try assets.loadAtlas(part.atlas);
     const index = atlas.find(part.sprite) orelse {
         log.warn("atlas {f} has no sprite named '{s}'", .{ part.atlas, part.sprite });
@@ -283,6 +304,34 @@ fn resolvePart(self: *PartSet, assets: *AssetSet, part: Part) AddError!Resolved 
         .texcoords = texcoords,
         .triangles = try self.allocator.dupe([3]u16, mesh.triangles),
     } };
+}
+
+/// `shape`, a whole one, as its quad in its part's frame, in pixels: around its span — from `overlaps[0]` before the head at
+/// the origin to `overlaps[1]` past the tail — and as tall as its wider end, cut to its outline, its tint
+/// its color.
+fn makeShapeQuad(shape: asset.Rig.Shape) SpritePass.Quad {
+    const span = shape.span();
+    const height = @max(shape.widths[0], shape.widths[1]);
+    const color = shape.readColor();
+    const encoded: math.Color = .{
+        .r = @as(f32, @floatFromInt(color[0])) / 255,
+        .g = @as(f32, @floatFromInt(color[1])) / 255,
+        .b = @as(f32, @floatFromInt(color[2])) / 255,
+        .a = @as(f32, @floatFromInt(color[3])) / 255,
+    };
+    return .{
+        .transform = .{ .position = .{ .x = span / 2 - shape.overlaps[0], .y = 0, .z = 0 }, .scale = .{ .x = span, .y = height } },
+        .texture = null,
+        .tint = .decodeSrgb(encoded),
+        .coverage = switch (shape.kind) {
+            .rounded => .{ .rounded = .{
+                .aspect = span / height,
+                .half_heights = .{ shape.widths[0] / height / 2, shape.widths[1] / height / 2 },
+                .roundness = shape.roundness orelse 1,
+            } },
+            .ellipse => .{ .ellipse = .{ .taper = shape.widths[1] / shape.widths[0] } },
+        },
+    };
 }
 
 /// The rig drawing `poses`, in their order, from the next `render`, each of its silhouettes as
@@ -324,7 +373,9 @@ pub fn pose(self: *PartSet, handle: Handle, poses: []const PartPose, silhouettes
     for (poses) |part_pose| switch (entry.parts.items[part_pose.part]) {
         .region => |region| {
             var placed = region.placeBy(.fromMat4(part_pose.shape.matrix));
-            placed.data.tint = part_pose.tint;
+            // A sprite's quad is white; a shape's its color, which the pose's tint multiplies.
+            const own = region.data.tint;
+            placed.data.tint = .{ .r = own.r * part_pose.tint.r, .g = own.g * part_pose.tint.g, .b = own.b * part_pose.tint.b, .a = own.a * part_pose.tint.a };
             entry.posed.appendAssumeCapacity(.{ .quad = placed });
         },
         .mesh => |mesh| {
@@ -722,8 +773,8 @@ test "a mesh part samples its sprite's rect in the page, and draws its triangles
     const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
     // A region part and a mesh part of one sprite.
     const handle = try set.add(&assets, group, &.{
-        .{ .atlas = test_atlas, .sprite = "skin" },
-        .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &skin_uvs, .triangles = &skin_triangles } },
+        .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin" } },
+        .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &skin_uvs, .triangles = &skin_triangles } } },
     }, &.{}, (math.Transform2D{ .position = .{ .x = 10, .y = 0, .z = 2 } }).mat4());
 
     // The vertices bent: the top-right corner moved up a unit, the rest where the rectangle is.
@@ -783,7 +834,7 @@ test "a mesh part's vertices are copied, and a part added to the rig draws as a 
     // The mesh handed over is a buffer the caller reuses: the part keeps its own.
     var uvs = skin_uvs;
     var triangles = skin_triangles;
-    const part = try set.addPart(handle, &assets, .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &uvs, .triangles = &triangles } });
+    const part = try set.addPart(handle, &assets, .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &uvs, .triangles = &triangles } } });
     uvs = @splat(.{ 0, 0 });
     triangles = @splat(.{ 0, 0, 0 });
     var vertices = [_]math.Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 0, .y = -1 }, .{ .x = 2, .y = -1 }, .{ .x = 2, .y = 0 } };
@@ -804,8 +855,8 @@ test "a mesh member's triangles are drawn into its silhouette's region by its ra
     defer set.deinit();
     const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
     const handle = try set.add(&assets, group, &.{
-        .{ .atlas = test_atlas, .sprite = "skin" },
-        .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &skin_uvs, .triangles = &skin_triangles } },
+        .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin" } },
+        .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin", .mesh = .{ .uvs = &skin_uvs, .triangles = &skin_triangles } } },
     }, &.{.{ .members = &.{ .{}, .{} } }}, math.Matrix.identity(4, f32));
     // The region first, member 0; the mesh after it, member 1.
     const vertices = [_]math.Vec2f{ .{ .x = -1, .y = 0.5 }, .{ .x = -1, .y = -0.5 }, .{ .x = 1, .y = -0.5 }, .{ .x = 1, .y = 0.5 } };
@@ -831,6 +882,35 @@ test "a mesh member's triangles are drawn into its silhouette's region by its ra
     }
 }
 
+test "a shape part is a quad of its color around its span, cut to it, its tint the pose's times its color, and one not whole refused by name" {
+    var context: u8 = 0;
+    var assets: AssetSet = .init(std.testing.allocator, .{ .ctx = &context, .vtab = &OneAtlas.vtab });
+    defer assets.deinit();
+    var set = init(std.testing.allocator);
+    defer set.deinit();
+    const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
+    // 8 long from its head, reaching 1 before and past it — 10 from x −1 to 9, centered on 4 — and 4
+    // wide at its head and 2 at its tail: a quad 10 by 4, its box 2.5 heights long, half 0.5 and 0.25
+    // high at its ends. sRGB red is linear red.
+    const limb: asset.Rig.Shape = .{ .length = 8, .widths = .{ 4, 2 }, .overlaps = .{ 1, 1 }, .color = "#ff0000" };
+    const handle = try set.add(&assets, group, &.{.{ .shape = limb }}, &.{}, math.Matrix.identity(4, f32));
+    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) }, .tint = .{ .r = 1, .g = 1, .b = 1, .a = 0.5 } }}, &.{});
+    const quad = set.entries.get(handle).?.placed.items[0].quad;
+    try std.testing.expectEqual(@as(?Gpu.Texture.Handle, null), quad.texture);
+    try std.testing.expectEqual([3]f32{ 4, 0, 0 }, quad.data.affine.origin);
+    try std.testing.expectEqual([4]f32{ 10, 0, 0, 4 }, quad.data.affine.axes);
+    try std.testing.expectEqual(SpritePass.Quad.Rounded{ .aspect = 2.5, .half_heights = .{ 0.5, 0.25 } }, quad.data.coverage.rounded);
+    try std.testing.expectEqual(math.Color{ .r = 1, .g = 0, .b = 0, .a = 0.5 }, quad.data.tint);
+    // An ellipse tapers by its widths' ratio.
+    const egg = try set.addPart(handle, &assets, .{ .shape = .{ .kind = .ellipse, .length = 8, .widths = .{ 4, 2 } } });
+    try std.testing.expectEqual(@as(f32, 0.5), set.entries.get(handle).?.parts.items[egg].region.data.coverage.ellipse.taper);
+    // A shape no file checked, handed in by a caller: refused, whether with the rig or added to it.
+    const flat: asset.Rig.Shape = .{ .length = 8, .widths = .{ 0, 2 } };
+    try std.testing.expectError(error.RigShapeWidthInvalid, set.add(&assets, group, &.{.{ .shape = flat }}, &.{}, math.Matrix.identity(4, f32)));
+    try std.testing.expectError(error.RigShapeColorInvalid, set.addPart(handle, &assets, .{ .shape = .{ .length = 8, .widths = .{ 4, 2 }, .color = "red" } }));
+    try std.testing.expectEqual(@as(usize, 2), set.entries.get(handle).?.parts.items.len);
+}
+
 test "a mesh part of a trimmed or a rotated sprite is refused by name, and the rig is not added" {
     OneAtlas.atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .linear };
     var context: u8 = 0;
@@ -844,14 +924,14 @@ test "a mesh part of a trimmed or a rotated sprite is refused by name, and the r
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
     // A mesh part resolved before the refused one is freed with the rig that was not made.
-    try std.testing.expectError(error.RigMeshSpriteTrimmed, set.add(&assets, group, &.{ .{ .atlas = test_atlas, .sprite = "skin", .mesh = mesh }, .{ .atlas = test_atlas, .sprite = "cut", .mesh = mesh } }, &.{}, math.Matrix.identity(4, f32)));
-    try std.testing.expectError(error.RigMeshSpriteTrimmed, set.add(&assets, group, &.{.{ .atlas = test_atlas, .sprite = "turned", .mesh = mesh }}, &.{}, math.Matrix.identity(4, f32)));
+    try std.testing.expectError(error.RigMeshSpriteTrimmed, set.add(&assets, group, &.{ .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin", .mesh = mesh } }, .{ .sprite = .{ .atlas = test_atlas, .sprite = "cut", .mesh = mesh } } }, &.{}, math.Matrix.identity(4, f32)));
+    try std.testing.expectError(error.RigMeshSpriteTrimmed, set.add(&assets, group, &.{.{ .sprite = .{ .atlas = test_atlas, .sprite = "turned", .mesh = mesh } }}, &.{}, math.Matrix.identity(4, f32)));
     const handle = try set.add(&assets, group, &.{}, &.{}, math.Matrix.identity(4, f32));
-    try std.testing.expectError(error.RigMeshSpriteTrimmed, set.addPart(handle, &assets, .{ .atlas = test_atlas, .sprite = "cut", .mesh = mesh }));
+    try std.testing.expectError(error.RigMeshSpriteTrimmed, set.addPart(handle, &assets, .{ .sprite = .{ .atlas = test_atlas, .sprite = "cut", .mesh = mesh } }));
     try std.testing.expectEqual(@as(usize, 0), set.entries.get(handle).?.parts.items.len);
     // As regions they draw, trimmed and rotated as their atlas says.
-    _ = try set.addPart(handle, &assets, .{ .atlas = test_atlas, .sprite = "cut" });
-    _ = try set.addPart(handle, &assets, .{ .atlas = test_atlas, .sprite = "turned" });
+    _ = try set.addPart(handle, &assets, .{ .sprite = .{ .atlas = test_atlas, .sprite = "cut" } });
+    _ = try set.addPart(handle, &assets, .{ .sprite = .{ .atlas = test_atlas, .sprite = "turned" } });
 }
 
 test "adding a rig with a mesh part fails whole on running out of memory, leaving nothing" {
@@ -865,7 +945,7 @@ test "adding a rig with a mesh part fails whole on running out of memory, leavin
         defer assets.deinit();
         var set = init(failing.allocator());
         defer set.deinit();
-        _ = set.add(&assets, .{ .index = 0, .generation = 0 }, &.{ .{ .atlas = test_atlas, .sprite = "skin", .mesh = mesh }, .{ .atlas = test_atlas, .sprite = "skin", .mesh = mesh } }, &.{}, math.Matrix.identity(4, f32)) catch |err| {
+        _ = set.add(&assets, .{ .index = 0, .generation = 0 }, &.{ .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin", .mesh = mesh } }, .{ .sprite = .{ .atlas = test_atlas, .sprite = "skin", .mesh = mesh } } }, &.{}, math.Matrix.identity(4, f32)) catch |err| {
             try std.testing.expectEqual(error.OutOfMemory, err);
             continue;
         };

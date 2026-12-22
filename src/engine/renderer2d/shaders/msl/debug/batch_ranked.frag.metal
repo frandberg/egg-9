@@ -118,7 +118,7 @@ struct spvDescriptorSetBuffer1
     spvDescriptor<sampler> u_samplers [[id(0)]][1] /* unsized array hack */;
 };
 
-constant spvUnsafeArray<float2, 4> _214 = spvUnsafeArray<float2, 4>({ float2(-1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0) });
+constant spvUnsafeArray<float2, 4> _229 = spvUnsafeArray<float2, 4>({ float2(-1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0) });
 
 struct main0_out
 {
@@ -137,55 +137,56 @@ struct main0_in
     float2 v_local [[user(locn7)]];
     float v_ellipse_hole [[user(locn8), flat]];
     uint v_extra [[user(locn9)]];
+    float4 v_box [[user(locn10), flat]];
 };
 
 static inline __attribute__((always_inline))
 float4 compositeSilhouette(constant PushConstants& push_constants, thread float2& v_tex_coords, const spvDescriptorArray<texture2d<float>> u_textures, thread uint& v_tex_index, const spvDescriptorArray<sampler> u_samplers, thread float& v_field_range, thread float& v_ellipse_hole, thread uint& v_extra)
 {
     int2 texel = int2(floor(v_tex_coords));
-    uint _310 = v_extra;
-    float rank = floor((u_textures[_310].read(uint2(texel), 0).x * 255.0) + 0.5);
-    bool _328 = rank < v_field_range;
-    bool _335;
-    if (!_328)
+    uint _629 = v_extra;
+    float rank = floor((u_textures[_629].read(uint2(texel), 0).x * 255.0) + 0.5);
+    bool _647 = rank < v_field_range;
+    bool _654;
+    if (!_647)
     {
-        _335 = rank > v_ellipse_hole;
+        _654 = rank > v_ellipse_hole;
     }
     else
     {
-        _335 = _328;
+        _654 = _647;
     }
-    if (_335)
+    if (_654)
     {
         return float4(0.0);
     }
-    uint _343 = v_tex_index;
-    float4 color = u_textures[_343].read(uint2(texel), 0);
-    float4 _358;
+    uint _661 = v_tex_index;
+    float4 color = u_textures[_661].read(uint2(texel), 0);
+    float4 _675;
     if (color.w > 0.0)
     {
-        _358 = float4(color.xyz / float3(color.w), color.w);
+        _675 = float4(color.xyz / float3(color.w), color.w);
     }
     else
     {
-        _358 = float4(0.0);
+        _675 = float4(0.0);
     }
-    return _358;
+    return _675;
 }
 
 static inline __attribute__((always_inline))
 uint findSamplerIndex(thread uint& v_flags, constant PushConstants& push_constants)
 {
-    uint _82;
+    uint _97;
     if ((v_flags & 536870912u) != 0u)
     {
-        _82 = push_constants.nearest_sampler;
+        _97 = push_constants.nearest_sampler;
     }
     else
     {
-        _82 = push_constants.linear_sampler;
+        _97 = push_constants.linear_sampler;
     }
-    return _82;
+    return _97;
 }
 
 static inline __attribute__((always_inline))
@@ -193,15 +194,15 @@ float coverDistance(thread const uint& sampler_index, thread float2& v_tex_coord
 {
     float2 across_x = dfdx(v_tex_coords);
     float2 across_y = dfdy(v_tex_coords);
-    uint _116 = v_tex_index;
-    uint _125 = sampler_index;
-    float2 size = float2(int2(u_textures[_116].get_width(), u_textures[_116].get_height()));
+    uint _131 = v_tex_index;
+    uint _140 = sampler_index;
+    float2 size = float2(int2(u_textures[_131].get_width(), u_textures[_131].get_height()));
     float texels = fast::max(length(across_x * size), length(across_y * size));
     if (texels <= 1.0)
     {
-        uint _151 = v_tex_index;
-        uint _155 = sampler_index;
-        float _distance = u_textures[_151].sample(u_samplers[_155], v_tex_coords).x;
+        uint _166 = v_tex_index;
+        uint _170 = sampler_index;
+        float _distance = u_textures[_166].sample(u_samplers[_170], v_tex_coords).x;
         float width = fast::max(0.5 * length(float2(dfdx(_distance), dfdy(_distance))), 9.9999997473787516355514526367188e-05);
         return smoothstep(0.5 - width, 0.5 + width, _distance);
     }
@@ -211,10 +212,10 @@ float coverDistance(thread const uint& sampler_index, thread float2& v_tex_coord
     float coverage = 0.0;
     for (int i = 0; i < 4; i++)
     {
-        float2 at = v_tex_coords + (((quarter_x * _214[i].x) + (quarter_y * _214[i].y)) * 0.5);
-        uint _233 = v_tex_index;
-        uint _237 = sampler_index;
-        float _distance_1 = u_textures[_233].sample(u_samplers[_237], at, gradient2d(quarter_x, quarter_y)).x;
+        float2 at = v_tex_coords + (((quarter_x * _229[i].x) + (quarter_y * _229[i].y)) * 0.5);
+        uint _248 = v_tex_index;
+        uint _252 = sampler_index;
+        float _distance_1 = u_textures[_248].sample(u_samplers[_252], at, gradient2d(quarter_x, quarter_y)).x;
         coverage += fast::clamp(((_distance_1 - 0.5) / span) + 0.5, 0.0, 1.0);
     }
     return 0.25 * coverage;
@@ -237,16 +238,17 @@ float4 findColor(thread uint& v_flags, constant PushConstants& push_constants, t
         uint param = sampler_index;
         return float4(v_color.xyz, v_color.w * coverDistance(param, v_tex_coords, u_textures, v_tex_index, u_samplers, v_field_range));
     }
-    uint _419 = v_tex_index;
-    uint _423 = sampler_index;
-    float4 texel = u_textures[_419].sample(u_samplers[_423], v_tex_coords);
+    uint _735 = v_tex_index;
+    uint _739 = sampler_index;
+    float4 texel = u_textures[_735].sample(u_samplers[_739], v_tex_coords);
     return texel * v_color;
 }
 
 static inline __attribute__((always_inline))
-float coverEllipse(thread float2& v_local, thread float& v_ellipse_hole)
+float coverEllipse(thread float& v_field_range, thread float2& v_local, thread float& v_ellipse_hole)
 {
-    float d = length(v_local * 2.0);
+    float height = fast::max(mix(1.0, v_field_range, v_local.x + 0.5) / fast::max(1.0, v_field_range), 9.9999997473787516355514526367188e-05);
+    float d = length(float2(v_local.x, v_local.y / height) * 2.0);
     float width = fast::max(0.5 * length(float2(dfdx(d), dfdy(d))), 9.9999997473787516355514526367188e-05);
     float coverage = 1.0 - smoothstep(1.0 - width, 1.0 + width, d);
     if (v_ellipse_hole > 0.0)
@@ -257,12 +259,159 @@ float coverEllipse(thread float2& v_local, thread float& v_ellipse_hole)
 }
 
 static inline __attribute__((always_inline))
-float4 shadeSprite(thread uint& v_flags, constant PushConstants& push_constants, thread float2& v_tex_coords, const spvDescriptorArray<texture2d<float>> u_textures, thread uint& v_tex_index, const spvDescriptorArray<sampler> u_samplers, thread float& v_field_range, thread float2& v_local, thread float& v_ellipse_hole, thread uint& v_extra, thread float4& v_color)
+float measureToSegment(thread const float2& p, thread const float2& start, thread const float2& end)
+{
+    float2 span = end - start;
+    float length_squared = dot(span, span);
+    float _344;
+    if (length_squared > 0.0)
+    {
+        _344 = fast::clamp(dot(p - start, span) / length_squared, 0.0, 1.0);
+    }
+    else
+    {
+        _344 = 0.0;
+    }
+    float share = _344;
+    return length(p - (start + (span * share)));
+}
+
+static inline __attribute__((always_inline))
+float measureRounded(thread float2& p, thread const float4& box, thread const float& right_radius)
+{
+    p.y = abs(p.y);
+    float left = (-0.5) * box.x;
+    float right = 0.5 * box.x;
+    float2 along = fast::normalize(float2(box.x, box.z - box.y));
+    float2 inward = float2(along.y, -along.x);
+    float2 left_center = float2(left + box.w, box.y - ((box.w * (1.0 - along.y)) / along.x));
+    float2 right_center = float2(right - right_radius, box.z - ((right_radius * (1.0 + along.y)) / along.x));
+    float2 param = p;
+    float2 param_1 = float2(left, 0.0);
+    float2 param_2 = float2(left, left_center.y);
+    float2 param_3 = p;
+    float2 param_4 = float2(right, 0.0);
+    float2 param_5 = float2(right, right_center.y);
+    float nearest = fast::min(measureToSegment(param, param_1, param_2), measureToSegment(param_3, param_4, param_5));
+    float2 param_6 = p;
+    float2 param_7 = left_center - (inward * box.w);
+    float2 param_8 = right_center - (inward * right_radius);
+    nearest = fast::min(nearest, measureToSegment(param_6, param_7, param_8));
+    float2 from_left = p - left_center;
+    bool _483 = from_left.y >= 0.0;
+    bool _490;
+    if (_483)
+    {
+        _490 = dot(from_left, along) <= 0.0;
+    }
+    else
+    {
+        _490 = _483;
+    }
+    bool in_left_cone = _490;
+    float2 from_right = p - right_center;
+    bool _498 = from_right.y >= 0.0;
+    bool _505;
+    if (_498)
+    {
+        _505 = dot(from_right, along) >= 0.0;
+    }
+    else
+    {
+        _505 = _498;
+    }
+    bool in_right_cone = _505;
+    if (in_left_cone)
+    {
+        nearest = fast::min(nearest, abs(length(from_left) - box.w));
+    }
+    if (in_right_cone)
+    {
+        nearest = fast::min(nearest, abs(length(from_right) - right_radius));
+    }
+    bool _531 = p.x >= left;
+    bool _538;
+    if (_531)
+    {
+        _538 = p.x <= right;
+    }
+    else
+    {
+        _538 = _531;
+    }
+    bool _550;
+    if (_538)
+    {
+        _550 = dot(p - float2(left, box.y), inward) >= 0.0;
+    }
+    else
+    {
+        _550 = _538;
+    }
+    bool in_box = _550;
+    bool _560;
+    if (in_left_cone)
+    {
+        _560 = length(from_left) > box.w;
+    }
+    else
+    {
+        _560 = in_left_cone;
+    }
+    bool _572;
+    if (!_560)
+    {
+        bool _571;
+        if (in_right_cone)
+        {
+            _571 = length(from_right) > right_radius;
+        }
+        else
+        {
+            _571 = in_right_cone;
+        }
+        _572 = _571;
+    }
+    else
+    {
+        _572 = _560;
+    }
+    bool in_pocket = _572;
+    float _577;
+    if (in_box && (!in_pocket))
+    {
+        _577 = -nearest;
+    }
+    else
+    {
+        _577 = nearest;
+    }
+    return _577;
+}
+
+static inline __attribute__((always_inline))
+float coverRounded(thread float& v_field_range, thread float2& v_local, thread float4& v_box)
+{
+    float2 param = float2(v_local.x * v_box.x, v_local.y);
+    float4 param_1 = v_box;
+    float param_2 = v_field_range;
+    float _603 = measureRounded(param, param_1, param_2);
+    float _distance = _603;
+    float width = fast::max(0.5 * length(float2(dfdx(_distance), dfdy(_distance))), 9.9999997473787516355514526367188e-05);
+    return 1.0 - smoothstep(-width, width, _distance);
+}
+
+static inline __attribute__((always_inline))
+float4 shadeSprite(thread uint& v_flags, constant PushConstants& push_constants, thread float2& v_tex_coords, const spvDescriptorArray<texture2d<float>> u_textures, thread uint& v_tex_index, const spvDescriptorArray<sampler> u_samplers, thread float& v_field_range, thread float2& v_local, thread float& v_ellipse_hole, thread float4& v_box, thread uint& v_extra, thread float4& v_color)
 {
     float4 color = findColor(v_flags, push_constants, v_tex_coords, u_textures, v_tex_index, u_samplers, v_field_range, v_ellipse_hole, v_extra, v_color);
     if ((v_flags & 67108864u) != 0u)
     {
-        color.w *= coverEllipse(v_local, v_ellipse_hole);
+        color.w *= coverEllipse(v_field_range, v_local, v_ellipse_hole);
+    }
+    if ((v_flags & 16777216u) != 0u)
+    {
+        color.w *= coverRounded(v_field_range, v_local, v_box);
     }
     return color;
 }
@@ -283,38 +432,38 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
     main0_out out = {};
-    float4 color = shadeSprite(in.v_flags, push_constants, in.v_tex_coords, u_textures, in.v_tex_index, u_samplers, in.v_field_range, in.v_local, in.v_ellipse_hole, in.v_extra, in.v_color);
-    uint _457 = in.v_extra >> uint(8);
-    Member _463;
-    _463.tone_from = push_constants.members->members[_457].tone_from;
-    _463.tone = push_constants.members->members[_457].tone;
-    _463.tone_distance = push_constants.members->members[_457].tone_distance;
-    _463.edge_from = push_constants.members->members[_457].edge_from;
-    _463.edge_near = push_constants.members->members[_457].edge_near;
-    _463.edge_far = push_constants.members->members[_457].edge_far;
-    _463.shadow_offset = push_constants.members->members[_457].shadow_offset;
-    _463.shadow_darkness = push_constants.members->members[_457].shadow_darkness;
-    _463.flags = push_constants.members->members[_457].flags;
-    _463.padding = push_constants.members->members[_457].padding;
-    Member param = _463;
+    float4 color = shadeSprite(in.v_flags, push_constants, in.v_tex_coords, u_textures, in.v_tex_index, u_samplers, in.v_field_range, in.v_local, in.v_ellipse_hole, in.v_box, in.v_extra, in.v_color);
+    uint _784 = in.v_extra >> uint(8);
+    Member _790;
+    _790.tone_from = push_constants.members->members[_784].tone_from;
+    _790.tone = push_constants.members->members[_784].tone;
+    _790.tone_distance = push_constants.members->members[_784].tone_distance;
+    _790.edge_from = push_constants.members->members[_784].edge_from;
+    _790.edge_near = push_constants.members->members[_784].edge_near;
+    _790.edge_far = push_constants.members->members[_784].edge_far;
+    _790.shadow_offset = push_constants.members->members[_784].shadow_offset;
+    _790.shadow_darkness = push_constants.members->members[_784].shadow_darkness;
+    _790.flags = push_constants.members->members[_784].flags;
+    _790.padding = push_constants.members->members[_784].padding;
+    Member param = _790;
     float2 param_1 = gl_FragCoord.xy;
-    float4 _468 = color;
-    float3 _470 = _468.xyz * findTone(param, param_1);
-    color.x = _470.x;
-    color.y = _470.y;
-    color.z = _470.z;
+    float4 _795 = color;
+    float3 _797 = _795.xyz * findTone(param, param_1);
+    color.x = _797.x;
+    color.y = _797.y;
+    color.z = _797.z;
     out.frag_color = color;
     float rank = float(in.v_extra & 255u) / 255.0;
-    float _491;
+    float _817;
     if (in.v_color.w > 0.0)
     {
-        _491 = color.w / in.v_color.w;
+        _817 = color.w / in.v_color.w;
     }
     else
     {
-        _491 = 0.0;
+        _817 = 0.0;
     }
-    float coverage = _491;
+    float coverage = _817;
     bool covers = color.w >= 0.0039215688593685626983642578125;
     out.frag_rank = float4(rank, 0.0, 0.0, float(covers));
     out.frag_shown = float4(rank, 0.0, 0.0, float(covers && (coverage >= 0.5)));

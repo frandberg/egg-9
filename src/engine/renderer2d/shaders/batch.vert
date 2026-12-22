@@ -15,12 +15,14 @@ struct Quad {
   vec3 origin;
   // The texture's index and the flags above it (`quad_flags.glsl`), one word.
   uint texture_and_flags;
-  // The source rect in texture space: origin (u, v of its top-left) and size.
+  // The source rect in texture space: origin (u, v of its top-left) and size; a rounded quad's box
+  // (`GpuQuad.source`).
   vec4 source;
   vec4 tint;
   // The normal map's global index, or `no_normal_map` (`quad_flags.glsl`) for a quad lit flat.
   uint normal_index;
-  // A distance field's range in texels (`Quad.DistanceField.range`); 0 and unread for any other quad.
+  // A distance field's range in texels (`Quad.DistanceField.range`), an ellipse's taper, a rounded
+  // quad's right radius; 0 and unread for any other quad.
   float field_range;
   // An ellipse's hole (`Quad.Ellipse.hole`); 0 and unread for any other quad.
   float ellipse_hole;
@@ -40,6 +42,8 @@ layout(push_constant) uniform PushConstants {
   // what the vertex stage needs.
   uint linear_sampler;
   uint nearest_sampler;
+  // The target's size in pixels: what a solid quad cut to a shape is padded by a pixel of.
+  layout(offset = 96) vec2 target_size;
 } push_constants;
 
 layout(location = 0) out vec2 out_texcoord;
@@ -58,6 +62,8 @@ layout(location = 6) out flat float out_field_range;
 layout(location = 7) out vec2 out_local;
 layout(location = 8) out flat float out_ellipse_hole;
 layout(location = 9) out flat uint out_extra;
+// A rounded quad's box: its length in heights, its half heights at its left and right, its left radius.
+layout(location = 10) out flat vec4 out_box;
 
 // Where each corner samples within the source rect, as fractions of its size from its top-left. V runs
 // opposite to Y: texel (0,0) is the image's top-left, and with +y up the quad's *top* corners (2, 3)
@@ -76,6 +82,19 @@ void main() {
   Quad quad = push_constants.quads.quads[quad_index];
 
   vec2 local = corner_positions[corner];
+  // A solid quad cut to its rounded box or its ellipse is drawn a pixel larger along each of its axes,
+  // its place in its own square carried on past ±0.5, so where the shape touches the quad's edge the
+  // outer half of its edge's spread is drawn too. A textured one is not: past its source rect it would
+  // sample its neighbors in the page.
+  uint flags = quad.texture_and_flags & ~index_mask;
+  if ((flags & solid_bit) != 0u && (flags & (rounded_bit | ellipse_bit)) != 0u) {
+    vec4 center = push_constants.view_projection * vec4(quad.origin, 1.0);
+    vec2 to_pixels = 0.5 * push_constants.target_size / max(abs(center.w), 1e-6);
+    vec2 x_pixels = (push_constants.view_projection * vec4(quad.axes.xy, 0.0, 0.0)).xy * to_pixels;
+    vec2 y_pixels = (push_constants.view_projection * vec4(quad.axes.zw, 0.0, 0.0)).xy * to_pixels;
+    vec2 pixel = 1.0 / max(vec2(length(x_pixels), length(y_pixels)), vec2(1e-6));
+    local *= 1.0 + 2.0 * min(pixel, vec2(1e6));
+  }
   // Every vertex of a quad lands on exactly `origin.z`, which is what the sprite pass sorts by — the
   // sort and the depth test cannot disagree.
   vec3 world = vec3(quad.axes.xy * local.x + quad.axes.zw * local.y, 0.0) + quad.origin;
@@ -97,5 +116,6 @@ void main() {
   out_local = local;
   out_ellipse_hole = quad.ellipse_hole;
   out_extra = quad.extra;
+  out_box = quad.source;
   gl_Position = push_constants.view_projection * vec4(world, 1.0);
 }

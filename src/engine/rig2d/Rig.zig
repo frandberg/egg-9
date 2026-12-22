@@ -20,14 +20,16 @@ pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.Arr
 /// The atlases `rig`'s parts are drawn from, each once, appended to `handles`.
 pub fn listRigAssets(rig: *const asset.Rig, allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     for (rig.attachments, 0..) |attachment, index| {
-        const atlas = asset.AtlasHandle.parse(attachment.atlas) catch unreachable; // the rig's own validation checked it
+        // A shape part is drawn from no atlas.
+        const text = attachment.atlas orelse continue;
+        const atlas = asset.AtlasHandle.parse(text) catch unreachable; // the rig's own validation checked it
         for (rig.attachments[0..index]) |earlier| {
-            if (std.mem.eql(u8, earlier.atlas, attachment.atlas)) break;
+            if (std.mem.eql(u8, earlier.atlas orelse continue, text)) break;
         } else try handles.append(allocator, .{ .atlas = atlas });
     }
 }
 
-test "a rig lists itself and its clip, and once read, each atlas its parts are drawn from once" {
+test "a rig lists itself and its clip, and once read, each atlas its parts are drawn from once, a shape part none" {
     const allocator = std.testing.allocator;
     var handles: std.ArrayList(asset.Handle) = .empty;
     defer handles.deinit(allocator);
@@ -45,4 +47,9 @@ test "a rig lists itself and its clip, and once read, each atlas its parts are d
     // The sword and the axe share one atlas.
     try std.testing.expectEqual(@as(usize, 1), handles.items.len);
     try std.testing.expect(handles.items[0].atlas.eql(.fromInt(0x00000000_0000_4000_8000_000000000001)));
+    // Its shape parts are drawn from no atlas: only the sword's is listed.
+    const shapes = try asset.Rig.parse(arena.allocator(), @import("Skeleton.zig").testing.shape_rig_json);
+    handles.clearRetainingCapacity();
+    try listRigAssets(&shapes, allocator, &handles);
+    try std.testing.expectEqual(@as(usize, 1), handles.items.len);
 }

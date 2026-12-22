@@ -32,7 +32,9 @@ there is to learn here.
   entity of a kind, Aseprite frame tags as its states, transitions on bool, float and trigger
   parameters your game sets by ids generated typed by kind.
 - **Rigs** — 2D cutout animation, as Spine and DragonBones do it: bones with sprite parts on them,
-  stretched, squashed and sheared; mesh parts bent by up to four bones a vertex, their weights given
+  stretched, squashed and sheared — or, before any art exists, shapes in one color: capsules, rounded
+  boxes and eggs, tapering and overlapping at the joints, loaded and drawn by the game as they are and
+  swapped for sprites later; mesh parts bent by up to four bones a vertex, their weights given
   or worked out from the bones; clips of their own with eased keys, deform keys and events, fitted to
   your game's timings and faded into each other, played on layers — an attack over a walk, limited to
   the upper body by a mask of bones, weighted, replacing or adding, each on its own clock and drawing
@@ -286,7 +288,10 @@ Per area, as a game needs them:
   multisampled targets kept in tile memory alone on Apple GPUs, for a target whose samples are never
   stored.
 - **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
-- **Rigs**: a group's look set per instance by the game — a team's outline — with ids generated for
+- **Rigs**: a rig editor of its own in the editor, next — bones added, dragged and mirrored, shape
+  parts drawn on them in their slots' order, posed by dragging a hand or foot through ik, test poses and
+  reference images kept in an editor file beside the rig — then its timeline, meshes and weights; a
+  group's look set per instance by the game — a team's outline — with ids generated for
   groups; a group lit by the scene's lights; outlines wider than eight pixels, through a distance field.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.

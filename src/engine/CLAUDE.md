@@ -361,10 +361,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     buffer needs no rebinding because the next frame simply asks again.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere.
-  - **The flags ride in the texture word's top seven bits** — a silhouette's composite in bit 25,
-    ellipse in 26, unlit in 27, distance in 28, nearest in 29, solid in 30, rotated in 31 — and `render`
-    asserts no texture index reaches them: 25 bits of index is far past any device's table (a million
-    entries is 20 bits), so one that does cannot happen, not an error a caller handles. A normal map's index has a word of its own (`normal_index`), since the
+  - **The flags ride in the texture word's top eight bits** — a rounded box in bit 24, a silhouette's
+    composite in 25, ellipse in 26, unlit in 27, distance in 28, nearest in 29, solid in 30, rotated in
+    31 — and `render` asserts no texture index reaches them: 24 bits of index is far past any device's
+    table (a million entries is 20 bits), so one that does cannot happen, not an error a caller handles. A normal map's index has a word of its own (`normal_index`), since the
     texture word has no bit to spare, a distance field's range takes another and an ellipse's hole a
     third; the record is 80 B, five 16-byte rows. The shaders read the same bits from `shaders/quad_flags.glsl`, and `"the texture
     word's bits are the ones the shaders read"` reads that header and compares, so a bit moved on one
@@ -401,7 +401,37 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     texcoords, which are the source rect's — an atlas sprite cut to a circle is the quad's circle. The
     golden test `"an ellipse quad covers the ellipse inscribed in it…"` checks a disc, a ring and a
     textured quad drawn from part of its texture: the tint inside and the clear outside exactly, a
-    pixel on the edge between.
+    pixel on the edge between. **It may taper into an egg** (`Ellipse.taper`, in the word a distance
+    field's range takes): its height at each x the ellipse's share of a straight line's between its
+    two ends' heights — a rig's ellipse part wider at its head (`asset.Rig.Shape`).
+  - **`.rounded` cuts a solid quad to a box along its x axis**, tapering in a straight line from its
+    left end's height to its right's, its corners rounded (`Quad.Rounded`) — a rig's capsule, rounded
+    rectangle or tapered limb. **A signed distance, not a texture or a mesh**, so its edge is spread
+    over one screen pixel from the distance's own derivatives at any size, turn or stretch, as the
+    ellipse's is; measured in the quad's heights, so a quad stretched further stretches the box as it
+    would a texture. Its corners' radii are worked out once on the CPU (`computeRadii`) and ride with
+    the box in the source rect's words, which a solid quad leaves unread, the right radius in the field
+    range's — so the record stays 80 B and the shader only measures. A solid quad's alone, asserted:
+    its texture coordinates are its box. **The distance is to the nearest of the edge's pieces** — each
+    end's straight, each corner's arc within the directions it spans, the side between — signed by
+    whether the point is in the box and out of both corners' pockets. Not the arc's distance wherever a
+    point lies past its center, which a short, steep box breaks: a corner's center lands past the other
+    end and its cone sweeps the inside, measuring a point beside an end as deep. **A radius is held to
+    the box's size** (`aspect` and both half heights), and each end's largest written so a side near
+    upright divides by nothing that rounds to 0: a box nearly no length long and steeply tapering
+    otherwise asks a radius of infinity, and draws nothing. `measureDistance` is the shader's
+    `measureRounded` on the CPU, what `Placed.contains` — picking — reads, and what the unit tests
+    derive by hand; the golden tests of a rig's shape parts (below) probe the GPU's.
+  - **A solid quad cut to a shape is drawn a pixel larger than its quad** (`batch.vert`), its place in
+    its own square carried on past ±0.5: where the rounded box or the ellipse meets the quad's edge —
+    every side of a capsule, the four ends of an ellipse — the outer half of the edge's spread would
+    otherwise fall off the quad, half-strength stairs along a turned limb. The pixel is the target's,
+    from its size (`PushConstants.target_size`) and how far the quad's axes reach on it at its center.
+    Not a textured ellipse, which past its source rect would sample its neighbors in the page; and not
+    a box inset in a quad padded on the CPU, which knows no pixel size. Inside the quad a pixel's place
+    in its square is the same interpolated from the larger quad, so what was drawn is drawn as it was;
+    the golden test `"a shape part's edge between pixels…"` probes a side off the pixel grid past the
+    quad's edge, straight and turned.
 - **Triangles are a second record and a second pipeline in the one stream** (`Triangle`,
   `GpuTriangle`, `batch_triangle.vert`): three corners, each its own texture coordinates, at one depth
   — what a rig's mesh part draws (`renderer2d/rig/`), and `Renderer2D.drawTriangle` records. **Not
@@ -1558,7 +1588,7 @@ carries and never looks inside.
 
 ## rig2d/
 
-**A rig is a system of its own: a 2D skeleton of bones with parts — atlas sprites — on them,
+**A rig is a system of its own: a 2D skeleton of bones with parts — atlas sprites or shapes — on them,
 animated by clips** (`asset.Rig`, `asset.RigClip`, `src/assets/CLAUDE.md`). Cutout animation: Spine's,
 DragonBones', Godot's Skeleton2D. `Skeleton` resolves a rig file into bones, slots and parts by index;
 `Clip` resolves a clip against it; `Pose` is the bones and slots at a moment; `RigSet` runs rigs behind
@@ -1666,6 +1696,13 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
 - **What a rig draws is listed in the rig's frame** (`listDraws`): scaled to world units, not placed, so
   the renderer places the whole figure by the entity's transform (`setTransform`) and a frame drawn
   between steps blends the entity's move without posing again.
+- **A part may be a shape in one color** (`Skeleton.Attachment.Source.shape`, `asset.Rig.Shape`): a
+  rounded box or an ellipse laid along its frame's x axis from its head, which the slot's bone and the
+  part's placement place as they place a sprite's quad — so a bone stretched along or across stretches
+  it, a mirrored one mirrors it. The rig system treats it as any part: shown by slots, keyed and
+  swapped, its points read; it has no mesh and no deform. **A game adds one as it adds a sprite**
+  (`World2D.addRigPart` takes a `Source`), checked whole as a rig file's shapes are
+  (`asset.Rig.Shape.validate`) before anything is added.
 - **A mesh part bends** (`Skeleton.Mesh`, `asset.Rig.Mesh`): its vertices placed in the part's own
   frame — the sprite's pixels from its center, +y up, where a quad's corners are, which is why a
   skeleton is made with its parts' sprite sizes — moved by its offsets there, then by its bones. **Linear
@@ -1704,8 +1741,15 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     handed out with each draw (`RigSet.Draw.look`, `RigSet.groupLight`). What a pose cannot change — a
     fade's distances, a shadow's offset, the outline — stays the rig's, read once.
 - **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
-  flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
-  depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
+  flipped as its atlas says, or a shape's solid quad around its span and its wider end, cut to it
+  (`.rounded`, or `.ellipse` tapered) and tinted its color made linear — and a pose hands each drawn
+  part a matrix and a tint, in draw order at one depth, the tint multiplying the part's own (white for
+  a sprite). A shape part is one quad in the sprite pass's stream, so it sorts, culls and blends as a
+  region part does, draws into a silhouette as one — outlined round its own outline — and is lit flat,
+  as every solid quad is. **The golden tests probe it by hand** (`tests/rendering/renderer2d.zig`): a
+  capsule's round ends against the box it spans, a rounded corner, an egg's narrow end, a taper and
+  both overlaps, a part turned, mirrored and stretched across, its order with a sprite part, and its
+  outline in a silhouette. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
   were added.
 - **A mesh part is its sprite's image as triangles whose vertices the pose places**
   (`Renderer2D.RigMesh`, `RigPartPose.Shape.vertices`): its uvs, in the sprite's pixels, resolved once

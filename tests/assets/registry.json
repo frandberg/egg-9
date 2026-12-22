@@ -156,5 +156,13 @@
     "metadata": {
       "rig": {}
     }
+  },
+  {
+    "name": "limbs",
+    "uuid": "b1e201b8-14e7-471c-846c-118a6c4f63d9",
+    "source_path": "rigs/limbs.json",
+    "metadata": {
+      "rig": {}
+    }
   }
 ]
