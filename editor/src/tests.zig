@@ -73,4 +73,10 @@ test {
     _ = @import("ui/ProjectDialog.zig");
     _ = @import("Application.zig");
     _ = @import("root.zig");
+    _ = @import("rig_document/RigDocument.zig");
+    _ = @import("rig_document/history.zig");
+    _ = @import("rig_document/RigAuthoring.zig");
+    _ = @import("rig_document/angles.zig");
+    _ = @import("rig_document/sides.zig");
+    _ = @import("rig_document/starter.zig");
 }
