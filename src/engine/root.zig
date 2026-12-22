@@ -190,6 +190,10 @@ pub const scene3d = @import("scene3d/scene3d.zig");
 /// in a renderer it borrows — updated and rendered as one; `World2D.With(GameComponents)` with a game's
 /// own components on its entities too. See `world2d/world.zig`.
 pub const World2D = @import("world2d/world.zig").World(struct {});
+/// A rig of a `rig2d.RigSet` drawn by a `renderer2d.Renderer2D`: its parts handed to the renderer as a
+/// figure, and each pose handed on — what `World2D` does for its rigs, for an app running rigs itself.
+/// See `world2d/RigFigure.zig`.
+pub const RigFigure = @import("world2d/RigFigure.zig");
 /// The engine's live 3D world, opt-in: a 3D scene's entities and their drawables in a renderer it
 /// borrows. See `world3d/World3D.zig`.
 pub const World3D = @import("world3d/World3D.zig");
@@ -255,6 +259,7 @@ test {
     _ = @import("camera/Orbit3D.zig");
     _ = @import("world2d/world.zig");
     _ = @import("world2d/RigAssets.zig");
+    _ = @import("world2d/RigFigure.zig");
     _ = @import("world3d/World3D.zig");
     _ = @import("world_parts/entities.zig");
     _ = @import("world_parts/game_components.zig");
