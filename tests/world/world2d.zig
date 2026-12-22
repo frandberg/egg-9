@@ -1433,7 +1433,7 @@ test "a rig's parts are swapped by the game, one added drawn and its points read
     const id = world.findByUuid(testUuid(0)).?;
 
     // A part the rig file never named — a longer blade, its tip 6 pixels out — swapped into the hand.
-    const blade = try world.addRigPart(id, bumps, "flat", .{ .x = 4 }, &.{.{ .name = "tip", .x = 6 }});
+    const blade = try world.addRigPart(id, .{ .sprite = .{ .atlas = bumps, .name = "flat" } }, .{ .x = 4 }, &.{.{ .name = "tip", .x = 6 }});
     try world.setRigPart(id, item, .{ .added = blade });
     try world.update(1.0 / 60.0);
     // The arm 8 pixels out, the blade 4 more, its tip 6 more: 18 pixels, 2.25 units.
@@ -1686,4 +1686,72 @@ test "an ik target the game sets in the world turns its chain toward it, kept th
     try std.testing.expectError(error.RigIdOutOfRange, world.findBoneTransform(id, .{ .rig = flag, .index = 9 }));
     try std.testing.expectError(error.RigIdOutOfRange, world.setRigPart(id, .{ .rig = flag, .index = 0 }, .{ .added = 99 }));
     try std.testing.expectError(error.RigIdOutOfRange, world.setRigPart(id, .{ .rig = flag, .index = 4 }, null));
+}
+
+const limbs: asset.RigHandle = .fromInt(0xb1e201b8_14e7_471c_846c_118a6c4f63d9);
+const limbs_upper: asset.RigSlot = .{ .rig = limbs, .index = 0 };
+const limbs_fore: asset.RigSlot = .{ .rig = limbs, .index = 1 };
+
+// The fixtures' limbs: a figure of shapes alone, at 8 pixels a unit — an upper arm along x from the origin,
+// a capsule 4 pixels wide at its head and 2 at its tail, reaching a pixel before and past its 8 pixels,
+// and a forearm at its end, an ellipse 8 long and 2 wide with a hand at its tail — outlined together. The
+// world spawns it from a scene with no game code, its parts drawn where its bones are, round where they
+// say, and swapped for a shape the game hands it.
+test "a rig of shape parts is spawned and drawn where its bones pose it, and the game swaps in a shape of its own" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("limbs"), .transform = at(0, 0), .rig = .{ .rig = limbs } });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+    const drawn: Renderer2D.Drawable = .{ .rig = world.get(id).?.instance.rig.?.drawn };
+    try world.update(1.0 / 60.0);
+
+    // Half a unit along, the upper arm's side is 1.5 pixels — 0.19 — out from its axis.
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 0.5, .y = 0.15 }) != null);
+    try std.testing.expectEqual(@as(?f32, null), fixture.renderer.findDepthAt(drawn, .{ .x = 0.5, .y = 0.22 }));
+    // Its head reaches a pixel before the root, round: on its axis there, covered; at the corner of the
+    // box it spans, (−0.9, 1.6) pixels, 2.34 from the center of its head's circle of radius 1.81, not.
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = -0.1, .y = 0 }) != null);
+    try std.testing.expectEqual(@as(?f32, null), fixture.renderer.findDepthAt(drawn, .{ .x = -0.1125, .y = 0.2 }));
+    // The forearm's ellipse, a unit long from x 1, a pixel — 0.125 — out from its axis at its middle.
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 1.5, .y = 0.1 }) != null);
+    try std.testing.expectEqual(@as(?f32, null), fixture.renderer.findDepthAt(drawn, .{ .x = 1.5, .y = 0.15 }));
+    try std.testing.expectApproxEqAbs(@as(f32, 2), (try world.findRigPoint(id, limbs_fore, "hand")).?[3][0], 1e-5);
+    // Each drawn in its own color, the sRGB brown and skin made linear: #8b5a37's red 0x8b is 0.258.
+    const figure = fixture.renderer.rigs.entries.get(drawn.rig).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2582), figure.posed.items[0].quad.data.tint.r, 1e-3);
+    try std.testing.expectEqual(@as(usize, 2), figure.silhouettes[0].members.len);
+
+    // The upper arm turned a quarter: the forearm stands up from (0, 1), the hand at (0, 2).
+    try world.setBoneOverride(id, .{ .rig = limbs, .index = 0 }, .{ .rotation = 90 });
+    try world.update(1.0 / 60.0);
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = 0.15, .y = 0.5 }) != null);
+    try std.testing.expectEqual(@as(?f32, null), fixture.renderer.findDepthAt(drawn, .{ .x = 0.5, .y = 0.15 }));
+    const hand = (try world.findRigPoint(id, limbs_fore, "hand")).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 0), hand[3][0], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), hand[3][1], 1e-5);
+
+    // A square box a unit long and wide swapped in for the upper arm: its corner, which the capsule's
+    // round head leaves out, covered.
+    const box = try world.addRigPart(id, .{ .shape = .{ .length = 8, .widths = .{ 8, 8 }, .roundness = 0, .color = "#0000ff" } }, .{}, &.{});
+    try world.setRigPart(id, limbs_upper, .{ .added = box });
+    try world.update(1.0 / 60.0);
+    try std.testing.expect(fixture.renderer.findDepthAt(drawn, .{ .x = -0.45, .y = 0.05 }) != null);
+    // A shape that is not whole is refused by name, and nothing added.
+    const count = try world.rigs.countAttachments(world.get(id).?.instance.rig.?.played);
+    try std.testing.expectError(error.RigShapeWidthInvalid, world.addRigPart(id, .{ .shape = .{ .length = 8, .widths = .{ 0, 8 } } }, .{}, &.{}));
+    try std.testing.expectEqual(count, try world.rigs.countAttachments(world.get(id).?.instance.rig.?.played));
+    // Drawn on the device: the shapes into their silhouette, the composites among the world's sprites.
+    try fixture.renderAt(1);
 }

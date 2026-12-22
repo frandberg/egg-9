@@ -71,9 +71,12 @@ pub const LightHandle = LightSet.Handle;
 pub const TilemapHandle = TilemapSet.Handle;
 /// A rig's figure of parts in the renderer (`addRig`).
 pub const RigHandle = PartSet.Handle;
-/// A part a rig can draw: a sprite of an atlas, by name — its rectangle, or a mesh of its image.
+/// A part a rig can draw: a sprite of an atlas, by name — its rectangle, or a mesh of its image — or a
+/// shape in one color (`asset.Rig.Shape`).
 pub const RigPart = PartSet.Part;
-/// A rig's mesh part's triangles over its sprite's image (`RigPart.mesh`).
+/// A rig's part drawn from a sprite (`RigPart.sprite`).
+pub const RigSpritePart = PartSet.SpritePart;
+/// A rig's mesh part's triangles over its sprite's image (`RigSpritePart.mesh`).
 pub const RigMesh = PartSet.Mesh;
 /// A rig's part as posed: which part, its tint, its matrix — or a mesh part's vertices — in the rig's
 /// frame, and the silhouette it is drawn in (`poseRig`).

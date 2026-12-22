@@ -1608,7 +1608,7 @@ fn renderRigPlaced(backend: anytype, camera: engine.camera.Camera, silhouette: e
     var parts: [8]Renderer2D.RigPart = undefined;
     var poses: [8]Renderer2D.RigPartPose = undefined;
     for (pieces, parts[0..pieces.len], poses[0..pieces.len], 0..) |piece, *part, *pose, index| {
-        part.* = .{ .atlas = RigAtlas.handle, .sprite = piece.sprite };
+        part.* = .{ .sprite = .{ .atlas = RigAtlas.handle, .sprite = piece.sprite } };
         pose.* = .{
             .part = @intCast(index),
             .tint = .{ .r = 1, .g = 1, .b = 1, .a = piece.alpha },
@@ -1911,8 +1911,8 @@ test "a mesh member is drawn frame after frame on one renderer, the images growi
     const uvs = [_][2]f32{ .{ 0, 0 }, .{ 0, 8 }, .{ 8, 8 }, .{ 8, 0 } };
     const triangles = [_][3]u16{ .{ 0, 1, 2 }, .{ 2, 3, 0 } };
     const rig = try renderer.addRig(group, &assets, &.{
-        .{ .atlas = RigAtlas.handle, .sprite = "red", .mesh = .{ .uvs = &uvs, .triangles = &triangles } },
-        .{ .atlas = RigAtlas.handle, .sprite = "blue" },
+        .{ .sprite = .{ .atlas = RigAtlas.handle, .sprite = "red", .mesh = .{ .uvs = &uvs, .triangles = &triangles } } },
+        .{ .sprite = .{ .atlas = RigAtlas.handle, .sprite = "blue" } },
     }, &.{.{ .outline = .{ .width = 1, .color = magenta_line }, .members = &.{ .{}, .{} } }}, (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }).mat4());
     const blue: Renderer2D.RigPartPose = .{ .part = 1, .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = 8, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }).mat4() }, .silhouette = .{ .silhouette = 0, .member = 1 } };
     const square = [_]math.Vec2f{ .{ .x = -4, .y = 4 }, .{ .x = -4, .y = -4 }, .{ .x = 4, .y = -4 }, .{ .x = 4, .y = 4 } };
@@ -1960,4 +1960,239 @@ test "a mesh member is drawn frame after frame on one renderer, the images growi
     try renderSized(backend, &renderer, group, pixel_camera, tall_size, .r8g8b8a8_srgb, &pixels);
     try std.testing.expectEqual(@as(u32, 64), renderer.silhouette_pass.images.?.size.height);
     try expectProbeSet(&pixels, tall_size.width, &square_probes);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// A rig's shape parts. Each scene is a rig of shapes — with `rig_layout`'s sprites where a test mixes
+// them — drawn onto a 64 x 32 output cleared black, a pixel a unit about the origin, the rig placed at
+// the origin: the pixel at column c and row r is centered on (c − 31.5, 15.5 − r). A shape's edge is
+// spread over one pixel from how fast its distance moves, so a pixel centered half a pixel or more inside
+// it is the shape's color exactly and one half a pixel or more outside it the clear: each exact probe
+// below keeps that margin, worked out beside it. A pixel nearer its edge is checked as strictly between.
+
+/// A rig's part posed: a shape with its head, or a sprite of `rig_layout` with its center, at (`x`, `y`),
+/// turned `rotation` radians and scaled by `scale` in the rig's frame; in silhouette 0 as `member`, or in
+/// none.
+const ShapePiece = struct {
+    part: engine.renderer2d.Renderer2D.RigPart,
+    x: f32,
+    y: f32 = 0,
+    rotation: f32 = 0,
+    scale: [2]f32 = .{ 1, 1 },
+    member: ?u8 = null,
+};
+
+/// `pieces` drawn as one rig, posed in the order `order` names them, with `silhouette` if any, onto a
+/// `rig_size` output cleared black, read back into `pixels`.
+fn renderShapes(backend: anytype, pieces: []const ShapePiece, order: []const u16, silhouette: ?engine.renderer2d.Renderer2D.RigSilhouette, pixels: []u8) !void {
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const page = try Fixtures.texture(gpu, 32, 16, rigTexel);
+    defer gpu.destroyTexture(page);
+    try Fixtures.waitForUploads(gpu);
+    RigAtlas.atlas = .{ .page = page, .layout = &rig_layout, .pixels_per_unit = 1, .filter = .nearest };
+    var context: u8 = 0;
+    var assets: engine.AssetSet = .init(allocator, .{ .ctx = &context, .vtab = &RigAtlas.vtab });
+    defer assets.deinit();
+
+    const Renderer2D = engine.renderer2d.Renderer2D;
+    var renderer = try Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    renderer.setClearColor(group, .black);
+    var parts: [8]Renderer2D.RigPart = undefined;
+    for (pieces, parts[0..pieces.len]) |piece, *part| part.* = piece.part;
+    var poses: [8]Renderer2D.RigPartPose = undefined;
+    for (order, poses[0..order.len]) |index, *pose| {
+        const piece = pieces[index];
+        pose.* = .{
+            .part = index,
+            .shape = .{ .matrix = (math.Transform2D{ .position = .{ .x = piece.x, .y = piece.y, .z = 0 }, .scale = .{ .x = piece.scale[0], .y = piece.scale[1] }, .rotation = piece.rotation }).mat4() },
+            .silhouette = if (piece.member) |member| .{ .silhouette = 0, .member = member } else null,
+        };
+    }
+    const silhouettes: []const Renderer2D.RigSilhouette = if (silhouette) |one| &.{one} else &.{};
+    const silhouette_poses: []const Renderer2D.RigSilhouettePose = if (silhouette != null) &.{.{}} else &.{};
+    const placement: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 };
+    const rig = try renderer.addRig(group, &assets, parts[0..pieces.len], silhouettes, placement.mat4());
+    try renderer.poseRig(rig, poses[0..order.len], silhouette_poses);
+    try renderSized(backend, &renderer, group, pixel_camera, rig_size, .r8g8b8a8_srgb, pixels);
+}
+
+/// Fails unless the pixel at (`column`, `row`) has `channel` strictly between `low` and `high` and the
+/// other two color channels within the tolerance of 0: a shape's edge over the black clear.
+fn expectEdgeBetween(pixels: []const u8, column: usize, row: usize, channel: usize, low: u8, high: u8, what: []const u8) !void {
+    const got = pixels[(row * rig_size.width + column) * 4 ..][0..4];
+    var others_clear = true;
+    for (got[0..3], 0..) |value, index| {
+        if (index != channel and value > reference.tolerance) others_clear = false;
+    }
+    if (!(got[channel] > low and got[channel] < high and others_clear)) {
+        std.debug.print("{s} at ({}, {}): got {any}, expected channel {} between {} and {}\n", .{ what, column, row, got.*, channel, low, high });
+        return error.ProbeMismatch;
+    }
+}
+
+test "a capsule part covers its span along its bone, round at each end, its edge over a pixel" {
+    // A capsule 16 long and 8 wide, its head at (−12, 0): x −12..4, y −4..4, its ends half circles of
+    // radius 4 about (−8, 0) and (0, 0). Red, sRGB (255, 0, 0), is linear (1, 0, 0).
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const pieces = [_]ShapePiece{.{ .part = .{ .shape = .{ .length = 16, .widths = .{ 8, 8 }, .color = "#ff0000" } }, .x = -12 }};
+    try renderShapes(backend, &pieces, &.{0}, null, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 27, .row = 15, .rgba = Fixtures.red, .what = "inside, its color" },
+        // (−10.5, 0.5) is 2.55 from (−8, 0), 1.45 inside the head's circle.
+        .{ .column = 21, .row = 15, .rgba = Fixtures.red, .what = "inside the head end" },
+        // (−12.5, 0.5) is 4.53 from (−8, 0): 0.53 past the head.
+        .{ .column = 19, .row = 15, .rgba = Fixtures.black, .what = "past the head, the clear" },
+        // (−11.5, 3.5) is 4.95 from (−8, 0): inside the box the capsule spans, outside its round end.
+        .{ .column = 20, .row = 12, .rgba = Fixtures.black, .what = "the box's corner, cut round" },
+        // (−4.5, 3.5) and (−4.5, 4.5): half a pixel inside its side and half a pixel outside.
+        .{ .column = 27, .row = 12, .rgba = Fixtures.red, .what = "half a pixel inside its side" },
+        .{ .column = 27, .row = 11, .rgba = Fixtures.black, .what = "half a pixel outside its side" },
+        // (3.5, 0.5) is 3.54 from (0, 0), and (4.5, 0.5) 4.53: inside its tail end's circle by 0.46 —
+        // covered 0.995, sRGB 254 — and past it.
+        .{ .column = 35, .row = 15, .rgba = Fixtures.red, .what = "inside the tail end" },
+        .{ .column = 36, .row = 15, .rgba = Fixtures.black, .what = "past the tail, the clear" },
+    });
+    // (−11.5, 1.5) is 3.81 from (−8, 0), 0.19 inside the edge: covered about 0.77, sRGB about 227.
+    try expectEdgeBetween(&pixels, 20, 14, 0, 120, 250, "on the head's round edge");
+}
+
+test "a rounded part's corners are as round as it says, and an ellipse part tapers into an egg" {
+    // Green, half round, 20 long and 8 wide from (−28, 0): x −28..−8, its corners circles of radius 2
+    // — half of half its width — about (−26, ±2) and (−10, ±2). Blue, an ellipse 16 long from (8, 0),
+    // 8 wide at its head and 4 at its tail, in a quad 16 by 8 about (16, 0).
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const pieces = [_]ShapePiece{
+        .{ .part = .{ .shape = .{ .length = 20, .widths = .{ 8, 8 }, .roundness = 0.5, .color = "#00ff00" } }, .x = -28 },
+        .{ .part = .{ .shape = .{ .kind = .ellipse, .length = 16, .widths = .{ 8, 4 }, .color = "#0000ff" } }, .x = 8 },
+    };
+    try renderShapes(backend, &pieces, &.{ 0, 1 }, null, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        // (−27.5, 0.5), on the straight of its end, half a pixel inside; (−28.5, 0.5) half outside.
+        .{ .column = 4, .row = 15, .rgba = Fixtures.green, .what = "the straight of its end" },
+        .{ .column = 3, .row = 15, .rgba = Fixtures.black, .what = "past its end" },
+        // (−27.5, 2.5) is 1.58 from (−26, 2), 0.42 inside its corner: covered 0.98, sRGB 253, where a
+        // capsule's end — 4.30 from (−24, 0) — would leave it nearly clear.
+        .{ .column = 4, .row = 13, .rgba = .{ 0, 253, 0, 255 }, .what = "inside its corner, past where a capsule's end is" },
+        // `d`, 1 on an ellipse's edge, is `length(2 (x − 16) / 16, 2 y / (8 h))`, its height share `h`
+        // running 1 to 0.5 along it. The egg at its wide end, (13.5, 2.5): `h` 0.83, `d` 0.82, inside by
+        // a fifth of a pixel past the edge's spread. At its narrow end, (19.5, 3.5): `h` 0.64, `d` 1.43,
+        // outside — where an ellipse that did not taper, `d` 0.98 there, would cover more than half.
+        .{ .column = 45, .row = 13, .rgba = Fixtures.blue, .what = "the egg's wide end" },
+        .{ .column = 51, .row = 12, .rgba = Fixtures.black, .what = "beside the egg's narrow end, which an ellipse would cover" },
+    });
+    // (−27.5, 3.5) is 2.12 from (−26, 2), 0.12 outside its corner: covered about 0.32, sRGB about 153,
+    // where a square corner would be green.
+    try expectEdgeBetween(&pixels, 4, 12, 1, 60, 230, "on its rounded corner");
+}
+
+test "a tapering part narrows from its head to its tail and reaches its overlaps before and past them" {
+    // Red, fully round, 16 long from its head at (−20, 0), reaching 2 before it and 3 past its tail at
+    // (−4, 0): x −22..−1, 10 wide at −22 and 4 at −1, its sides straight between, at y = 5 − 3 (x + 22) / 21.
+    // The side runs along (0.990, −0.141); each end's circle touches the end and both sides: radius
+    // 5 · 0.990 / 1.141 = 4.34 about (−17.66, 0), and 2 · 0.990 / 0.859 = 2.31 about (−3.31, 0).
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const pieces = [_]ShapePiece{.{ .part = .{ .shape = .{ .length = 16, .widths = .{ 10, 4 }, .overlaps = .{ 2, 3 }, .color = "#ff0000" } }, .x = -20 }};
+    try renderShapes(backend, &pieces, &.{0}, null, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        // (−18.5, 3.5) is 3.60 from (−17.66, 0): 0.74 inside the wide end.
+        .{ .column = 13, .row = 12, .rgba = Fixtures.red, .what = "the wide end, 3.5 up" },
+        // (−5.5, 3.5): the side is 2.64 high there, 0.85 below it — what a shape 10 wide its length covers.
+        .{ .column = 26, .row = 12, .rgba = Fixtures.black, .what = "beside the narrow end, 3.5 up" },
+        // (−21.5, 0.5) is 3.87 from (−17.66, 0): 0.47 inside, covered 0.997 — 1.5 before the bone's head,
+        // inside the overlap — and (−23.5, 0.5), 5.86 from it, past it.
+        .{ .column = 10, .row = 15, .rgba = Fixtures.red, .what = "the overlap before the head" },
+        .{ .column = 8, .row = 15, .rgba = Fixtures.black, .what = "past the overlap before the head" },
+        // (−1.5, 0.5) is 1.87 from (−3.31, 0): 0.43 inside, covered 0.987, sRGB 253 — 2.5 past the bone's
+        // tail — and (0.5, 0.5), 3.84 from it, past it.
+        .{ .column = 30, .row = 15, .rgba = .{ 253, 0, 0, 255 }, .what = "the overlap past the tail" },
+        .{ .column = 32, .row = 15, .rgba = Fixtures.black, .what = "past the overlap past the tail" },
+    });
+}
+
+test "a shape part follows its bone turned, mirrored and stretched across, as a sprite would" {
+    // Red, a capsule 12 long and 6 wide, its head at (−16, −6) turned a quarter: x −19..−13 and y −6..6,
+    // its tail's circle of radius 3 about (−16, 3). Blue, square-cornered, 16 long, 8 wide at its head
+    // and 2 at its tail, its head at (16, 0) mirrored along its bone: it runs left to x 0, its side at
+    // 4 − 3 s / 16 high s from its head. Green, square-cornered, 4 long and 2 wide from (−30, −10)
+    // stretched three times across: x −30..−26 and y −13..−7.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const pieces = [_]ShapePiece{
+        .{ .part = .{ .shape = .{ .length = 12, .widths = .{ 6, 6 }, .color = "#ff0000" } }, .x = -16, .y = -6, .rotation = std.math.pi / 2.0 },
+        .{ .part = .{ .shape = .{ .length = 16, .widths = .{ 8, 2 }, .roundness = 0, .color = "#0000ff" } }, .x = 16, .scale = .{ -1, 1 } },
+        .{ .part = .{ .shape = .{ .length = 4, .widths = .{ 2, 2 }, .roundness = 0, .color = "#00ff00" } }, .x = -30, .y = -10, .scale = .{ 1, 3 } },
+    };
+    try renderShapes(backend, &pieces, &.{ 0, 1, 2 }, null, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 16, .row = 15, .rgba = Fixtures.red, .what = "the turned capsule" },
+        // (−13.5, 0.5) and (−12.5, 0.5): half a pixel inside its side and half outside.
+        .{ .column = 18, .row = 15, .rgba = Fixtures.red, .what = "inside the turned capsule's side" },
+        .{ .column = 19, .row = 15, .rgba = Fixtures.black, .what = "outside the turned capsule's side" },
+        // (−15.5, 5.5) is 2.55 from (−16, 3), inside its tail; (−15.5, 6.5), 3.54, past it — where a
+        // capsule left lying along x would draw nothing at all.
+        .{ .column = 16, .row = 10, .rgba = Fixtures.red, .what = "the turned capsule's tail, up the screen" },
+        .{ .column = 16, .row = 9, .rgba = Fixtures.black, .what = "past the turned capsule's tail" },
+        // (14.5, 2.5), 1.5 from the mirrored head where its side is 3.72 high; (1.5, 0.5), 14.5 from it
+        // where the side is 1.28 high, 0.76 inside — both where an unmirrored part, at x 16..32, draws
+        // nothing — and (1.5, 2.5), 1.2 above that side.
+        .{ .column = 46, .row = 13, .rgba = Fixtures.blue, .what = "the mirrored part's wide head, on the right" },
+        .{ .column = 33, .row = 15, .rgba = Fixtures.blue, .what = "the mirrored part's narrow tail, on the left" },
+        .{ .column = 33, .row = 13, .rgba = Fixtures.black, .what = "above the mirrored part's narrow tail" },
+        // (16.5, 0.5): half a pixel right of its square head.
+        .{ .column = 48, .row = 15, .rgba = Fixtures.black, .what = "past the mirrored part's head" },
+        // (−28.5, −9.5) and (−28.5, −7.5), 2.5 above its axis, half a pixel inside its stretched side —
+        // which unstretched, 1 from the axis, leaves it clear — and (−28.5, −6.5), half outside.
+        .{ .column = 3, .row = 25, .rgba = Fixtures.green, .what = "the stretched part" },
+        .{ .column = 3, .row = 23, .rgba = Fixtures.green, .what = "inside the stretched part's side" },
+        .{ .column = 3, .row = 22, .rgba = Fixtures.black, .what = "outside the stretched part's side" },
+    });
+}
+
+test "a shape part and a sprite part are drawn in their pose's order, either over the other" {
+    // Red, an 8 x 8 sprite centered on the origin: columns 28..35, rows 12..19. Green, a capsule 16 long
+    // and 6 wide from (−8, 0): x −8..8, y −3..3. They overlap at (0.5, 0.5).
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const pieces = [_]ShapePiece{
+        .{ .part = .{ .sprite = .{ .atlas = RigAtlas.handle, .sprite = "red" } }, .x = 0 },
+        .{ .part = .{ .shape = .{ .length = 16, .widths = .{ 6, 6 }, .color = "#00ff00" } }, .x = -8 },
+    };
+    // (−7.5, 0.5) is 2.55 from the capsule's head circle about (−5, 0): the capsule alone. (0.5, 3.5)
+    // is half a pixel above its side: the sprite alone.
+    const alone = [_]Probe{
+        .{ .column = 24, .row = 15, .rgba = Fixtures.green, .what = "the capsule alone" },
+        .{ .column = 32, .row = 12, .rgba = Fixtures.red, .what = "the sprite alone" },
+    };
+    try renderShapes(backend, &pieces, &.{ 0, 1 }, null, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &alone);
+    try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 32, .row = 15, .rgba = Fixtures.green, .what = "the shape posed after the sprite, over it" }});
+    try renderShapes(backend, &pieces, &.{ 1, 0 }, null, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &alone);
+    try expectProbeSet(&pixels, rig_size.width, &.{.{ .column = 32, .row = 15, .rgba = Fixtures.red, .what = "the sprite posed after the shape, over it" }});
+}
+
+test "a shape part in a silhouette is drawn into it, outlined round its own round outline" {
+    // The capsule of the first shape test — x −12..4, y −4..4, round about (−8, 0) and (0, 0) — a member
+    // of a silhouette outlined two units wide in magenta. A pixel k out from the nearest covered one is
+    // covered by `clamp(2 + 1 − k, 0, 1)` of the line: (−10.5, 0.5) is covered, (−11.5, 0.5) nearly and
+    // (−12.5, 0.5) not at all, so (−13.5, 0.5), two from the first, is the line and (−14.5, 0.5), three
+    // from it, the clear; above it, (−4.5, 4.5) and (−4.5, 5.5) are one and two out, (−4.5, 6.5) three.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var pixels: [rig_size.width * rig_size.height * 4]u8 = undefined;
+    const pieces = [_]ShapePiece{.{ .part = .{ .shape = .{ .length = 16, .widths = .{ 8, 8 }, .color = "#ff0000" } }, .x = -12, .member = 0 }};
+    try renderShapes(backend, &pieces, &.{0}, .{ .outline = .{ .width = 2, .color = magenta_line }, .members = &.{.{}} }, &pixels);
+    try expectProbeSet(&pixels, rig_size.width, &.{
+        .{ .column = 27, .row = 15, .rgba = Fixtures.red, .what = "the member, its color" },
+        .{ .column = 18, .row = 15, .rgba = Fixtures.magenta, .what = "the outline past its round head" },
+        .{ .column = 17, .row = 15, .rgba = Fixtures.black, .what = "past the outline" },
+        .{ .column = 27, .row = 11, .rgba = Fixtures.magenta, .what = "the outline a pixel above its side" },
+        .{ .column = 27, .row = 10, .rgba = Fixtures.magenta, .what = "the outline two pixels above its side" },
+        .{ .column = 27, .row = 9, .rgba = Fixtures.black, .what = "past the outline above it" },
+    });
 }

@@ -414,7 +414,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     range's — so the record stays 80 B and the shader only measures. A solid quad's alone, asserted:
     its texture coordinates are its box. `measureDistance` is the shader's `measureRounded` on the
     CPU, what `Placed.contains` — picking — reads, and what the unit tests derive by hand; the golden
-    tests of what draws it probe the GPU's.
+    tests of a rig's shape parts (below) probe the GPU's.
 - **Triangles are a second record and a second pipeline in the one stream** (`Triangle`,
   `GpuTriangle`, `batch_triangle.vert`): three corners, each its own texture coordinates, at one depth
   — what a rig's mesh part draws (`renderer2d/rig/`), and `Renderer2D.drawTriangle` records. **Not
@@ -1571,7 +1571,7 @@ carries and never looks inside.
 
 ## rig2d/
 
-**A rig is a system of its own: a 2D skeleton of bones with parts — atlas sprites — on them,
+**A rig is a system of its own: a 2D skeleton of bones with parts — atlas sprites or shapes — on them,
 animated by clips** (`asset.Rig`, `asset.RigClip`, `src/assets/CLAUDE.md`). Cutout animation: Spine's,
 DragonBones', Godot's Skeleton2D. `Skeleton` resolves a rig file into bones, slots and parts by index;
 `Clip` resolves a clip against it; `Pose` is the bones and slots at a moment; `RigSet` runs rigs behind
@@ -1679,6 +1679,13 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
 - **What a rig draws is listed in the rig's frame** (`listDraws`): scaled to world units, not placed, so
   the renderer places the whole figure by the entity's transform (`setTransform`) and a frame drawn
   between steps blends the entity's move without posing again.
+- **A part may be a shape in one color** (`Skeleton.Attachment.Source.shape`, `asset.Rig.Shape`): a
+  rounded box or an ellipse laid along its frame's x axis from its head, which the slot's bone and the
+  part's placement place as they place a sprite's quad — so a bone stretched along or across stretches
+  it, a mirrored one mirrors it. The rig system treats it as any part: shown by slots, keyed and
+  swapped, its points read; it has no mesh and no deform. **A game adds one as it adds a sprite**
+  (`World2D.addRigPart` takes a `Source`), checked whole as a rig file's shapes are
+  (`asset.Rig.Shape.validate`) before anything is added.
 - **A mesh part bends** (`Skeleton.Mesh`, `asset.Rig.Mesh`): its vertices placed in the part's own
   frame — the sprite's pixels from its center, +y up, where a quad's corners are, which is why a
   skeleton is made with its parts' sprite sizes — moved by its offsets there, then by its bones. **Linear
@@ -1717,8 +1724,15 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
     handed out with each draw (`RigSet.Draw.look`, `RigSet.groupLight`). What a pose cannot change — a
     fade's distances, a shadow's offset, the outline — stays the rig's, read once.
 - **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
-  flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
-  depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
+  flipped as its atlas says, or a shape's solid quad around its span and its wider end, cut to it
+  (`.rounded`, or `.ellipse` tapered) and tinted its color made linear — and a pose hands each drawn
+  part a matrix and a tint, in draw order at one depth, the tint multiplying the part's own (white for
+  a sprite). A shape part is one quad in the sprite pass's stream, so it sorts, culls and blends as a
+  region part does, draws into a silhouette as one — outlined round its own outline — and is lit flat,
+  as every solid quad is. **The golden tests probe it by hand** (`tests/rendering/renderer2d.zig`): a
+  capsule's round ends against the box it spans, a rounded corner, an egg's narrow end, a taper and
+  both overlaps, a part turned, mirrored and stretched across, its order with a sprite part, and its
+  outline in a silhouette. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
   were added.
 - **A mesh part is its sprite's image as triangles whose vertices the pose places**
   (`Renderer2D.RigMesh`, `RigPartPose.Shape.vertices`): its uvs, in the sprite's pixels, resolved once

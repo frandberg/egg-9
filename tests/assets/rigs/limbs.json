@@ -1,0 +1,20 @@
+{
+  "format": "egg9.rig", "version": 8,
+  "pixels_per_unit": 8,
+  "bones": [
+    { "name": "upper", "length": 8 },
+    { "name": "fore", "parent": "upper", "x": 8, "length": 8 }
+  ],
+  "slots": [
+    { "name": "upper", "bone": "upper", "attachment": "upper" },
+    { "name": "fore", "bone": "fore", "attachment": "fore" }
+  ],
+  "attachments": [
+    { "name": "upper", "shape": { "length": 8, "widths": [4, 2], "overlaps": [1, 1], "color": "#8b5a37" } },
+    { "name": "fore", "shape": { "kind": "ellipse", "length": 8, "widths": [2, 2], "color": "#f0be96" },
+      "points": [{ "name": "hand", "x": 8 }] }
+  ],
+  "groups": [
+    { "name": "figure", "outline": { "width": 1, "color": [0, 0, 0, 1] }, "slots": [{ "slot": "upper" }, { "slot": "fore" }] }
+  ]
+}

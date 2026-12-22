@@ -79,17 +79,30 @@ pub const GroupSlot = struct {
 };
 
 pub const Attachment = struct {
-    /// The part's quad on its bone: a unit square centered on the origin taken to the sprite's place,
-    /// turn and scale — its size in pixels is the sprite's, which whoever draws it knows. A weighted
-    /// mesh's is relative to its skin's bone at rest instead (`Skin.rest`).
+    /// The part's frame on its bone: a sprite's center, or a shape's head, at its place, turned and
+    /// scaled — a sprite's quad a unit square centered on the origin, its size in pixels the sprite's,
+    /// which whoever draws it knows. A weighted mesh's is relative to its skin's bone at rest instead
+    /// (`Skin.rest`).
     placement: Local,
-    atlas: asset.AtlasHandle,
-    /// The sprite's name in `atlas`.
-    sprite: []const u8,
+    /// What it is drawn as.
+    source: Source,
     /// Its points, each in the part's own frame.
     points: []const asset.Rig.Point,
-    /// The sprite drawn as a mesh, in place of its quad; none for a quad.
+    /// The sprite drawn as a mesh, in place of its quad; none for a quad or a shape.
     mesh: ?Mesh = null,
+
+    /// What a part is drawn as: a sprite of an atlas by name, or a shape in one color laid along its
+    /// frame's x axis (`asset.Rig.Shape`), which `asset.Rig.Shape.validate` accepts.
+    pub const Source = union(enum) {
+        sprite: Sprite,
+        shape: asset.Rig.Shape,
+    };
+
+    pub const Sprite = struct {
+        atlas: asset.AtlasHandle,
+        /// The sprite's name in `atlas`.
+        name: []const u8,
+    };
 };
 
 /// A part's sprite as triangles.
@@ -286,8 +299,11 @@ pub fn init(allocator: std.mem.Allocator, file: *const asset.Rig, sprite_sizes: 
     for (rig.attachments, attachments, sprite_sizes, skeleton.deform_starts, file.attachments) |attachment, *made, size, *deform_start, named| {
         made.* = .{
             .placement = .{ .x = attachment.x, .y = attachment.y, .rotation = attachment.rotation, .scale_x = attachment.scale_x, .scale_y = attachment.scale_y },
-            .atlas = asset.AtlasHandle.parse(attachment.atlas) catch unreachable, // `asset.Rig.validate` checked it
-            .sprite = attachment.sprite,
+            // `asset.Rig.validate` checked that a part is a shape or a sprite, and its atlas a uuid.
+            .source = if (attachment.shape) |shape| .{ .shape = shape } else .{ .sprite = .{
+                .atlas = asset.AtlasHandle.parse(attachment.atlas.?) catch unreachable,
+                .name = attachment.sprite.?,
+            } },
             .points = attachment.points,
         };
         deform_start.* = skeleton.deform_count;
@@ -614,6 +630,20 @@ pub const testing = struct {
     ;
     pub const mesh_sizes = [_][2]f32{ .{ 20, 20 }, .{ 20, 20 }, .{ 8, 4 } };
 
+    /// A figure of shapes: an upper arm 30 pixels long on the root, a forearm at its end, its slot drawn
+    /// first; a tapering capsule overlapping both joints, an egg for the forearm, and a sword beside them.
+    pub const shape_rig_json =
+        \\{"format": "egg9.rig", "version": 8, "pixels_per_unit": 10,
+        \\ "bones": [{"name": "root"}, {"name": "upper", "parent": "root", "rotation": -90, "length": 30},
+        \\           {"name": "fore", "parent": "upper", "x": 30, "length": 20}],
+        \\ "slots": [{"name": "fore", "bone": "fore", "attachment": "egg"}, {"name": "upper", "bone": "upper", "attachment": "limb"}],
+        \\ "attachments": [{"name": "limb", "shape": {"length": 30, "widths": [10, 8], "overlaps": [4, 1], "color": "#8b5a37"}, "points": [{"name": "elbow", "x": 30}]},
+        \\                 {"name": "egg", "shape": {"kind": "ellipse", "length": 20, "widths": [8, 6]}, "y": 1},
+        \\                 {"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"}]}
+    ;
+    /// The sword's sprite: a quad, its size read and ignored.
+    pub const shape_sizes = [_][2]f32{ .{ 0, 0 }, .{ 0, 0 }, .{ 8, 4 } };
+
     /// A rig of one bone and three slots, `limb` and `body` in a group lit from 90°: `limb` toned 0.5,
     /// drawing no inner edge, with an edge fade and a shadow; `body` as the group's defaults.
     pub const group_rig_json =
@@ -682,6 +712,22 @@ test "a bone is placed by its parent, in bone order, turned and moved as its par
     locals[1].rotation = -90;
     skeleton.computeWorlds(&locals, &worlds);
     try expectPoint(.{ 5, 10 }, worlds[2], .{ 0, 0 });
+}
+
+test "a shape part is resolved as its shape on its placement, with no atlas, no mesh and no offsets" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), testing.shape_rig_json);
+    var skeleton = try init(std.testing.allocator, &rig, &testing.shape_sizes, null);
+    defer skeleton.deinit();
+    const limb = skeleton.attachments[0];
+    try std.testing.expectEqual([2]f32{ 4, 1 }, limb.source.shape.overlaps);
+    try std.testing.expectEqualStrings("#8b5a37", limb.source.shape.color);
+    try std.testing.expectEqual(@as(?Mesh, null), limb.mesh);
+    try std.testing.expectEqual(@as(f32, 1), skeleton.attachments[1].placement.y);
+    try std.testing.expectEqual(asset.Rig.ShapeKind.ellipse, skeleton.attachments[1].source.shape.kind);
+    try std.testing.expectEqualStrings("sword", skeleton.attachments[2].source.sprite.name);
+    try std.testing.expectEqual(@as(u32, 0), skeleton.deform_count);
 }
 
 test "a bone's scale and shear stretch and skew it, along and across itself" {

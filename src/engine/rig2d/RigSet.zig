@@ -893,7 +893,7 @@ test "the game's override stands over the clip, and a swapped part is drawn with
     try std.testing.expectEqual(math.Vec2f{ .x = 1.5, .y = 0 }, try set.boneOrigin(rig, 2));
 
     // A part the game adds, swapped into the slot: drawn in its place, the rig's own unchanged.
-    const added = try set.addAttachment(rig, .{ .placement = .{ .x = 3 }, .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .sprite = "spear", .points = &.{} });
+    const added = try set.addAttachment(rig, .{ .placement = .{ .x = 3 }, .source = .{ .sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .name = "spear" } }, .points = &.{} });
     try std.testing.expectEqual(@as(u16, 2), added);
     try set.setAttachment(rig, 1, added);
     _ = try set.update(0);
@@ -1003,7 +1003,7 @@ test "a rig of meshes runs out of memory at every allocation, posed and placed w
         vertex.* = .{ .x = uv[0], .y = uv[1] };
     }
     const triangles = [_][3]u16{ .{ 0, 1, 16 }, .{ 1, 17, 16 } };
-    const big: Skeleton.Attachment = .{ .placement = .{}, .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .sprite = "big", .points = &.{}, .mesh = .{ .vertices = &vertices, .uvs = &uvs, .triangles = &triangles } };
+    const big: Skeleton.Attachment = .{ .placement = .{}, .source = .{ .sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .name = "big" } }, .points = &.{}, .mesh = .{ .vertices = &vertices, .uvs = &uvs, .triangles = &triangles } };
     var index: usize = 0;
     while (true) : (index += 1) {
         var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
