@@ -167,7 +167,8 @@ pub const AddSpriteError = GroupError || SpriteSet.AddError;
 pub const AddTextError = GroupError || TextSet.AddError;
 /// What `addTilemap` fails with: the group, and building the map's quads.
 pub const AddTilemapError = GroupError || TilemapSet.AddError;
-/// What adding a rig or a rig's part fails with: its group, and finding each part's sprite.
+/// What adding a rig or a rig's part fails with: its group, finding each part's sprite, and a shape
+/// that is not whole.
 pub const AddRigError = GroupError || PartSet.AddError;
 /// What `setString` fails with. See `TextSet.SetStringError`.
 pub const SetStringError = TextSet.SetStringError;
@@ -335,7 +336,8 @@ pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: T
 /// `silhouettes` drawn as it (copied; at most 256, each of at most 255 members). Drawn unlit, flat: a
 /// silhouette is not lit by the group's lights nor shaded by its parts' normal maps. A sprite an atlas
 /// lacks is `error.AtlasSpriteUnknown`, and a mesh part's sprite trimmed or rotated in its atlas
-/// `error.RigMeshSpriteTrimmed`, each logged with the name.
+/// `error.RigMeshSpriteTrimmed`, each logged with the name; a shape part that is not whole is refused by
+/// `asset.Rig.Shape.validate`'s error.
 pub fn addRig(self: *Renderer2D, group: Group, assets: *AssetSet, parts: []const RigPart, silhouettes: []const RigSilhouette, placement: math.Mat4f) AddRigError!RigHandle {
     _ = try self.groups.validate(group);
     return self.rigs.add(assets, group, parts, silhouettes, placement);

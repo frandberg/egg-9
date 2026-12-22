@@ -42,7 +42,8 @@ pub const Part = union(enum) {
     sprite: SpritePart,
     /// A rounded box or an ellipse laid along the part's x axis from its head at the origin, in pixels
     /// as a sprite is, its color multiplied by a pose's tint; drawn as one solid quad cut to its outline,
-    /// antialiased at any size, turn and stretch, and lit flat. A whole shape (`asset.Rig.Shape.validate`).
+    /// antialiased at any size, turn and stretch, and lit flat. One that is not whole is refused by
+    /// `asset.Rig.Shape.validate`'s error.
     shape: asset.Rig.Shape,
 };
 
@@ -220,8 +221,9 @@ pub fn deinit(self: *PartSet) void {
 }
 
 /// What adding a rig or a part fails with: its atlas's load, a sprite its atlas lacks, a mesh part's
-/// sprite trimmed or rotated in its atlas — each logged with the name — and out of memory.
-pub const AddError = core.Assets.Error || error{ AtlasSpriteUnknown, RigMeshSpriteTrimmed };
+/// sprite trimmed or rotated in its atlas — each logged with the name — a shape that is not whole
+/// (`asset.Rig.ShapeError`, not logged: the caller handed it), and out of memory.
+pub const AddError = core.Assets.Error || asset.Rig.ShapeError || error{ AtlasSpriteUnknown, RigMeshSpriteTrimmed };
 
 /// A rig of `parts` and `silhouettes`, drawing none until posed, placed at `placement`, its atlases
 /// loaded into `assets`. The silhouettes are copied; at most 256, each of at most 255 members.
@@ -261,7 +263,10 @@ pub fn addPart(self: *PartSet, handle: Handle, assets: *AssetSet, part: Part) Ad
 fn resolvePart(self: *PartSet, assets: *AssetSet, given: Part) AddError!Resolved {
     const part = switch (given) {
         .sprite => |sprite| sprite,
-        .shape => |shape| return .{ .region = .fromQuad(makeShapeQuad(shape)) },
+        .shape => |shape| {
+            try shape.validate();
+            return .{ .region = .fromQuad(makeShapeQuad(shape)) };
+        },
     };
     const atlas = try assets.loadAtlas(part.atlas);
     const index = atlas.find(part.sprite) orelse {
@@ -301,7 +306,7 @@ fn resolvePart(self: *PartSet, assets: *AssetSet, given: Part) AddError!Resolved
     } };
 }
 
-/// `shape`'s quad in its part's frame, in pixels: around its span — from `overlaps[0]` before the head at
+/// `shape`, a whole one, as its quad in its part's frame, in pixels: around its span — from `overlaps[0]` before the head at
 /// the origin to `overlaps[1]` past the tail — and as tall as its wider end, cut to its outline, its tint
 /// its color.
 fn makeShapeQuad(shape: asset.Rig.Shape) SpritePass.Quad {
@@ -875,6 +880,35 @@ test "a mesh member's triangles are drawn into its silhouette's region by its ra
         try std.testing.expectEqual(@as(u8, 2), shape.triangle.rank);
         try std.testing.expectEqual(@as(u32, 1), shape.triangle.member);
     }
+}
+
+test "a shape part is a quad of its color around its span, cut to it, its tint the pose's times its color, and one not whole refused by name" {
+    var context: u8 = 0;
+    var assets: AssetSet = .init(std.testing.allocator, .{ .ctx = &context, .vtab = &OneAtlas.vtab });
+    defer assets.deinit();
+    var set = init(std.testing.allocator);
+    defer set.deinit();
+    const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
+    // 8 long from its head, reaching 1 before and past it — 10 from x −1 to 9, centered on 4 — and 4
+    // wide at its head and 2 at its tail: a quad 10 by 4, its box 2.5 heights long, half 0.5 and 0.25
+    // high at its ends. sRGB red is linear red.
+    const limb: asset.Rig.Shape = .{ .length = 8, .widths = .{ 4, 2 }, .overlaps = .{ 1, 1 }, .color = "#ff0000" };
+    const handle = try set.add(&assets, group, &.{.{ .shape = limb }}, &.{}, math.Matrix.identity(4, f32));
+    try set.pose(handle, &.{.{ .part = 0, .shape = .{ .matrix = math.Matrix.identity(4, f32) }, .tint = .{ .r = 1, .g = 1, .b = 1, .a = 0.5 } }}, &.{});
+    const quad = set.entries.get(handle).?.placed.items[0].quad;
+    try std.testing.expectEqual(@as(?Gpu.Texture.Handle, null), quad.texture);
+    try std.testing.expectEqual([3]f32{ 4, 0, 0 }, quad.data.affine.origin);
+    try std.testing.expectEqual([4]f32{ 10, 0, 0, 4 }, quad.data.affine.axes);
+    try std.testing.expectEqual(SpritePass.Quad.Rounded{ .aspect = 2.5, .half_heights = .{ 0.5, 0.25 } }, quad.data.coverage.rounded);
+    try std.testing.expectEqual(math.Color{ .r = 1, .g = 0, .b = 0, .a = 0.5 }, quad.data.tint);
+    // An ellipse tapers by its widths' ratio.
+    const egg = try set.addPart(handle, &assets, .{ .shape = .{ .kind = .ellipse, .length = 8, .widths = .{ 4, 2 } } });
+    try std.testing.expectEqual(@as(f32, 0.5), set.entries.get(handle).?.parts.items[egg].region.data.coverage.ellipse.taper);
+    // A shape no file checked, handed in by a caller: refused, whether with the rig or added to it.
+    const flat: asset.Rig.Shape = .{ .length = 8, .widths = .{ 0, 2 } };
+    try std.testing.expectError(error.RigShapeWidthInvalid, set.add(&assets, group, &.{.{ .shape = flat }}, &.{}, math.Matrix.identity(4, f32)));
+    try std.testing.expectError(error.RigShapeColorInvalid, set.addPart(handle, &assets, .{ .shape = .{ .length = 8, .widths = .{ 4, 2 }, .color = "red" } }));
+    try std.testing.expectEqual(@as(usize, 2), set.entries.get(handle).?.parts.items.len);
 }
 
 test "a mesh part of a trimmed or a rotated sprite is refused by name, and the rig is not added" {

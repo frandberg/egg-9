@@ -860,9 +860,9 @@ pub fn World(comptime GameComponents: type) type {
             self.rigs.setAttachment(rig.played, slot.index, index) catch unreachable;
         }
 
-        /// What `addRigPart` fails with: the entity, a shape that is not whole (`asset.Rig.ShapeError`), and
-        /// the renderer's resolving of a sprite.
-        pub const AddRigPartError = RigError || asset.Rig.ShapeError || Renderer2D.AddRigError;
+        /// What `addRigPart` fails with: the entity, and the renderer's resolving of the part — a shape that
+        /// is not whole (`asset.Rig.ShapeError`) among it.
+        pub const AddRigPartError = RigError || Renderer2D.AddRigError;
 
         /// A part added to `id`'s rig alone — a weapon its rig file does not name, or a shape standing in for
         /// art not yet drawn — drawn from `source`, a sprite of an atlas or a shape in one color, placed on
@@ -870,6 +870,7 @@ pub fn World(comptime GameComponents: type) type {
         /// `.added`. Its names, color and points are copied. A shape is checked whole as a rig file's are.
         pub fn addRigPart(self: *World2D, id: Id, source: rig2d.Skeleton.Attachment.Source, placement: rig2d.Skeleton.Local, points: []const asset.Rig.Point) AddRigPartError!u16 {
             const rig = try self.findRig(id);
+            // Checked before its copy is kept, which a refused shape would leave in the world's memory.
             switch (source) {
                 .sprite => {},
                 .shape => |shape| try shape.validate(),
